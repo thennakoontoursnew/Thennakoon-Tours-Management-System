@@ -1,111 +1,254 @@
 import { getColomboTodayString } from '@/lib/utils/colombo-date-utils'
+import type { SupabaseClient } from '@supabase/supabase-js'
 
-export async function getCustomerPortalData(supabase: any, customerId?: string) {
+export async function getCustomerPortalData(supabase: SupabaseClient, customerId?: string) {
+  const customersRes = await supabase
+    .from('customers')
+    .select('id, customer_code, full_name, mobile, whatsapp, email, is_portal_active')
+    .eq('is_archived', false)
+    .order('full_name', { ascending: true })
+
+  const customersList = customersRes.data || []
+
   if (!customerId) {
-    // Return sample/aggregated customer overview if no specific customer ID
-    const { data: customers } = await supabase.from('customers').select('id, full_name, mobile, email').limit(20)
-    const { data: bookings } = await supabase.from('bookings').select('*, customer:customers(full_name)').order('created_at', { ascending: false }).limit(20)
-    const { data: invoices } = await supabase.from('invoices').select('*, customer:customers(full_name)').order('created_at', { ascending: false }).limit(20)
+    const [bookingsRes, invoicesRes, agreementsRes, leadsRes] = await Promise.all([
+      supabase
+        .from('bookings')
+        .select('*, customer:customers(full_name), booking_vehicles(vehicle:vehicles(vehicle_name, registration_number))')
+        .order('created_at', { ascending: false })
+        .limit(40),
+      supabase
+        .from('invoices')
+        .select('*, customer:customers(full_name)')
+        .order('created_at', { ascending: false })
+        .limit(40),
+      supabase
+        .from('rental_agreements')
+        .select('id, agreement_number, agreement_date, rental_start_at, rental_end_at, status, vehicle_snapshot, is_extended, customer:customers(full_name)')
+        .order('created_at', { ascending: false })
+        .limit(30),
+      supabase
+        .from('crm_leads')
+        .select('id, lead_number, prospect_name, enquiry_type, status, pickup_date, return_date, interested_vehicle_name, created_at')
+        .order('created_at', { ascending: false })
+        .limit(20),
+    ])
+
+    const bookings = bookingsRes.data || []
+    const invoices = invoicesRes.data || []
 
     return {
-      customers: customers || [],
-      activeBookings: (bookings || []).filter((b: any) => !['closed', 'cancelled'].includes(b.status)),
-      pastBookings: (bookings || []).filter((b: any) => ['closed', 'cancelled'].includes(b.status)),
-      invoices: invoices || [],
-      totalOutstanding: (invoices || []).reduce((sum: number, i: any) => sum + Number(i.balance_due || 0), 0),
+      customers: customersList,
+      customer: null,
+      activeBookings: bookings.filter((b) => !['closed', 'cancelled', 'completed'].includes(b.status)),
+      pastBookings: bookings.filter((b) => ['closed', 'cancelled', 'completed'].includes(b.status)),
+      invoices,
+      agreements: agreementsRes.data || [],
+      leads: leadsRes.data || [],
+      totalOutstanding: invoices.reduce((sum, i) => sum + Number(i.balance_due || 0), 0),
     }
   }
 
-  // Fetch specific customer data
-  const [customerRes, bookingsRes, quotationsRes, invoicesRes, docsRes, notifsRes] = await Promise.all([
-    supabase.from('customers').select('*').eq('id', customerId).single(),
-    supabase.from('bookings').select('*, booking_vehicles(vehicle:vehicles(vehicle_name, registration_number))').eq('customer_id', customerId).order('created_at', { ascending: false }),
-    supabase.from('quotations').select('*').eq('customer_id', customerId).order('created_at', { ascending: false }),
-    supabase.from('invoices').select('*').eq('customer_id', customerId).order('created_at', { ascending: false }),
-    supabase.from('customer_documents').select('*').eq('customer_id', customerId),
-    supabase.from('portal_notifications').select('*').eq('recipient_type', 'customer').eq('recipient_id', customerId).order('created_at', { ascending: false }),
-  ])
+  const [customerRes, bookingsRes, quotationsRes, invoicesRes, agreementsRes, leadsRes, docsRes, notifsRes] =
+    await Promise.all([
+      supabase.from('customers').select('*').eq('id', customerId).maybeSingle(),
+      supabase
+        .from('bookings')
+        .select('*, customer:customers(full_name), booking_vehicles(vehicle:vehicles(vehicle_name, registration_number))')
+        .eq('customer_id', customerId)
+        .order('created_at', { ascending: false }),
+      supabase.from('quotations').select('*').eq('customer_id', customerId).order('created_at', { ascending: false }),
+      supabase
+        .from('invoices')
+        .select('*, customer:customers(full_name)')
+        .eq('customer_id', customerId)
+        .order('created_at', { ascending: false }),
+      supabase
+        .from('rental_agreements')
+        .select('id, agreement_number, agreement_date, rental_start_at, rental_end_at, status, vehicle_snapshot, is_extended, customer:customers(full_name)')
+        .eq('customer_id', customerId)
+        .order('created_at', { ascending: false }),
+      supabase
+        .from('crm_leads')
+        .select('id, lead_number, prospect_name, enquiry_type, status, pickup_date, return_date, interested_vehicle_name, created_at')
+        .eq('customer_id', customerId)
+        .order('created_at', { ascending: false }),
+      supabase.from('customer_documents').select('*').eq('customer_id', customerId),
+      supabase
+        .from('portal_notifications')
+        .select('*')
+        .eq('recipient_type', 'customer')
+        .eq('recipient_id', customerId)
+        .order('created_at', { ascending: false }),
+    ])
 
   const bookings = bookingsRes.data || []
   const invoices = invoicesRes.data || []
 
   return {
+    customers: customersList,
     customer: customerRes.data,
-    activeBookings: bookings.filter((b: any) => !['closed', 'cancelled'].includes(b.status)),
-    pastBookings: bookings.filter((b: any) => ['closed', 'cancelled'].includes(b.status)),
+    activeBookings: bookings.filter((b) => !['closed', 'cancelled', 'completed'].includes(b.status)),
+    pastBookings: bookings.filter((b) => ['closed', 'cancelled', 'completed'].includes(b.status)),
     quotations: quotationsRes.data || [],
     invoices,
+    agreements: agreementsRes.data || [],
+    leads: leadsRes.data || [],
     documents: docsRes.data || [],
     notifications: notifsRes.data || [],
-    totalOutstanding: invoices.reduce((sum: number, i: any) => sum + Number(i.balance_due || 0), 0),
+    totalOutstanding: invoices.reduce((sum, i) => sum + Number(i.balance_due || 0), 0),
   }
 }
 
-export async function getDriverPortalData(supabase: any, driverId?: string) {
+export async function getDriverPortalData(supabase: SupabaseClient, driverId?: string) {
   const todayStr = getColomboTodayString()
 
-  if (!driverId) {
-    // Return aggregate driver roster & trip schedule
-    const { data: drivers } = await supabase.from('drivers').select('id, full_name, mobile, status').limit(20)
-    const { data: trips } = await supabase.from('booking_vehicles').select('*, booking:bookings(booking_number, rental_start_at, rental_end_at, status, pickup_location, dropoff_location, customer:customers(full_name, mobile)), vehicle:vehicles(vehicle_name, registration_number)').order('created_at', { ascending: false }).limit(20)
+  const [driversRes, vehiclesRes] = await Promise.all([
+    supabase
+      .from('drivers')
+      .select('id, driver_code, full_name, mobile, whatsapp, email, license_number, status, is_portal_active')
+      .eq('is_archived', false)
+      .order('full_name', { ascending: true }),
+    supabase
+      .from('vehicles')
+      .select('id, vehicle_name, registration_number, current_mileage, fuel_type')
+      .eq('is_archived', false)
+      .order('vehicle_name', { ascending: true }),
+  ])
 
-    return {
-      drivers: drivers || [],
-      assignedTrips: trips || [],
-      todayTrips: (trips || []).filter((t: any) => t.booking?.rental_start_at?.slice(0, 10) === todayStr),
-    }
+  const driversList = driversRes.data || []
+  const vehiclesList = vehiclesRes.data || []
+
+  let tripsQuery = supabase
+    .from('booking_vehicles')
+    .select(
+      '*, driver:drivers(id, full_name), booking:bookings(id, booking_number, rental_start_at, rental_end_at, status, pickup_location, dropoff_location, customer:customers(full_name, mobile, whatsapp)), vehicle:vehicles(id, vehicle_name, registration_number, current_mileage)'
+    )
+    .order('created_at', { ascending: false })
+    .limit(40)
+
+  if (driverId) {
+    tripsQuery = tripsQuery.eq('driver_id', driverId)
   }
 
-  // Fetch specific driver duty portal data
-  const [driverRes, tripsRes, docsRes, incidentsRes] = await Promise.all([
-    supabase.from('drivers').select('*').eq('id', driverId).single(),
-    supabase.from('booking_vehicles').select('*, booking:bookings(booking_number, rental_start_at, rental_end_at, status, pickup_location, dropoff_location, customer:customers(full_name, mobile)), vehicle:vehicles(vehicle_name, registration_number)').eq('driver_id', driverId).order('created_at', { ascending: false }),
-    supabase.from('driver_documents').select('*').eq('driver_id', driverId),
-    supabase.from('driver_incidents').select('*').eq('driver_id', driverId).order('incident_date', { ascending: false }),
+  let fuelQuery = supabase
+    .from('fuel_logs')
+    .select('id, log_date, fuel_type, liters, cost_per_liter, total_cost, odometer_reading, station_name, vehicle:vehicles(vehicle_name, registration_number), driver:drivers(full_name)')
+    .order('log_date', { ascending: false })
+    .order('created_at', { ascending: false })
+    .limit(15)
+
+  if (driverId) {
+    fuelQuery = fuelQuery.eq('driver_id', driverId)
+  }
+
+  let leaveQuery = supabase
+    .from('driver_unavailability')
+    .select('id, driver_id, start_at, end_at, unavailability_type, reason, notes, status, created_at, driver:drivers(full_name)')
+    .order('start_at', { ascending: false })
+    .limit(20)
+
+  if (driverId) {
+    leaveQuery = leaveQuery.eq('driver_id', driverId)
+  }
+
+  const odoQuery = supabase
+    .from('vehicle_odometer_logs')
+    .select('id, vehicle_id, odometer, source_type, notes, recorded_at, vehicle:vehicles(vehicle_name, registration_number)')
+    .order('recorded_at', { ascending: false })
+    .limit(15)
+
+  const [tripsRes, fuelRes, leaveRes, odoRes] = await Promise.all([
+    tripsQuery,
+    fuelQuery,
+    leaveQuery,
+    odoQuery,
   ])
 
   const trips = tripsRes.data || []
+  const selectedDriver = driverId ? driversList.find((d) => d.id === driverId) || null : null
 
   return {
-    driver: driverRes.data,
-    activeTrips: trips.filter((t: any) => ['confirmed', 'ready', 'in_progress', 'on_trip'].includes(t.booking?.status)),
-    pastTrips: trips.filter((t: any) => ['closed', 'completed'].includes(t.booking?.status)),
+    drivers: driversList,
+    driver: selectedDriver,
+    vehicles: vehiclesList,
+    assignedTrips: trips,
+    activeTrips: trips.filter((t: any) => !['closed', 'completed', 'cancelled'].includes(t.booking?.status || '')),
+    pastTrips: trips.filter((t: any) => ['closed', 'completed', 'cancelled'].includes(t.booking?.status || '')),
     todayTrips: trips.filter((t: any) => t.booking?.rental_start_at?.slice(0, 10) === todayStr),
-    documents: docsRes.data || [],
-    incidents: incidentsRes.data || [],
+    fuelLogs: fuelRes.data || [],
+    odometerLogs: odoRes.data || [],
+    leaveRequests: leaveRes.data || [],
   }
 }
 
-export async function getOwnerPortalData(supabase: any, ownerId?: string) {
-  if (!ownerId) {
-    const { data: owners } = await supabase.from('vehicle_owners').select('*').order('full_name', { ascending: true })
-    const { data: vehicles } = await supabase.from('vehicles').select('*, owner:vehicle_owners(full_name)').not('vehicle_owner_id', 'is', null)
-    const { data: payouts } = await supabase.from('owner_payouts').select('*, owner:vehicle_owners(full_name)').order('created_at', { ascending: false })
+export async function getOwnerPortalData(supabase: SupabaseClient, ownerId?: string) {
+  const ownersRes = await supabase
+    .from('vehicle_owners')
+    .select(
+      'id, owner_number, full_name, company_name, mobile, whatsapp, email, revenue_share_pct, flat_rate_per_day, settlement_rule, monthly_km_quota, owner_excess_km_rate, payment_terms, is_active'
+    )
+    .eq('is_active', true)
+    .order('full_name', { ascending: true })
 
-    return {
-      owners: owners || [],
-      vehicles: vehicles || [],
-      payouts: payouts || [],
-      totalPaid: (payouts || []).filter((p: any) => p.status === 'paid').reduce((s: number, p: any) => s + Number(p.net_payout || 0), 0),
-      totalPending: (payouts || []).filter((p: any) => p.status === 'pending' || p.status === 'approved').reduce((s: number, p: any) => s + Number(p.net_payout || 0), 0),
-    }
+  const ownersList = ownersRes.data || []
+
+  let vehiclesQuery = supabase
+    .from('vehicles')
+    .select(
+      'id, vehicle_name, registration_number, status, current_mileage, service_due_mileage, next_service_date, insurance_expiry, revenue_license_expiry, emission_test_expiry, vehicle_owner_id, owner_revenue_share_pct, owner_flat_rate_per_day, owner_monthly_rate_self, owner_monthly_rate_with_driver, owner:vehicle_owners(full_name)'
+    )
+    .not('vehicle_owner_id', 'is', null)
+    .eq('is_archived', false)
+    .order('vehicle_name', { ascending: true })
+
+  let agreementsQuery = supabase
+    .from('owner_agreements')
+    .select(
+      'id, agreement_number, vehicle_owner_id, agreement_start_date, agreement_end_date, settlement_rule, revenue_share_pct, flat_rate_per_day, fixed_monthly_amount, status, is_extended, owner:vehicle_owners(full_name)'
+    )
+    .eq('is_archived', false)
+    .order('created_at', { ascending: false })
+
+  let payoutsQuery = supabase
+    .from('owner_payouts')
+    .select('*, owner:vehicle_owners(full_name), vehicle:vehicles(vehicle_name, registration_number)')
+    .order('created_at', { ascending: false })
+    .limit(30)
+
+  let statementsQuery = supabase
+    .from('owner_statements')
+    .select('*, owner:vehicle_owners(full_name)')
+    .order('period_start', { ascending: false })
+    .limit(30)
+
+  if (ownerId) {
+    vehiclesQuery = vehiclesQuery.eq('vehicle_owner_id', ownerId)
+    agreementsQuery = agreementsQuery.eq('vehicle_owner_id', ownerId)
+    payoutsQuery = payoutsQuery.eq('vehicle_owner_id', ownerId)
+    statementsQuery = statementsQuery.eq('vehicle_owner_id', ownerId)
   }
 
-  const [ownerRes, vehiclesRes, payoutsRes, statementsRes] = await Promise.all([
-    supabase.from('vehicle_owners').select('*').eq('id', ownerId).single(),
-    supabase.from('vehicles').select('*').eq('vehicle_owner_id', ownerId),
-    supabase.from('owner_payouts').select('*').eq('vehicle_owner_id', ownerId).order('period_start', { ascending: false }),
-    supabase.from('owner_statements').select('*').eq('vehicle_owner_id', ownerId).order('period_start', { ascending: false }),
+  const [vehiclesRes, agreementsRes, payoutsRes, statementsRes] = await Promise.all([
+    vehiclesQuery,
+    agreementsQuery,
+    payoutsQuery,
+    statementsQuery,
   ])
 
   const payouts = payoutsRes.data || []
+  const selectedOwner = ownerId ? ownersList.find((o) => o.id === ownerId) || null : null
 
   return {
-    owner: ownerRes.data,
+    owners: ownersList,
+    owner: selectedOwner,
     vehicles: vehiclesRes.data || [],
+    agreements: agreementsRes.data || [],
     payouts,
     statements: statementsRes.data || [],
-    totalPaid: payouts.filter((p: any) => p.status === 'paid').reduce((s: number, p: any) => s + Number(p.net_payout || 0), 0),
-    totalPending: payouts.filter((p: any) => p.status === 'pending' || p.status === 'approved').reduce((s: number, p: any) => s + Number(p.net_payout || 0), 0),
+    totalPaid: payouts.filter((p) => p.status === 'paid').reduce((s, p) => s + Number(p.net_payout || 0), 0),
+    totalPending: payouts
+      .filter((p) => p.status === 'pending' || p.status === 'approved')
+      .reduce((s, p) => s + Number(p.net_payout || 0), 0),
   }
 }

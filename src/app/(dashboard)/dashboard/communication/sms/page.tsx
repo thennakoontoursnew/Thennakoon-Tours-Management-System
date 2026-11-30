@@ -1,62 +1,82 @@
-import { MessageSquare, AlertCircle } from 'lucide-react'
+import { createClient } from '@/lib/supabase/server'
+import { SmsClientWrapper } from './sms-client-wrapper'
 
 export const metadata = {
-  title: 'SMS Gateway — Thennakoon Tours',
+  title: 'SMS Center — Thennakoon Tours',
 }
 
-export default function SMSCommunicationPage() {
+interface PageProps {
+  searchParams: Promise<{ phone?: string; name?: string; message?: string }>
+}
+
+export default async function SMSCommunicationPage({ searchParams }: PageProps) {
+  const prefill = await searchParams
+  const supabase = await createClient()
+
+  const [templatesRes, customersRes, ownersRes, driversRes, logsRes, csRes] = await Promise.all([
+    supabase
+      .from('communication_templates')
+      .select('*')
+      .eq('is_active', true)
+      .order('created_at', { ascending: true }),
+    supabase
+      .from('customers')
+      .select('id, customer_code, full_name, mobile, whatsapp')
+      .eq('is_archived', false)
+      .order('full_name', { ascending: true }),
+    supabase
+      .from('vehicle_owners')
+      .select('id, owner_number, full_name, mobile, whatsapp')
+      .eq('is_active', true)
+      .order('full_name', { ascending: true }),
+    supabase
+      .from('drivers')
+      .select('id, driver_code, full_name, mobile, whatsapp')
+      .eq('is_archived', false)
+      .order('full_name', { ascending: true }),
+    supabase
+      .from('communication_logs')
+      .select('id, recipient_type, recipient_address, template_key, subject, message, status, metadata, created_at')
+      .eq('channel', 'sms')
+      .order('created_at', { ascending: false })
+      .limit(30),
+    supabase
+      .from('company_settings')
+      .select('sms_gateway_enabled, sms_gateway_provider, sms_sender_id, sms_api_url, sms_api_key')
+      .limit(1)
+      .maybeSingle(),
+  ])
+
+  const allTemplates = templatesRes.data || []
+  const smsTemplates = allTemplates.filter((t) => t.channel === 'sms')
+  const fallbackTemplates = smsTemplates.length > 0 ? smsTemplates : allTemplates
+
+  const cs = csRes.data
+  const gatewayStatus = {
+    enabled: Boolean(cs?.sms_gateway_enabled),
+    configured: Boolean(cs?.sms_gateway_enabled && cs?.sms_api_url && cs?.sms_api_key),
+    provider: cs?.sms_gateway_provider || 'custom_http',
+    senderId: cs?.sms_sender_id || 'Thennakoon',
+  }
+
   return (
-    <div className="space-y-6 max-w-4xl mx-auto pb-12">
+    <div className="space-y-6 max-w-6xl mx-auto pb-12">
       <div>
-        <h1 className="text-2xl font-black text-slate-900 dark:text-white">SMS Gateway & Mobile Alerts</h1>
-        <p className="text-slate-500 text-xs mt-1">SMS provider interface shell, template segment calculator, and dispatch logging.</p>
+        <h1 className="text-2xl font-black text-slate-900 dark:text-white">SMS Center &amp; Bulk Mobile Alerts</h1>
+        <p className="text-slate-500 text-xs mt-1">
+          Single or bulk SMS dispatch to Customers, Drivers, and Vehicle Owners with live character &amp; segment counting, gateway API support, and device SMS fallback.
+        </p>
       </div>
 
-      <div className="p-4 bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-500/20 rounded-2xl flex items-start gap-3 text-xs text-amber-800 dark:text-amber-300">
-        <AlertCircle className="text-amber-500 shrink-0 mt-0.5" size={20} />
-        <div>
-          <span className="font-bold block text-amber-900 dark:text-amber-200">SMS Gateway Credentials Not Configured</span>
-          A paid SMS gateway service (such as Dialog BizSMS, Mobitel, or Twilio) is required to send live SMS messages. SMS architecture is prepared and ready for API key entry.
-        </div>
-      </div>
-
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-4 shadow-xs">
-        <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400 border-b border-slate-100 dark:border-slate-800 pb-3">
-          SMS Dispatch Interface Shell
-        </h2>
-
-        <div className="space-y-4 text-xs">
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">Recipient Mobile Phone</label>
-            <input
-              type="text"
-              placeholder="+94 77 123 4567"
-              className="w-full p-2.5 bg-slate-50 dark:bg-slate-850 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-mono text-slate-900 dark:text-white"
-              disabled
-            />
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">Message Text</label>
-            <textarea
-              rows={3}
-              placeholder="SMS text body..."
-              className="w-full p-2.5 bg-slate-50 dark:bg-slate-850 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-white"
-              disabled
-            />
-          </div>
-
-          <div className="flex items-center justify-between text-[11px] text-slate-400">
-            <span>Character Count: 0 / 160 (1 Segment)</span>
-            <button
-              disabled
-              className="px-4 py-2 bg-slate-200 dark:bg-slate-800 text-slate-400 font-bold rounded-xl text-xs cursor-not-allowed"
-            >
-              Gateway Offline
-            </button>
-          </div>
-        </div>
-      </div>
+      <SmsClientWrapper
+        templates={fallbackTemplates}
+        customers={customersRes.data || []}
+        owners={ownersRes.data || []}
+        drivers={driversRes.data || []}
+        recentLogs={logsRes.data || []}
+        gatewayStatus={gatewayStatus}
+        prefill={prefill}
+      />
     </div>
   )
 }

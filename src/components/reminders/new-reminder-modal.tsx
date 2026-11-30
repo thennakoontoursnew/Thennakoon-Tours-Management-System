@@ -6,7 +6,14 @@ import { Bell, X } from 'lucide-react'
 interface NewReminderModalProps {
   isOpen: boolean
   onClose: () => void
-  onSubmit: (reminderData: any) => Promise<void>
+  onSubmit: (reminderData: {
+    title: string
+    message: string
+    reminder_type: string
+    priority: string
+    due_at: string
+    metadata?: Record<string, unknown>
+  }) => Promise<void>
 }
 
 export function NewReminderModal({ isOpen, onClose, onSubmit }: NewReminderModalProps) {
@@ -16,6 +23,8 @@ export function NewReminderModal({ isOpen, onClose, onSubmit }: NewReminderModal
   const [reminderType, setReminderType] = useState('general')
   const [priority, setPriority] = useState('normal')
   const [dueAt, setDueAt] = useState(new Date().toISOString().slice(0, 10))
+  const [contactName, setContactName] = useState('')
+  const [contactPhone, setContactPhone] = useState('')
 
   if (!isOpen) return null
 
@@ -26,15 +35,23 @@ export function NewReminderModal({ isOpen, onClose, onSubmit }: NewReminderModal
     setLoading(true)
     try {
       await onSubmit({
-        title,
-        message: message || title,
+        title: title.trim(),
+        message: message.trim() || title.trim(),
         reminder_type: reminderType,
         priority,
         due_at: `${dueAt}T09:00:00.000Z`,
+        metadata: {
+          ...(contactName.trim() ? { contact_name: contactName.trim() } : {}),
+          ...(contactPhone.trim() ? { contact_phone: contactPhone.trim() } : {}),
+        },
       })
+      setTitle('')
+      setMessage('')
+      setContactName('')
+      setContactPhone('')
       onClose()
-    } catch (err: any) {
-      alert(err.message)
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Failed to create reminder')
     } finally {
       setLoading(false)
     }
@@ -60,7 +77,9 @@ export function NewReminderModal({ isOpen, onClose, onSubmit }: NewReminderModal
 
         <form onSubmit={handleSubmit} className="p-6 space-y-4 text-xs">
           <div>
-            <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">Reminder Title <span className="text-rose-500">*</span></label>
+            <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+              Reminder Title <span className="text-rose-500">*</span>
+            </label>
             <input
               type="text"
               value={title}
@@ -83,7 +102,10 @@ export function NewReminderModal({ isOpen, onClose, onSubmit }: NewReminderModal
                 <option value="payment_followup">Payment Follow-up</option>
                 <option value="lead_followup">Lead Enquiry Follow-up</option>
                 <option value="booking_pickup">Booking Airport Pickup</option>
-                <option value="vehicle_inspection">Vehicle Inspection Task</option>
+                <option value="vehicle_compliance">Vehicle Document Renewal</option>
+                <option value="maintenance_due">Maintenance / Service Task</option>
+                <option value="user_agreement_expiry">User Agreement Follow-up</option>
+                <option value="owner_agreement_expiry">Owner Agreement Follow-up</option>
               </select>
             </div>
 
@@ -102,8 +124,37 @@ export function NewReminderModal({ isOpen, onClose, onSubmit }: NewReminderModal
             </div>
           </div>
 
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                Recipient Name (Optional)
+              </label>
+              <input
+                type="text"
+                value={contactName}
+                onChange={(e) => setContactName(e.target.value)}
+                placeholder="Customer / Owner name"
+                className="w-full p-2.5 bg-slate-50 dark:bg-slate-850 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                WhatsApp / SMS Number
+              </label>
+              <input
+                type="text"
+                value={contactPhone}
+                onChange={(e) => setContactPhone(e.target.value)}
+                placeholder="077XXXXXXX"
+                className="w-full p-2.5 bg-slate-50 dark:bg-slate-850 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-mono text-slate-900 dark:text-white"
+              />
+            </div>
+          </div>
+
           <div>
-            <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">Due Date <span className="text-rose-500">*</span></label>
+            <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+              Due Date <span className="text-rose-500">*</span>
+            </label>
             <input
               type="date"
               value={dueAt}

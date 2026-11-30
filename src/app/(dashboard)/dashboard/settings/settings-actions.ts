@@ -28,6 +28,11 @@ export async function saveCompanySettings(formData: FormData) {
   const defaultSpecialNotes = formData.get('default_special_notes')?.toString() || null
   const signatureUrl = formData.get('signature_url')?.toString() || null
   const companySealUrl = formData.get('company_seal_url')?.toString() || null
+  const smsGatewayEnabled = formData.get('sms_gateway_enabled')?.toString() === 'on'
+  const smsGatewayProvider = formData.get('sms_gateway_provider')?.toString() || 'custom_http'
+  const smsSenderId = formData.get('sms_sender_id')?.toString() || 'Thennakoon'
+  const smsApiUrl = formData.get('sms_api_url')?.toString()?.trim() || null
+  const smsApiKey = formData.get('sms_api_key')?.toString()?.trim() || null
 
   const rawExchangeRates = formData.get('default_exchange_rates')?.toString()
   let defaultExchangeRates: Record<string, number> = {
@@ -75,6 +80,11 @@ export async function saveCompanySettings(formData: FormData) {
     company_seal_url: companySealUrl,
     supported_currencies: ['LKR', 'USD', 'EUR', 'GBP', 'AUD'],
     default_exchange_rates: defaultExchangeRates,
+    sms_gateway_enabled: smsGatewayEnabled,
+    sms_gateway_provider: smsGatewayProvider,
+    sms_sender_id: smsSenderId,
+    sms_api_url: smsApiUrl,
+    sms_api_key: smsApiKey,
     updated_at: new Date().toISOString(),
   }
 

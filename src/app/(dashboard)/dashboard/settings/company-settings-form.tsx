@@ -24,6 +24,11 @@ interface CompanySettings {
   company_seal_url?: string | null
   supported_currencies?: string[] | null
   default_exchange_rates?: Record<string, number> | null
+  sms_gateway_enabled?: boolean | null
+  sms_gateway_provider?: string | null
+  sms_sender_id?: string | null
+  sms_api_url?: string | null
+  sms_api_key?: string | null
 }
 
 interface NumberCounter {
@@ -633,6 +638,65 @@ export function CompanySettingsForm({ initialValues, invoiceCounter }: CompanySe
             name="receipt_prefix"
             defaultValue={initialValues?.receipt_prefix || 'RCPT'}
             placeholder="RCPT"
+          />
+        </div>
+      </div>
+
+      {/* SMS Gateway Settings */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/60 dark:border-slate-800 overflow-hidden shadow-sm">
+        <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-2 h-5 bg-amber-400 rounded-full"></div>
+            <div>
+              <h2 className="font-bold text-slate-900 dark:text-white text-sm">SMS Gateway API Configuration</h2>
+              <p className="text-[11px] text-slate-500">Optional live gateway API credentials for automated &amp; bulk SMS dispatch.</p>
+            </div>
+          </div>
+          <label className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-300 cursor-pointer">
+            <input
+              type="checkbox"
+              name="sms_gateway_enabled"
+              defaultChecked={Boolean(initialValues?.sms_gateway_enabled)}
+              className="rounded border-slate-300 text-amber-500"
+            />
+            <span>Enable Live Gateway</span>
+          </label>
+        </div>
+        <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-5">
+          <div>
+            <label className="block text-xs font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1.5">
+              SMS Provider
+            </label>
+            <select
+              name="sms_gateway_provider"
+              defaultValue={initialValues?.sms_gateway_provider || 'custom_http'}
+              className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white rounded-lg px-3.5 py-2.5 text-sm focus:outline-none focus:border-amber-400"
+            >
+              <option value="dialog_bizsms">Dialog BizSMS</option>
+              <option value="mobitel">Mobitel mSpace SMS</option>
+              <option value="notify_lk">Notify.lk Gateway</option>
+              <option value="twilio">Twilio Programmable SMS</option>
+              <option value="custom_http">Custom HTTP JSON Webhook</option>
+            </select>
+          </div>
+          <FormField
+            label="Sender ID / Mask"
+            name="sms_sender_id"
+            defaultValue={initialValues?.sms_sender_id || 'Thennakoon'}
+            placeholder="Thennakoon"
+          />
+          <FormField
+            label="SMS API Endpoint URL"
+            name="sms_api_url"
+            defaultValue={initialValues?.sms_api_url}
+            placeholder="https://app.notify.lk/api/v1/send"
+          />
+          <FormField
+            label="SMS API Key / Token"
+            name="sms_api_key"
+            type="password"
+            defaultValue={initialValues?.sms_api_key}
+            placeholder="Enter provider API key / bearer token"
           />
         </div>
       </div>

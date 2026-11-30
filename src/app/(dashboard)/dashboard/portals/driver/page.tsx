@@ -6,14 +6,41 @@ export const metadata = {
   title: 'Driver Portal — Thennakoon Tours',
 }
 
-export default async function DriverPortalPage() {
+interface PageProps {
+  searchParams: Promise<{ driverId?: string }>
+}
+
+export default async function DriverPortalPage({ searchParams }: PageProps) {
+  const { driverId } = await searchParams
   const supabase = await createClient()
 
-  const portalData = await getDriverPortalData(supabase)
+  let effectiveDriverId = driverId || undefined
+  if (!effectiveDriverId) {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser()
+    if (user?.email) {
+      const { data: matchedDriver } = await supabase
+        .from('drivers')
+        .select('id')
+        .ilike('email', user.email)
+        .eq('is_archived', false)
+        .maybeSingle()
+      if (matchedDriver?.id) {
+        effectiveDriverId = matchedDriver.id
+      }
+    }
+  }
+
+  const portalData = await getDriverPortalData(supabase, effectiveDriverId)
 
   return (
     <div className="px-4 py-6 md:px-8">
-      <DriverPortalClient portalData={portalData} />
+      <DriverPortalClient
+        key={effectiveDriverId || 'all'}
+        portalData={portalData}
+        selectedDriverId={effectiveDriverId || ''}
+      />
     </div>
   )
 }
