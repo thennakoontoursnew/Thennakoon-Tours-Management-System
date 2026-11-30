@@ -1,12 +1,17 @@
 import { createClient } from '@/lib/supabase/server'
 import Link from 'next/link'
-import {
-  CreditCard,
-  WalletCards,
-} from 'lucide-react'
+import { CreditCard, Printer } from 'lucide-react'
 import { RecordPaymentButton } from '@/components/finance/record-payment-button'
 import { PaymentFilters } from '@/components/finance/payment-filters'
-
+import {
+  PAYMENT_FOR_MAP,
+  type PaymentForType,
+  type PaymentModalAgreementOption,
+  type PaymentModalBookingOption,
+  type PaymentModalCustomerOption,
+  type PaymentModalExtensionOption,
+  type PaymentModalInvoiceOption,
+} from '@/lib/finance/payment-constants'
 import {
   toSafeNumber,
   toSafeDateString,
@@ -15,48 +20,178 @@ import {
   getInvoiceNumber,
   getReceiptId,
   getReceiptNumber,
+  unwrapSingleRelation,
 } from '@/lib/utils/relation-utils'
 
 interface PageProps {
-  searchParams: Promise<{ q?: string; method?: string }>
+  searchParams: Promise<{ q?: string; method?: string; purpose?: string }>
 }
 
 export default async function PaymentsPage({ searchParams }: PageProps) {
-  const { q, method } = await searchParams
+  const { q, method, purpose } = await searchParams
   const supabase = await createClient()
 
-  let query = supabase
+  let paymentsQuery = supabase
     .from('payments')
-    .select('*, customer:customers(full_name, mobile), invoice:invoices(invoice_number), receipt:receipts(id, receipt_number)')
+    .select(
+      '*, customer:customers(full_name, mobile), invoice:invoices(invoice_number), booking:bookings(booking_number), agreement:rental_agreements(agreement_number), extension:agreement_extensions(extension_number), receipt:receipts(id, receipt_number)'
+    )
     .order('payment_date', { ascending: false })
+    .order('created_at', { ascending: false })
 
   if (method && method !== 'all') {
-    query = query.eq('payment_method', method)
+    paymentsQuery = paymentsQuery.eq('payment_method', method)
   }
 
-  if (q) {
-    query = query.or(`reference_number.ilike.%${q}%,notes.ilike.%${q}%`)
+  if (purpose && purpose !== 'all') {
+    paymentsQuery = paymentsQuery.eq('payment_for', purpose)
   }
 
-  const { data: paymentsList } = await query
-  const payments = paymentsList || []
+  const [paymentsRes, customersRes, invoicesRes, bookingsRes, agreementsRes, extensionsRes, settingsRes] =
+    await Promise.all([
+      paymentsQuery,
+      supabase
+        .from('customers')
+        .select('id, full_name, mobile, customer_code, nic')
+        .eq('is_archived', false)
+        .order('full_name', { ascending: true })
+        .limit(300),
+      supabase
+        .from('invoices')
+        .select(
+          'id, invoice_number, customer_id, booking_id, grand_total, amount_paid, balance_due, status, currency, exchange_rate, customer:customers(full_name)'
+        )
+        .eq('is_archived', false)
+        .neq('status', 'cancelled')
+        .gt('balance_due', 0)
+        .order('created_at', { ascending: false })
+        .limit(200),
+      supabase
+        .from('bookings')
+        .select(
+          'id, booking_number, customer_id, grand_total, advance_required, advance_paid, balance_due, refundable_deposit, status, currency, exchange_rate, customer:customers(full_name), booking_vehicles(vehicle:vehicles(vehicle_name, registration_number))'
+        )
+        .eq('is_archived', false)
+        .not('status', 'in', '(cancelled,no_show)')
+        .order('created_at', { ascending: false })
+        .limit(200),
+      supabase
+        .from('rental_agreements')
+        .select('id, agreement_number, booking_id, customer_id, status, vehicle_snapshot, customer:customers(full_name)')
+        .neq('status', 'cancelled')
+        .order('created_at', { ascending: false })
+        .limit(200),
+      supabase
+        .from('agreement_extensions')
+        .select(
+          'id, extension_number, agreement_type, user_agreement_id, vehicle_reg_no, recipient_name, renewal_amount, currency, extension_duration_label'
+        )
+        .eq('agreement_type', 'user_agreement')
+        .order('created_at', { ascending: false })
+        .limit(200),
+      supabase.from('company_settings').select('default_exchange_rates').limit(1).maybeSingle(),
+    ])
 
-  // Summary Metrics
+  const rawPayments = paymentsRes.data || []
+
+  const searchLower = q ? q.trim().toLowerCase() : ''
+  const payments = searchLower
+    ? rawPayments.filter((p) => {
+        const custName = getCustomerName(p.customer, '').toLowerCase()
+        const invNo = (getInvoiceNumber(p.invoice) || '').toLowerCase()
+        const bkObj = unwrapSingleRelation<{ booking_number?: string | null }>(p.booking)
+        const bkNo = (bkObj?.booking_number || '').toLowerCase()
+        const rcptNo = (getReceiptNumber(p.receipt) || '').toLowerCase()
+        return [
+          p.payment_number,
+          p.reference_number,
+          p.allocation_label,
+          p.notes,
+          custName,
+          invNo,
+          bkNo,
+          rcptNo,
+        ]
+          .filter(Boolean)
+          .some((field) => String(field).toLowerCase().includes(searchLower))
+      })
+    : rawPayments
+
+  // KPI Metrics in LKR (convert foreign currency via exchange_rate)
   const totalCount = payments.length
-  let totalCompletedAmount = 0
-  let cashTotal = 0
-  let bankTotal = 0
-  let cardOnlineTotal = 0
+  let totalCompletedLkr = 0
+  let cashTotalLkr = 0
+  let bankTotalLkr = 0
+  let cardOnlineTotalLkr = 0
 
   payments.forEach((p) => {
     if (p.status === 'completed') {
-      const amt = toSafeNumber(p.amount)
-      totalCompletedAmount += amt
-      if (p.payment_method === 'cash') cashTotal += amt
-      else if (p.payment_method === 'bank_transfer') bankTotal += amt
-      else if (['card', 'online'].includes(p.payment_method)) cardOnlineTotal += amt
+      const rate = toSafeNumber(p.exchange_rate) || 1
+      const amtLkr = toSafeNumber(p.amount) * rate
+      totalCompletedLkr += amtLkr
+      if (p.payment_method === 'cash') cashTotalLkr += amtLkr
+      else if (p.payment_method === 'bank_transfer') bankTotalLkr += amtLkr
+      else if (['card', 'online'].includes(p.payment_method)) cardOnlineTotalLkr += amtLkr
     }
   })
+
+  // Modal option mapping
+  const initialCustomers = (customersRes.data || []) as PaymentModalCustomerOption[]
+  const initialInvoices: PaymentModalInvoiceOption[] = (invoicesRes.data || []).map((inv) => ({
+    id: inv.id,
+    invoice_number: inv.invoice_number,
+    customer_id: inv.customer_id,
+    booking_id: inv.booking_id,
+    grand_total: toSafeNumber(inv.grand_total),
+    amount_paid: toSafeNumber(inv.amount_paid),
+    balance_due: toSafeNumber(inv.balance_due),
+    status: inv.status,
+    currency: inv.currency || 'LKR',
+    exchange_rate: toSafeNumber(inv.exchange_rate) || 1,
+    customer_name: getCustomerName(inv.customer, ''),
+  }))
+
+  const initialBookings: PaymentModalBookingOption[] = (bookingsRes.data || []).map((bk) => {
+    const bvList = Array.isArray(bk.booking_vehicles) ? bk.booking_vehicles : []
+    const firstVeh = bvList[0]?.vehicle
+    const vehObj = unwrapSingleRelation<{ vehicle_name?: string | null; registration_number?: string | null }>(firstVeh)
+    const vehicleLabel = vehObj
+      ? `${vehObj.vehicle_name || ''} (${vehObj.registration_number || ''})`.trim()
+      : null
+    return {
+      id: bk.id,
+      booking_number: bk.booking_number,
+      customer_id: bk.customer_id,
+      grand_total: toSafeNumber(bk.grand_total),
+      advance_required: toSafeNumber(bk.advance_required),
+      advance_paid: toSafeNumber(bk.advance_paid),
+      balance_due: toSafeNumber(bk.balance_due),
+      refundable_deposit: toSafeNumber(bk.refundable_deposit),
+      status: bk.status,
+      currency: bk.currency || 'LKR',
+      exchange_rate: toSafeNumber(bk.exchange_rate) || 1,
+      vehicle_label: vehicleLabel,
+      customer_name: getCustomerName(bk.customer, ''),
+    }
+  })
+
+  const initialAgreements: PaymentModalAgreementOption[] = (agreementsRes.data || []).map((agr) => {
+    const snap = agr.vehicle_snapshot as { registration_number?: string } | null
+    return {
+      id: agr.id,
+      agreement_number: agr.agreement_number,
+      booking_id: agr.booking_id,
+      customer_id: agr.customer_id,
+      status: agr.status,
+      vehicle_reg_no: snap?.registration_number || null,
+      customer_name: getCustomerName(agr.customer, ''),
+    }
+  })
+
+  const initialExtensions = (extensionsRes.data || []) as PaymentModalExtensionOption[]
+  const defaultExchangeRates = (settingsRes.data?.default_exchange_rates || undefined) as
+    | Record<string, number>
+    | undefined
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-16">
@@ -68,42 +203,59 @@ export default async function PaymentsPage({ searchParams }: PageProps) {
           </div>
           <div>
             <h1 className="text-2xl font-black text-slate-900 dark:text-white">Payments & Collections</h1>
-            <p className="text-xs text-slate-500 mt-0.5">Record customer payments, track bank transfers, and verify transaction receipts.</p>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Record customer payments, allocate invoices/bookings/deposits, and issue official receipts.
+            </p>
           </div>
         </div>
 
-        <RecordPaymentButton />
+        <RecordPaymentButton
+          initialCustomers={initialCustomers}
+          initialInvoices={initialInvoices}
+          initialBookings={initialBookings}
+          initialAgreements={initialAgreements}
+          initialExtensions={initialExtensions}
+          defaultExchangeRates={defaultExchangeRates}
+        />
       </div>
 
-      {/* SUMMARY KPI CARDS */}
+      {/* SUMMARY KPI CARDS (Converted to LKR via exchange_rate) */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="p-4 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs">
-          <span className="text-[10px] font-bold uppercase text-slate-400 block">Total Completed</span>
-          <span className="font-mono font-black text-emerald-500 text-xl block mt-1">LKR {totalCompletedAmount.toLocaleString()}</span>
+          <span className="text-[10px] font-bold uppercase text-slate-400 block">Total Completed (LKR)</span>
+          <span className="font-mono font-black text-emerald-500 text-xl block mt-1">
+            LKR {Math.round(totalCompletedLkr).toLocaleString()}
+          </span>
           <span className="text-[10px] text-slate-400 block mt-1">{totalCount} transaction records</span>
         </div>
 
         <div className="p-4 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs">
-          <span className="text-[10px] font-bold uppercase text-slate-400 block">Cash Collections</span>
-          <span className="font-mono font-black text-slate-900 dark:text-white text-xl block mt-1">LKR {cashTotal.toLocaleString()}</span>
+          <span className="text-[10px] font-bold uppercase text-slate-400 block">Cash Collections (LKR)</span>
+          <span className="font-mono font-black text-slate-900 dark:text-white text-xl block mt-1">
+            LKR {Math.round(cashTotalLkr).toLocaleString()}
+          </span>
           <span className="text-[10px] text-slate-400 block mt-1">Physical cash payments</span>
         </div>
 
         <div className="p-4 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs">
-          <span className="text-[10px] font-bold uppercase text-slate-400 block">Bank Transfers</span>
-          <span className="font-mono font-black text-slate-900 dark:text-white text-xl block mt-1">LKR {bankTotal.toLocaleString()}</span>
+          <span className="text-[10px] font-bold uppercase text-slate-400 block">Bank Transfers (LKR)</span>
+          <span className="font-mono font-black text-slate-900 dark:text-white text-xl block mt-1">
+            LKR {Math.round(bankTotalLkr).toLocaleString()}
+          </span>
           <span className="text-[10px] text-slate-400 block mt-1">Direct deposit & wire</span>
         </div>
 
         <div className="p-4 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs">
-          <span className="text-[10px] font-bold uppercase text-slate-400 block">Card / Online</span>
-          <span className="font-mono font-black text-slate-900 dark:text-white text-xl block mt-1">LKR {cardOnlineTotal.toLocaleString()}</span>
+          <span className="text-[10px] font-bold uppercase text-slate-400 block">Card / Online (LKR)</span>
+          <span className="font-mono font-black text-slate-900 dark:text-white text-xl block mt-1">
+            LKR {Math.round(cardOnlineTotalLkr).toLocaleString()}
+          </span>
           <span className="text-[10px] text-slate-400 block mt-1">POS card & web gateway</span>
         </div>
       </div>
 
       {/* FILTER BAR CLIENT COMPONENT */}
-      <PaymentFilters initialSearch={q} initialMethod={method} />
+      <PaymentFilters initialSearch={q} initialMethod={method} initialPurpose={purpose} />
 
       {/* PAYMENTS TABLE */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 overflow-hidden shadow-xs">
@@ -112,14 +264,12 @@ export default async function PaymentsPage({ searchParams }: PageProps) {
             <table className="w-full text-left text-xs border-collapse">
               <thead>
                 <tr className="bg-slate-50 dark:bg-slate-850 text-slate-500 font-bold border-b border-slate-200 dark:border-slate-800 uppercase tracking-wider">
-                  <th className="py-3.5 px-4">Payment Date</th>
+                  <th className="py-3.5 px-4">Payment # & Date</th>
                   <th className="py-3.5 px-4">Customer</th>
-                  <th className="py-3.5 px-4">Invoice Ref</th>
-                  <th className="py-3.5 px-4">Method</th>
-                  <th className="py-3.5 px-4">Reference #</th>
+                  <th className="py-3.5 px-4">Paid For (Allocation)</th>
+                  <th className="py-3.5 px-4">Method & Ref #</th>
                   <th className="py-3.5 px-4">Amount</th>
-                  <th className="py-3.5 px-4">Status</th>
-                  <th className="py-3.5 px-4 text-right">Receipt</th>
+                  <th className="py-3.5 px-4 text-right">Quick Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-850 text-slate-700 dark:text-slate-300">
@@ -127,49 +277,107 @@ export default async function PaymentsPage({ searchParams }: PageProps) {
                   const custName = getCustomerName(p.customer)
                   const custMobile = getCustomerMobile(p.customer)
                   const invNo = getInvoiceNumber(p.invoice)
+                  const bookingObj = unwrapSingleRelation<{ booking_number?: string | null }>(p.booking)
+                  const bookingNo = bookingObj?.booking_number || null
                   const rcptId = getReceiptId(p.receipt)
                   const rcptNo = getReceiptNumber(p.receipt)
-                  const methodStr = p.payment_method ? String(p.payment_method).replace('_', ' ').toUpperCase() : 'PAYMENT'
+                  const methodStr = p.payment_method
+                    ? String(p.payment_method).replace('_', ' ').toUpperCase()
+                    : 'PAYMENT'
+
+                  const pFor = (p.payment_for || (p.invoice_id ? 'invoice' : 'other')) as PaymentForType
+                  const meta = PAYMENT_FOR_MAP[pFor] || PAYMENT_FOR_MAP.other
+                  const cur = (p.currency || 'LKR').toUpperCase()
+                  const amt = toSafeNumber(p.amount)
+                  const rate = toSafeNumber(p.exchange_rate) || 1
+                  const lkrEq = amt * rate
 
                   return (
                     <tr key={p.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-850/50 transition-colors">
-                      <td className="py-3.5 px-4 font-mono">{toSafeDateString(p.payment_date)}</td>
+                      <td className="py-3.5 px-4">
+                        <div className="font-mono font-bold text-slate-900 dark:text-white">
+                          {p.payment_number || `PAY-${String(p.id).slice(0, 6).toUpperCase()}`}
+                        </div>
+                        <div className="text-[11px] text-slate-400 font-mono">
+                          {toSafeDateString(p.payment_date)}
+                        </div>
+                      </td>
+
                       <td className="py-3.5 px-4">
                         <div className="font-bold text-slate-900 dark:text-white">{custName}</div>
-                        {custMobile && <div className="text-[11px] text-slate-400 font-mono">{custMobile}</div>}
-                      </td>
-                      <td className="py-3.5 px-4 font-mono font-bold text-amber-500">
-                        {invNo && p.invoice_id ? (
-                          <Link href={`/dashboard/invoices/${p.invoice_id}`} className="hover:underline">
-                            {invNo}
-                          </Link>
-                        ) : (
-                          'Direct Payment'
+                        {custMobile && (
+                          <div className="text-[11px] text-slate-400 font-mono">{custMobile}</div>
                         )}
                       </td>
-                      <td className="py-3.5 px-4 uppercase font-bold text-[11px] text-slate-700 dark:text-slate-300">
-                        {methodStr}
+
+                      <td className="py-3.5 px-4 space-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold border uppercase ${meta.badgeClass}`}
+                          >
+                            {meta.shortLabel}
+                          </span>
+                          {invNo && p.invoice_id && (
+                            <Link
+                              href={`/dashboard/invoices/${p.invoice_id}`}
+                              className="font-mono font-bold text-amber-500 hover:underline text-[11px]"
+                            >
+                              #{invNo}
+                            </Link>
+                          )}
+                          {bookingNo && p.booking_id && !p.invoice_id && (
+                            <Link
+                              href={`/dashboard/bookings/${p.booking_id}`}
+                              className="font-mono font-bold text-blue-500 hover:underline text-[11px]"
+                            >
+                              #{bookingNo}
+                            </Link>
+                          )}
+                        </div>
+                        {p.allocation_label && (
+                          <div className="text-[11px] text-slate-600 dark:text-slate-300 font-medium">
+                            {p.allocation_label}
+                          </div>
+                        )}
+                        {p.notes && (
+                          <div className="text-[10px] text-slate-400 truncate max-w-xs" title={p.notes}>
+                            {p.notes}
+                          </div>
+                        )}
                       </td>
-                      <td className="py-3.5 px-4 font-mono">{p.reference_number || '—'}</td>
-                      <td className="py-3.5 px-4 font-mono font-bold text-emerald-500">
-                        LKR {toSafeNumber(p.amount).toLocaleString('en-US', { minimumFractionDigits: 2 })}
-                      </td>
+
                       <td className="py-3.5 px-4">
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 uppercase">
-                          {p.status || 'COMPLETED'}
-                        </span>
+                        <div className="uppercase font-bold text-[11px] text-slate-800 dark:text-slate-200">
+                          {methodStr}
+                        </div>
+                        <div className="text-[11px] text-slate-400 font-mono">
+                          {p.reference_number ? `Ref: ${p.reference_number}` : 'No Ref'}
+                        </div>
                       </td>
+
+                      <td className="py-3.5 px-4">
+                        <div className="font-mono font-bold text-emerald-500">
+                          {cur} {amt.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </div>
+                        {cur !== 'LKR' && (
+                          <div className="text-[10px] text-slate-400 font-mono">
+                            ≈ LKR {Math.round(lkrEq).toLocaleString()}
+                          </div>
+                        )}
+                      </td>
+
                       <td className="py-3.5 px-4 text-right">
-                        {rcptId && rcptNo ? (
+                        {rcptId ? (
                           <Link
                             href={`/dashboard/receipts/${rcptId}/preview`}
-                            className="px-2.5 py-1 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 font-mono font-bold text-[11px] inline-flex items-center gap-1"
+                            title={rcptNo ? `Receipt ${rcptNo}` : 'View Receipt PDF'}
+                            className="px-3 py-1.5 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 font-bold text-[11px] inline-flex items-center gap-1.5 transition-colors"
                           >
-                            <WalletCards size={12} />
-                            <span>{rcptNo}</span>
+                            <Printer size={12} />
+                            <span>View / Print Receipt</span>
                           </Link>
                         ) : (
-                          <span className="text-[11px] text-slate-400 italic">No receipt</span>
+                          <span className="text-[11px] text-slate-400 italic">Pending receipt</span>
                         )}
                       </td>
                     </tr>
@@ -182,7 +390,9 @@ export default async function PaymentsPage({ searchParams }: PageProps) {
           <div className="py-16 text-center space-y-3">
             <CreditCard size={36} className="mx-auto text-slate-400" />
             <p className="text-sm font-bold text-slate-700 dark:text-slate-300">No Payments Found</p>
-            <p className="text-xs text-slate-400">Record a payment for an invoice or booking.</p>
+            <p className="text-xs text-slate-400">
+              Click &quot;+ Record Payment&quot; above to record an invoice, booking, deposit, or extension collection.
+            </p>
           </div>
         )}
       </div>

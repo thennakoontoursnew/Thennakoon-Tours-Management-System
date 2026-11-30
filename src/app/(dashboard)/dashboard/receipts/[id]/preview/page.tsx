@@ -13,10 +13,20 @@ interface PageProps {
   params: Promise<{ id: string }>
 }
 
+type ReceiptRecord = Record<string, unknown> & {
+  id: string
+  receipt_number?: string | null
+  amount?: number | null
+  currency?: string | null
+  customer_name?: string | null
+  terms_and_conditions?: string | null
+  customer?: { full_name?: string | null } | null
+}
+
 export default function ReceiptPreviewPage({ params }: PageProps) {
   const { id } = use(params)
-  const [receipt, setReceipt] = useState<any>(null)
-  const [companySettings, setCompanySettings] = useState<any>(null)
+  const [receipt, setReceipt] = useState<ReceiptRecord | null>(null)
+  const [companySettings, setCompanySettings] = useState<Record<string, unknown> | null>(null)
   const [loading, setLoading] = useState(true)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [pdfBlobUrl, setPdfBlobUrl] = useState<string | null>(null)
@@ -58,7 +68,7 @@ export default function ReceiptPreviewPage({ params }: PageProps) {
         console.log('receipt.receipt_number:', r.receipt_number)
 
         // STEP 3: Fetch Customer
-        let customer: any = null
+        let customer: Record<string, unknown> | null = null
         if (r.customer_id) {
           const { data: c } = await supabase
             .from('customers')
@@ -69,7 +79,7 @@ export default function ReceiptPreviewPage({ params }: PageProps) {
         }
 
         // STEP 4: Fetch Related Invoice
-        let invoice: any = null
+        let invoice: Record<string, unknown> | null = null
         if (r.invoice_id) {
           const { data: inv } = await supabase
             .from('invoices')
@@ -79,15 +89,38 @@ export default function ReceiptPreviewPage({ params }: PageProps) {
           invoice = inv || null
         }
 
-        // STEP 5: Fetch Related Booking
-        let booking: any = null
-        if (r.booking_id) {
+        // STEP 5: Fetch Related Booking & Vehicle
+        let booking: Record<string, unknown> | null = null
+        let vehicle: { make: string; model: string; registration_number: string } | null = null
+        const targetBookingId = r.booking_id || (invoice?.booking_id as string | null) || null
+        if (targetBookingId) {
           const { data: bk } = await supabase
             .from('bookings')
-            .select('*')
-            .eq('id', r.booking_id)
+            .select('*, booking_vehicles(vehicle:vehicles(brand, model, vehicle_name, registration_number))')
+            .eq('id', targetBookingId)
             .maybeSingle()
           booking = bk || null
+          const bvList = Array.isArray(bk?.booking_vehicles) ? bk.booking_vehicles : []
+          const rawVeh = bvList[0]?.vehicle
+          const vehObj = Array.isArray(rawVeh) ? rawVeh[0] : rawVeh
+          if (vehObj) {
+            vehicle = {
+              make: vehObj.brand || '',
+              model: vehObj.model || vehObj.vehicle_name || '',
+              registration_number: vehObj.registration_number || '',
+            }
+          }
+        }
+
+        // STEP 5b: Fetch Related Payment for currency & allocation reason
+        let payment: Record<string, unknown> | null = null
+        if (r.payment_id) {
+          const { data: payRow } = await supabase
+            .from('payments')
+            .select('*')
+            .eq('id', r.payment_id)
+            .maybeSingle()
+          payment = payRow || null
         }
 
         // STEP 6: Fetch Company Settings
@@ -105,6 +138,10 @@ export default function ReceiptPreviewPage({ params }: PageProps) {
           customer,
           invoice,
           booking,
+          vehicle,
+          payment,
+          payment_reason: r.payment_reason || payment?.allocation_label || r.notes || undefined,
+          currency: r.currency || payment?.currency || invoice?.currency || 'LKR',
           terms_and_conditions: initialTerms,
         }
 
@@ -128,9 +165,9 @@ export default function ReceiptPreviewPage({ params }: PageProps) {
         const pdfBlob = new Blob([rawBlob], { type: 'application/pdf' })
         const blobUrl = URL.createObjectURL(pdfBlob)
         setPdfBlobUrl(blobUrl)
-      } catch (err: any) {
+      } catch (err: unknown) {
         console.error('RECEIPT PREVIEW EXCEPTION', err)
-        setErrorMsg(err.message || 'An unexpected error occurred while rendering receipt PDF.')
+        setErrorMsg(err instanceof Error ? err.message : 'An unexpected error occurred while rendering receipt PDF.')
       } finally {
         setLoading(false)
       }
@@ -273,7 +310,7 @@ export default function ReceiptPreviewPage({ params }: PageProps) {
         <div className="text-slate-700 dark:text-slate-300 space-x-4">
           <span>Receipt No: <strong className="font-mono">{receiptNo}</strong></span>
           <span>Customer: <strong>{custName}</strong></span>
-          <span>Amount Received: <strong className="font-mono text-amber-500 font-bold">LKR {Number(receipt.amount || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}</strong></span>
+          <span>Amount Received: <strong className="font-mono text-amber-500 font-bold">{receipt.currency || 'LKR'} {Number(receipt.amount || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}</strong></span>
         </div>
       </div>
 

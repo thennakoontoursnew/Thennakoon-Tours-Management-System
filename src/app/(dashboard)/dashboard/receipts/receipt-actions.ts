@@ -34,9 +34,14 @@ export async function generateReceipt(paymentId: string) {
         invoice_id: payment.invoice_id,
         booking_id: payment.booking_id,
         customer_id: payment.customer_id,
+        receipt_date: payment.payment_date || new Date().toISOString(),
         amount: payment.amount,
+        currency: payment.currency || 'LKR',
+        exchange_rate: payment.exchange_rate || 1.0,
         payment_method: payment.payment_method,
         reference_number: payment.reference_number,
+        payment_reason: payment.allocation_label || null,
+        notes: payment.notes || payment.allocation_label || null,
         prepared_by: user.id,
       })
       .select()
@@ -45,9 +50,10 @@ export async function generateReceipt(paymentId: string) {
     if (rErr || !receipt) return { success: false, error: rErr?.message || 'Failed to generate receipt.' }
 
     revalidatePath('/dashboard/receipts')
+    revalidatePath('/dashboard/payments')
     return { success: true, receiptId: receipt.id }
-  } catch (err: any) {
-    return { success: false, error: err.message }
+  } catch (err: unknown) {
+    return { success: false, error: err instanceof Error ? err.message : 'Failed to generate receipt.' }
   }
 }
 
@@ -67,7 +73,7 @@ export async function updateReceiptTerms(receiptId: string, terms: string) {
     revalidatePath(`/dashboard/receipts/${receiptId}/preview`)
     revalidatePath('/dashboard/receipts')
     return { success: true }
-  } catch (err: any) {
-    return { success: false, error: err.message }
+  } catch (err: unknown) {
+    return { success: false, error: err instanceof Error ? err.message : 'Failed to generate receipt.' }
   }
 }

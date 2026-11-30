@@ -153,14 +153,27 @@ export const invoiceSchema = z.object({
 })
 
 // 7. Payment Schema
+export const paymentForSchema = z.enum([
+  'invoice',
+  'booking_advance',
+  'security_deposit',
+  'agreement_extension',
+  'extra_charges',
+  'other',
+])
+
 export const paymentSchema = z.object({
   invoice_id: z.string().uuid().optional().nullable(),
   booking_id: z.string().uuid().optional().nullable(),
-  customer_id: z.string().uuid('Customer ID is required'),
+  agreement_id: z.string().uuid().optional().nullable(),
+  extension_id: z.string().uuid().optional().nullable(),
+  customer_id: z.string().uuid('Customer ID is required').optional().nullable(),
+  payment_for: paymentForSchema.default('invoice'),
+  allocation_label: z.string().optional().nullable(),
   payment_date: z.string().min(1, 'Payment date is required'),
   amount: z.number().positive('Payment amount must be greater than 0'),
   currency: z.string().default('LKR'),
-  exchange_rate: z.number().min(0).default(1.0),
+  exchange_rate: z.number().positive('Exchange rate must be greater than 0').default(1.0),
   payment_method: z.enum(['cash', 'bank_transfer', 'card', 'online', 'cheque', 'other']),
   reference_number: z.string().optional().nullable(),
   bank_name: z.string().optional().nullable(),

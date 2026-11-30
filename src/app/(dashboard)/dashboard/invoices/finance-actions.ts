@@ -2,6 +2,7 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
+import { recordPaymentAction } from '../payments/payment-actions'
 
 export async function recordInvoicePaymentAction(
   invoiceId: string,
@@ -11,92 +12,46 @@ export async function recordInvoicePaymentAction(
   notes?: string
 ) {
   const supabase = await createClient()
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
-
-  if (amount <= 0) {
-    throw new Error('Payment amount must be greater than zero.')
-  }
-
-  // 1. Fetch Invoice
-  const { data: invoice, error: fetchErr } = await supabase
+  const { data: invoice } = await supabase
     .from('invoices')
-    .select('*, customer:customers(id, full_name, mobile, whatsapp)')
+    .select('id, invoice_number, customer_id, booking_id, currency, exchange_rate')
     .eq('id', invoiceId)
     .single()
 
-  if (fetchErr || !invoice) {
+  if (!invoice) {
     throw new Error('Invoice record not found.')
   }
 
-  const currentBalance = Number(invoice.balance_due || 0)
-  if (amount > currentBalance) {
-    throw new Error(`Payment amount (LKR ${amount.toLocaleString()}) exceeds outstanding invoice balance (LKR ${currentBalance.toLocaleString()}).`)
-  }
+  const validMethods = ['cash', 'bank_transfer', 'card', 'online', 'cheque', 'other'] as const
+  const method = validMethods.includes(paymentMethod as (typeof validMethods)[number])
+    ? (paymentMethod as (typeof validMethods)[number])
+    : 'other'
 
-  // 2. Insert Payment Record
-  const { data: payment, error: payErr } = await supabase
-    .from('payments')
-    .insert({
-      invoice_id: invoiceId,
-      booking_id: invoice.booking_id || null,
-      customer_id: invoice.customer_id,
-      amount,
-      payment_date: new Date().toISOString().slice(0, 10),
-      payment_method: paymentMethod,
-      reference_number: referenceNumber || null,
-      notes: notes || null,
-      status: 'completed',
-      recorded_by: user?.id || null,
-    })
-    .select()
-    .single()
-
-  if (payErr || !payment) {
-    throw new Error(`Failed to record payment: ${payErr?.message}`)
-  }
-
-  // 3. Atomically Update Invoice Balance & Status
-  const newAmountPaid = Number(invoice.amount_paid || 0) + amount
-  const newBalanceDue = Math.max(0, Number(invoice.grand_total || 0) - newAmountPaid)
-  const newStatus = newBalanceDue === 0 ? 'paid' : 'partially_paid'
-
-  await supabase
-    .from('invoices')
-    .update({
-      amount_paid: newAmountPaid,
-      balance_due: newBalanceDue,
-      status: newStatus,
-      paid_at: newBalanceDue === 0 ? new Date().toISOString() : invoice.paid_at,
-    })
-    .eq('id', invoiceId)
-
-  // 4. Generate Receipt Record (Idempotent uniqueness via uq_receipt_payment)
-  const receiptNumber = `RCT-${new Date().getFullYear()}-${String(payment.id.slice(0, 6)).toUpperCase()}`
-  await supabase
-    .from('receipts')
-    .insert({
-      payment_id: payment.id,
-      receipt_number: receiptNumber,
-    })
-    .single()
-
-  // 5. Audit Log
-  await supabase.from('document_activity_logs').insert({
-    document_type: 'invoice',
-    document_id: invoiceId,
-    action: 'PAYMENT_RECORDED',
-    change_summary: `Recorded payment of LKR ${amount.toLocaleString()} via ${paymentMethod}. New Balance: LKR ${newBalanceDue.toLocaleString()}`,
-    user_id: user?.id || null,
+  const result = await recordPaymentAction({
+    invoice_id: invoiceId,
+    booking_id: invoice.booking_id || null,
+    customer_id: invoice.customer_id,
+    payment_for: 'invoice',
+    allocation_label: `Invoice ${invoice.invoice_number}`,
+    payment_date: new Date().toISOString().slice(0, 10),
+    amount,
+    currency: invoice.currency || 'LKR',
+    exchange_rate: Number(invoice.exchange_rate || 1.0) || 1.0,
+    payment_method: method,
+    reference_number: referenceNumber || null,
+    notes: notes || null,
+    status: 'completed',
   })
 
-  revalidatePath(`/dashboard/invoices/${invoiceId}`)
-  revalidatePath('/dashboard/invoices')
-  revalidatePath('/dashboard/payments')
-  revalidatePath('/dashboard/receipts')
-  return { success: true, payment_id: payment.id }
+  if (!result.success) {
+    throw new Error(result.error || 'Failed to record invoice payment.')
+  }
+
+  return {
+    success: true,
+    payment_id: result.paymentId,
+    receipt_id: result.receiptId,
+  }
 }
 
 export async function updateDraftInvoiceNumberAction(invoiceId: string, newInvoiceNumber: string) {
@@ -139,7 +94,8 @@ export async function updateDraftInvoiceNumberAction(invoiceId: string, newInvoi
   return { success: true }
 }
 
-export async function createExpenseAction(expenseData: any) {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function createExpenseAction(expenseData: Record<string, any>) {
   const supabase = await createClient()
 
   const {
@@ -204,7 +160,8 @@ export async function createExpenseAction(expenseData: any) {
   return { success: true, data: expense }
 }
 
-export async function updateExpenseAction(expenseId: string, expenseData: any) {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function updateExpenseAction(expenseId: string, expenseData: Record<string, any>) {
   const supabase = await createClient()
 
   const {

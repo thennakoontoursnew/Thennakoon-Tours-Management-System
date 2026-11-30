@@ -77,22 +77,28 @@ export default async function ReceiptsPage({ searchParams }: PageProps) {
                   const custName = getCustomerName(item.customer)
                   const custMobile = getCustomerMobile(item.customer)
                   const waNumber = custMobile.replace(/[^0-9]/g, '')
+                  const cur = (item.currency || 'LKR').toUpperCase()
                   const waText = encodeURIComponent(
-                    `Dear ${custName},\nThank you for your payment of LKR ${toSafeNumber(item.amount).toLocaleString()} to Thennakoon Tours.\nReceipt No: ${item.receipt_number || 'RCPT'}`
+                    `Dear ${custName},\nThank you for your payment of ${cur} ${toSafeNumber(item.amount).toLocaleString()} to Thennakoon Tours.\nReceipt No: ${item.receipt_number || 'RCPT'}`
                   )
                   const waUrl = `https://wa.me/${waNumber}?text=${waText}`
                   const methodStr = item.payment_method ? String(item.payment_method).replace('_', ' ').toUpperCase() : 'RECEIPT'
 
                   return (
                     <tr key={item.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-850/50 transition-colors">
-                      <td className="py-3.5 px-4 font-mono font-bold text-amber-500">{item.receipt_number || 'RCPT'}</td>
+                      <td className="py-3.5 px-4">
+                        <div className="font-mono font-bold text-amber-500">{item.receipt_number || 'RCPT'}</div>
+                        {item.payment_reason && (
+                          <div className="text-[10px] text-slate-500 mt-0.5">{item.payment_reason}</div>
+                        )}
+                      </td>
                       <td className="py-3.5 px-4">
                         <div className="font-bold text-slate-900 dark:text-white">{custName}</div>
                         {custMobile && <div className="text-[11px] text-slate-400 font-mono">{custMobile}</div>}
                       </td>
                       <td className="py-3.5 px-4 uppercase font-semibold text-slate-600 dark:text-slate-400">{methodStr}</td>
                       <td className="py-3.5 px-4 font-mono font-bold text-emerald-500">
-                        LKR {toSafeNumber(item.amount).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                        {cur} {toSafeNumber(item.amount).toLocaleString('en-US', { minimumFractionDigits: 2 })}
                       </td>
                       <td className="py-3.5 px-4 font-mono">{toSafeDateString(item.receipt_date || item.created_at)}</td>
                       <td className="py-3.5 px-4 text-right space-x-1.5">

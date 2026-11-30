@@ -40,7 +40,7 @@ export default async function FinanceDashboardPage({ searchParams }: PageProps) 
   // Fetch Recent Payments
   const { data: recentPayments } = await supabase
     .from('payments')
-    .select('id, amount, payment_method, payment_date, reference_number, customer:customers(full_name), invoice:invoices(invoice_number)')
+    .select('id, payment_number, amount, currency, payment_for, allocation_label, payment_method, payment_date, reference_number, customer:customers(full_name), invoice:invoices(invoice_number)')
     .eq('status', 'completed')
     .order('created_at', { ascending: false })
     .limit(5)
@@ -300,18 +300,19 @@ export default async function FinanceDashboardPage({ searchParams }: PageProps) 
             <div className="space-y-2.5">
               {recentPayments.map((p) => {
                 const invNum = getInvoiceNumber(p.invoice)
-                const methodStr = p.payment_method ? String(p.payment_method).toUpperCase() : 'PAYMENT'
+                const methodStr = p.payment_method ? String(p.payment_method).replace('_', ' ').toUpperCase() : 'PAYMENT'
                 const pDateStr = p.payment_date ? String(p.payment_date).slice(0, 10) : ''
+                const cur = (p.currency || 'LKR').toUpperCase()
                 return (
                   <div key={p.id} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-850 flex items-center justify-between text-xs">
                     <div>
                       <div className="font-bold text-slate-900 dark:text-white">{getCustomerName(p.customer)}</div>
                       <div className="text-[11px] text-slate-400 font-mono">
-                        Via {methodStr} {invNum ? `(${invNum})` : ''}
+                        {p.allocation_label || (invNum ? `Invoice ${invNum}` : `Via ${methodStr}`)} • {methodStr}
                       </div>
                     </div>
                     <div className="text-right">
-                      <div className="font-mono font-bold text-emerald-500">LKR {toSafeNumber(p.amount).toLocaleString()}</div>
+                      <div className="font-mono font-bold text-emerald-500">{cur} {toSafeNumber(p.amount).toLocaleString()}</div>
                       <div className="text-[10px] text-slate-400 font-mono">{pDateStr}</div>
                     </div>
                   </div>

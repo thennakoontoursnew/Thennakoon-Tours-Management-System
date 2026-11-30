@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { ArrowLeft, Printer, DollarSign, CheckCircle2 } from 'lucide-react'
 import { issueInvoice } from '../invoice-actions'
 import { recordPayment } from '../../payments/payment-actions'
+import { RecordPaymentButton } from '@/components/finance/record-payment-button'
 import {
   toSafeNumber,
   toSafeDateString,
@@ -55,7 +56,9 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
       invoice_id: id,
       booking_id: invoice.booking_id,
       customer_id: invoice.customer_id,
-      payment_date: new Date().toISOString(),
+      payment_for: 'invoice',
+      allocation_label: `Invoice ${invoice.invoice_number}`,
+      payment_date: new Date().toISOString().slice(0, 10),
       amount,
       currency: invoice.currency || 'LKR',
       exchange_rate: Number(invoice.exchange_rate || 1.0),
@@ -104,6 +107,14 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
           >
             <span>Edit Invoice</span>
           </Link>
+          {toSafeNumber(invoice.balance_due) > 0 && invoice.status !== 'cancelled' && (
+            <RecordPaymentButton
+              initialInvoiceId={id}
+              initialCustomerId={invoice.customer_id}
+              initialPaymentFor="invoice"
+              label="+ Record Payment"
+            />
+          )}
           <Link
             href={`/dashboard/invoices/${invoice.id}/preview`}
             className="px-4 py-2 bg-amber-400 text-slate-950 rounded-xl text-xs font-bold hover:bg-amber-300 flex items-center gap-1.5 shadow-sm"
