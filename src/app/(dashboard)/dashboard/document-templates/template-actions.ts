@@ -226,6 +226,19 @@ export async function getDocumentTemplateByType(type: string) {
   }
 }
 
+export async function getAgreementTemplatesOverview() {
+  const targetTypes = [
+    'user_agreement',
+    'owner_agreement',
+    'user_extension_letter',
+    'owner_extension_letter',
+  ]
+  const results = await Promise.all(targetTypes.map((type) => getDocumentTemplateByType(type)))
+  return results
+    .map((res) => res.template)
+    .filter((tmpl): tmpl is NonNullable<typeof tmpl> => Boolean(tmpl))
+}
+
 export async function updateDocumentTemplate(type: string, values: Partial<TemplateInput> & { sections_json?: AgreementSection[] }) {
   try {
     const normalizedType = normalizeTemplateType(type)

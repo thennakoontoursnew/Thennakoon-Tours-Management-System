@@ -35,7 +35,20 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(16)
   setPdfBrandGoldText(doc) // Brand Gold #997711
-  doc.text('VEHICLE RENTAL AGREEMENT', LEGAL_MARGINS.left, currentY)
+  const headerTitle =
+    agreement?.is_sample_preview && agreement?.vehicle_owner_id
+      ? 'VEHICLE OWNER RENTAL AGREEMENT'
+      : 'VEHICLE RENTAL AGREEMENT'
+  doc.text(headerTitle, LEGAL_MARGINS.left, currentY)
+
+  if (agreement?.is_sample_preview) {
+    doc.setFillColor(254, 243, 199)
+    doc.setDrawColor(217, 119, 6)
+    doc.roundedRect(LEGAL_MARGINS.right - 34, currentY - 9, 34, 5, 1.2, 1.2, 'FD')
+    doc.setFontSize(6.5)
+    doc.setTextColor(146, 64, 14)
+    doc.text('SAMPLE PREVIEW', LEGAL_MARGINS.right - 17, currentY - 5.7, { align: 'center' })
+  }
 
   doc.setFontSize(10)
   doc.setFont('helvetica', 'bold')

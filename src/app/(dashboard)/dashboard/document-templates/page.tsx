@@ -1,7 +1,11 @@
 import { createClient } from '@/lib/supabase/server'
 import Link from 'next/link'
 import TemplateForm from './template-form'
-import { getDocumentTemplateByType } from './template-actions'
+import {
+  getAgreementTemplatesOverview,
+  getDocumentTemplateByType,
+} from './template-actions'
+import { AgreementTemplatesOverview } from './agreement-templates-overview'
 import { FileSpreadsheet, Receipt, FileText, CheckCircle2, ShieldAlert, Lock, FileCheck, CalendarPlus, FileSignature } from 'lucide-react'
 
 interface PageProps {
@@ -50,19 +54,25 @@ export default async function DocumentTemplatesPage({ searchParams }: PageProps)
 
   const normalizedType = type === 'rental_agreement' ? 'user_agreement' : type
 
-  // 2. Fetch or Auto-Create Document Template & Current User/Seal Preview Branding
-  const [res, csRes] = await Promise.all([
+  // 2. Fetch Active Template, 4 Agreement/Extension Overview Templates & Current User/Seal Preview Branding
+  const [res, overviewTemplates, csRes] = await Promise.all([
     getDocumentTemplateByType(normalizedType),
-    supabase.from('company_settings').select('company_seal_url, letterhead_url, company_name').limit(1).maybeSingle(),
+    getAgreementTemplatesOverview(),
+    supabase
+      .from('company_settings')
+      .select('company_seal_url, letterhead_url, company_name, signature_url')
+      .limit(1)
+      .maybeSingle(),
   ])
   const activeTemplate = res.template
+  const companySettings = csRes.data || null
   const previewBranding = {
     officerName: profile?.full_name || 'Authorized Officer',
     officerDesignation: profile?.designation || profile?.role?.replace(/_/g, ' ') || 'Management',
     officerSignatureUrl: profile?.signature_url || null,
-    companySealUrl: csRes.data?.company_seal_url || null,
-    letterheadUrl: csRes.data?.letterhead_url || '/documents/thennakoon-tours-letterhead.png',
-    companyName: csRes.data?.company_name || 'Thennakoon Tours (Pvt) Ltd',
+    companySealUrl: companySettings?.company_seal_url || null,
+    letterheadUrl: companySettings?.letterhead_url || '/documents/thennakoon-tours-letterhead.png',
+    companyName: companySettings?.company_name || 'Thennakoon Tours (Pvt) Ltd',
   }
 
   const tabs = [
@@ -83,6 +93,14 @@ export default async function DocumentTemplatesPage({ searchParams }: PageProps)
           Configure master legal agreement templates with auto-fill merge tags, as well as global billing defaults, messages, and bank details.
         </p>
       </div>
+
+      {/* 1-Click Preview & Sample PDF Cards for Agreement & Extension Templates */}
+      <AgreementTemplatesOverview
+        templates={overviewTemplates}
+        activeType={normalizedType || 'owner_agreement'}
+        branding={previewBranding}
+        companySettings={companySettings}
+      />
 
       {/* Tabs */}
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
@@ -122,6 +140,7 @@ export default async function DocumentTemplatesPage({ searchParams }: PageProps)
           key={activeTemplate.document_type}
           template={activeTemplate}
           previewBranding={previewBranding}
+          companySettings={companySettings}
         />
       ) : (
         <div className="p-8 text-center text-xs text-rose-500">Failed to load template.</div>

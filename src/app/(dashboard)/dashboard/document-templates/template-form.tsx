@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import SectionCardBuilder from './section-card-builder'
 import type { AgreementSection } from '@/lib/agreements/section-template-renderer'
+import type { CompanySettingsPreview } from '@/lib/agreements/template-sample-data'
 
 interface PreviewBranding {
   officerName?: string
@@ -50,6 +51,7 @@ interface DocumentTemplateRecord {
 interface Props {
   template: DocumentTemplateRecord
   previewBranding?: PreviewBranding
+  companySettings?: CompanySettingsPreview | null
 }
 
 const AGREEMENT_AND_EXTENSION_TYPES = new Set([
@@ -60,9 +62,15 @@ const AGREEMENT_AND_EXTENSION_TYPES = new Set([
   'owner_extension_letter',
 ])
 
-export default function TemplateForm({ template, previewBranding }: Props) {
+export default function TemplateForm({ template, previewBranding, companySettings }: Props) {
   if (AGREEMENT_AND_EXTENSION_TYPES.has(template.document_type)) {
-    return <SectionCardBuilder template={template} previewBranding={previewBranding} />
+    return (
+      <SectionCardBuilder
+        template={template}
+        previewBranding={previewBranding}
+        companySettings={companySettings}
+      />
+    )
   }
 
   return <StandardDocumentTemplateForm template={template} />

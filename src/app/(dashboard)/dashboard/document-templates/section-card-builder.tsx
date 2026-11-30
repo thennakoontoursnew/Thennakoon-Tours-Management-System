@@ -5,7 +5,6 @@ import {
   AgreementSection,
   DEFAULT_OWNER_AGREEMENT_SECTIONS,
   DEFAULT_USER_AGREEMENT_SECTIONS,
-  resolveAgreementSections,
   sectionsToMarkdown,
 } from '@/lib/agreements/section-template-renderer'
 import {
@@ -18,8 +17,12 @@ import {
   DEFAULT_USER_EXTENSION_LETTER_SECTIONS,
   DEFAULT_OWNER_EXTENSION_LETTER_SECTIONS,
 } from '@/lib/agreements/extension-template-renderer'
-import { LegalDocumentViewer } from '@/lib/agreements/legal-document-viewer'
-import { ExtensionLetterContentRenderer } from '@/components/agreements/extension-letter-content-renderer'
+import type {
+  CompanySettingsPreview,
+  SampleTemplateBranding,
+} from '@/lib/agreements/template-sample-data'
+import { downloadSampleTemplatePdf } from '@/lib/documents/sample-template-pdf'
+import { TemplatePreviewModal } from '@/components/templates/TemplatePreviewModal'
 import { RichClauseEditor, type RichClauseEditorHandle } from '@/components/templates/RichClauseEditor'
 import { getNextOrderedListStart } from '@/lib/agreements/rich-text-utils'
 import { updateDocumentTemplate, resetDocumentTemplateToDefault } from './template-actions'
@@ -32,7 +35,7 @@ import {
   Save,
   RotateCcw,
   Eye,
-  Edit3,
+  Download,
   GripVertical,
   Tag,
   Check,
@@ -44,82 +47,8 @@ import {
 
 interface Props {
   template: any
-  previewBranding?: {
-    officerName?: string
-    officerDesignation?: string
-    officerSignatureUrl?: string | null
-    companySealUrl?: string | null
-    letterheadUrl?: string | null
-    companyName?: string | null
-  }
-}
-
-// Sample variables for live preview rendering
-const SAMPLE_PREVIEW_VARS: Record<string, string> = {
-  agreement_number: 'OAG-2026-889201',
-  agreement_date: '25th November 2026',
-  agreement_day: '25th',
-  agreement_date_day: '25th',
-  agreement_month: 'November',
-  agreement_year: '2026',
-  term_duration: '01 MONTH',
-  start_date: '25/11/2026',
-  end_date: '24/12/2026',
-  end_day: '24th',
-  handover_date: '25/11/2026',
-  rental_start: '25/11/2026 09:00 AM',
-  rental_end: '24/12/2026 06:00 PM',
-  rental_period: '30 Days',
-  owner_name: 'Sampath Wickramasinghe',
-  owner_nic: '841920384V',
-  owner_address: 'No. 42, Temple Road, Maharagama, Sri Lanka',
-  owner_phone: '+94 77 123 4567',
-  owner_email: 'sampath.w@example.com',
-  lessee_name: 'Johnathan Doe (Pvt) Ltd',
-  lessee_nic: '912049281V',
-  lessee_address: 'No. 18, Galle Road, Colombo 03',
-  lessee_phone: '+94 71 987 6543',
-  vehicle_model: 'Toyota KDH 200 Super GL High Roof',
-  vehicle_reg_no: 'WP CBA-7890',
-  chassis_no: 'TRH200-0198421',
-  engine_no: '1TR-FE-77291',
-  monthly_rental: '350,000',
-  total_rental: '350,000',
-  daily_rate: '15,000',
-  deposit_amount: '50,000',
-  km_limit: '3,000',
-  payment_day: '30th',
-  monthly_km_quota: '3,000',
-  allowed_km_per_day: '100',
-  extra_km_charge: '117',
-  excess_km_rate: '117',
-  service_km: '5,000',
-  renewal_charge: '3,000',
-  bank_account_name: 'Sampath Wickramasinghe',
-  bank_name: 'Commercial Bank of Ceylon',
-  bank_branch: 'Maharagama Branch',
-  bank_account_no: '800492018402',
-  company_rep_name: 'Authorized Officer',
-  company_rep_designation: 'Operations Manager',
-  company_rep_nic: '—',
-  company_witness_name: 'Kavindu Senanayake',
-  company_witness_nic: '961029482V',
-  owner_witness_name: 'Dinesh Perera',
-  owner_witness_nic: '852039182V',
-  owner_witness_address: 'No. 12, Park Road, Nugegoda',
-  owner_witness_phone: '+94 77 443 2211',
-  special_remarks: 'All maintenance and tire wear will be inspected every 5,000 Km.',
-  special_notes: 'Vehicle must be returned with full tank of fuel.',
-  issue_date: '27th Nov 2026',
-  issue_day: '27th',
-  extension_number: 'EXT-2026-000018',
-  recipient_name: 'Sampath Wickramasinghe',
-  extension_duration_label: '06 Months',
-  new_end_date: '27th May 2027',
-  renewal_amount: '350,000.00',
-  currency: 'LKR',
-  original_agreement_ref: 'OAG-2026-889201 dated 25th Aug 2026',
-  custom_notes: 'All routine servicing intervals remain at every 5,000 Km.',
+  previewBranding?: SampleTemplateBranding
+  companySettings?: CompanySettingsPreview | null
 }
 
 interface BuilderConfig {
@@ -186,9 +115,12 @@ function getBuilderConfig(documentType: string): BuilderConfig {
   }
 }
 
-export default function SectionCardBuilder({ template, previewBranding }: Props) {
+export default function SectionCardBuilder({
+  template,
+  previewBranding,
+  companySettings,
+}: Props) {
   const {
-    isOwner,
     isExtension,
     badgeLabel,
     builderHeading,
@@ -206,7 +138,8 @@ export default function SectionCardBuilder({ template, previewBranding }: Props)
   const [sections, setSections] = useState<AgreementSection[]>(initialSections)
   const [displayName, setDisplayName] = useState(template.display_name || '')
   const [activeCardId, setActiveCardId] = useState<string | null>(initialSections[0]?.id || null)
-  const [previewMode, setPreviewMode] = useState(false)
+  const [previewModalOpen, setPreviewModalOpen] = useState(false)
+  const [downloadingPdf, setDownloadingPdf] = useState(false)
   const [saving, setSaving] = useState(false)
   const [resetting, setResetting] = useState(false)
   const [toast, setToast] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
@@ -379,16 +312,22 @@ export default function SectionCardBuilder({ template, previewBranding }: Props)
     }
   }
 
-  // Resolved sections for live preview
-  const effectivePreviewVars: Record<string, string> = {
-    ...SAMPLE_PREVIEW_VARS,
-    end_day: isExtension ? '27th' : '24th',
-    ...(previewBranding?.officerName ? { company_rep_name: previewBranding.officerName } : {}),
-    ...(previewBranding?.officerDesignation
-      ? { company_rep_designation: previewBranding.officerDesignation }
-      : {}),
+  const handleDownloadSamplePdf = async () => {
+    setDownloadingPdf(true)
+    setToast(null)
+    try {
+      await downloadSampleTemplatePdf({
+        documentType: template.document_type,
+        sections: sections.map((s, idx) => ({ ...s, order: idx + 1 })),
+        branding: previewBranding,
+        companySettings,
+      })
+    } catch (err: any) {
+      setToast({ type: 'error', text: err?.message || 'Failed to generate sample PDF.' })
+    } finally {
+      setDownloadingPdf(false)
+    }
   }
-  const resolvedPreviewSections = resolveAgreementSections(sections, effectivePreviewVars)
 
   return (
     <div className="space-y-6">
@@ -409,19 +348,29 @@ export default function SectionCardBuilder({ template, previewBranding }: Props)
             <p className="text-xs text-slate-500 dark:text-slate-400">{builderSubtitle}</p>
           </div>
 
-          {/* Mode Switcher & Save Button */}
-          <div className="flex items-center gap-2 self-start sm:self-auto">
+          {/* Action Buttons: Preview Document, Download Sample PDF, Save Template */}
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
             <button
               type="button"
-              onClick={() => setPreviewMode(!previewMode)}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer border ${
-                previewMode
-                  ? 'bg-amber-400 text-slate-950 border-amber-400 shadow-md font-black'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-750'
-              }`}
+              onClick={() => setPreviewModalOpen(true)}
+              className="px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer border bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-750"
             >
-              {previewMode ? <Edit3 size={14} /> : <Eye size={14} />}
-              {previewMode ? 'Back to Editor' : 'Live Document Preview'}
+              <Eye size={14} className="text-amber-500" />
+              <span>Preview Document</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleDownloadSamplePdf}
+              disabled={downloadingPdf}
+              className="px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer border bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-750 disabled:opacity-50"
+            >
+              {downloadingPdf ? (
+                <Loader2 size={14} className="animate-spin text-amber-500" />
+              ) : (
+                <Download size={14} className="text-amber-500" />
+              )}
+              <span>{downloadingPdf ? 'Generating PDF...' : 'Download Sample PDF'}</span>
             </button>
 
             <button
@@ -472,117 +421,8 @@ export default function SectionCardBuilder({ template, previewBranding }: Props)
         </div>
       )}
 
-      {/* PREVIEW MODE */}
-      {previewMode ? (
-        <div className="space-y-4">
-          <div className="bg-amber-500/10 border border-amber-500/20 rounded-xl p-3 text-xs text-amber-200 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Eye size={15} className="text-amber-400" />
-              <span>
-                <strong>Live Preview:</strong> Showing how your master agreement renders with sample operational data.
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setPreviewMode(false)}
-              className="text-xs font-bold text-amber-400 hover:underline cursor-pointer"
-            >
-              Return to Card Editor
-            </button>
-          </div>
-
-          {isExtension ? (
-            <div className="relative w-full max-w-[210mm] min-h-[297mm] mx-auto bg-white text-slate-900 shadow-2xl overflow-hidden rounded-sm">
-              <img
-                src={previewBranding?.letterheadUrl || '/documents/thennakoon-tours-letterhead.png'}
-                alt="Thennakoon Tours Official Letterhead"
-                className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none z-0"
-              />
-              <div
-                className="relative z-10"
-                style={{
-                  padding: '44mm 18mm 56mm 18mm',
-                  fontFamily: 'Georgia, Cambria, "Times New Roman", Times, serif',
-                }}
-              >
-                <ExtensionLetterContentRenderer sections={resolvedPreviewSections} />
-
-                <div className="mt-6 grid grid-cols-2 gap-12 font-sans text-slate-900">
-                  <div className="flex flex-col">
-                    <p className="text-[11px] text-slate-600 font-medium">Issued For &amp; On Behalf of</p>
-                    <p className="text-[12px] font-bold text-slate-950">
-                      {previewBranding?.companyName || 'Thennakoon Tours (Pvt) Ltd'}
-                    </p>
-                    <div className="relative h-16 flex items-end my-1.5">
-                      {previewBranding?.officerSignatureUrl && (
-                        <img
-                          src={previewBranding.officerSignatureUrl}
-                          alt="Officer Signature"
-                          className="h-14 max-w-[180px] object-contain object-left pb-0.5"
-                        />
-                      )}
-                      {previewBranding?.companySealUrl && (
-                        <img
-                          src={previewBranding.companySealUrl}
-                          alt="Official Company Seal"
-                          className={`h-16 w-16 object-contain opacity-90 pointer-events-none select-none ${
-                            previewBranding?.officerSignatureUrl ? '-ml-3' : ''
-                          }`}
-                        />
-                      )}
-                    </div>
-                    <div className="border-t border-dotted border-slate-500 pt-1.5">
-                      <p className="text-[12px] font-bold text-slate-950">
-                        {effectivePreviewVars.company_rep_name}
-                      </p>
-                      <p className="text-[11px] text-slate-600 font-medium capitalize">
-                        {effectivePreviewVars.company_rep_designation}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex flex-col">
-                    <p className="text-[11px] text-slate-600 font-medium">Acknowledged &amp; Accepted By</p>
-                    <p className="text-[12px] font-bold text-slate-950">
-                      {isOwner ? 'Vehicle Owner' : 'Customer / Authorized Signatory'}
-                    </p>
-                    <div className="h-16 my-1.5" />
-                    <div className="border-t border-dotted border-slate-500 pt-1.5 space-y-0.5">
-                      <p className="text-[12px] font-bold text-slate-950">
-                        {effectivePreviewVars.recipient_name}
-                      </p>
-                      <p className="text-[11px] text-slate-600 font-medium">Signature</p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          ) : (
-            /* White Paper Simulation */
-            <div
-              className="w-full max-w-[210mm] mx-auto bg-white text-slate-900 shadow-2xl rounded-sm p-10 md:p-14 space-y-6 text-[12px] leading-[1.65] font-serif"
-              style={{ fontFamily: 'Georgia, Cambria, "Times New Roman", Times, serif' }}
-            >
-              {/* Formal Header */}
-              <div className="border-b-2 border-slate-900 pb-4 text-center space-y-1">
-                <h1 className="text-xl font-bold tracking-wide uppercase text-slate-900 font-sans">
-                  THENNAKOON TOURS (PRIVATE) LIMITED
-                </h1>
-                <p className="text-[10px] text-slate-600 font-sans">
-                  Company Registration No: <strong>PV 00312253</strong> • Registered under the Companies Act No. 07 of 2007
-                </p>
-                <p className="text-[10px] text-slate-600 font-sans">
-                  Registered Office: No. 146/5A, Dutugamunu Street, Caldera Gardens, Kohuwala, Sri Lanka.
-                </p>
-              </div>
-
-              {/* Rendered Sections Viewer */}
-              <LegalDocumentViewer sections={resolvedPreviewSections} />
-            </div>
-          )}
-        </div>
-      ) : (
-        /* SECTION CARDS BUILDER (GOOGLE-FORMS STYLE) */
-        <div className="space-y-6">
+      {/* SECTION CARDS BUILDER (GOOGLE-FORMS STYLE) */}
+      <div className="space-y-6">
           {/* Global Quick Merge Tag Palette Bar */}
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-sm space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -881,10 +721,31 @@ export default function SectionCardBuilder({ template, previewBranding }: Props)
               </button>
             </div>
 
-            <div className="flex items-center gap-3">
-              <span className="text-xs text-slate-500 dark:text-slate-400 font-mono hidden md:inline">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs text-slate-500 dark:text-slate-400 font-mono hidden lg:inline mr-1">
                 {sections.length} total {isExtension ? 'sections' : 'clauses'}
               </span>
+              <button
+                type="button"
+                onClick={() => setPreviewModalOpen(true)}
+                className="px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700 transition-all flex items-center gap-1.5 cursor-pointer shadow-sm"
+              >
+                <Eye size={15} className="text-amber-500" />
+                <span>Preview Document</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadSamplePdf}
+                disabled={downloadingPdf}
+                className="px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700 transition-all flex items-center gap-1.5 cursor-pointer shadow-sm disabled:opacity-50"
+              >
+                {downloadingPdf ? (
+                  <Loader2 size={15} className="animate-spin text-amber-500" />
+                ) : (
+                  <Download size={15} className="text-amber-500" />
+                )}
+                <span>{downloadingPdf ? 'Generating PDF...' : 'Download Sample PDF'}</span>
+              </button>
               <button
                 type="button"
                 onClick={handleSave}
@@ -897,7 +758,16 @@ export default function SectionCardBuilder({ template, previewBranding }: Props)
             </div>
           </div>
         </div>
-      )}
+
+        <TemplatePreviewModal
+          isOpen={previewModalOpen}
+          onClose={() => setPreviewModalOpen(false)}
+          documentType={template.document_type}
+          templateName={displayName || badgeLabel}
+          sections={sections.map((s, idx) => ({ ...s, order: idx + 1 }))}
+          branding={previewBranding}
+          companySettings={companySettings}
+        />
     </div>
   )
 }

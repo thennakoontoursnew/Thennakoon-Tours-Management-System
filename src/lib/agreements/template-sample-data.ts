@@ -1,0 +1,146 @@
+import {
+  resolveAgreementSections,
+  type AgreementSection,
+} from './section-template-renderer'
+
+export interface SampleTemplateBranding {
+  officerName?: string
+  officerDesignation?: string
+  officerSignatureUrl?: string | null
+  companySealUrl?: string | null
+  letterheadUrl?: string | null
+  companyName?: string | null
+}
+
+export interface CompanySettingsPreview {
+  company_name?: string | null
+  company_seal_url?: string | null
+  letterhead_url?: string | null
+  signature_url?: string | null
+}
+
+/**
+ * Returns realistic Sri Lankan fleet rental sample values for every supported merge tag
+ * across User Agreements, Owner Agreements, User Extension Letters, and Owner Extension Letters.
+ */
+export function getSampleTemplateVariables(
+  templateType: string,
+  branding?: SampleTemplateBranding
+): Record<string, string> {
+  const normalizedType = templateType === 'rental_agreement' ? 'user_agreement' : templateType
+  const isOwner =
+    normalizedType === 'owner_agreement' || normalizedType === 'owner_extension_letter'
+
+  return {
+    // Reference numbers
+    agreement_number: 'AGR-2026-00018',
+    extension_number: 'EXT-2026-00004',
+    original_agreement_ref: 'AGR-2026-00018 dated 25th November 2026',
+
+    // Dates & ordinals
+    agreement_date: '25th November 2026',
+    agreement_day: '25th',
+    agreement_date_day: '25th',
+    agreement_month: 'November',
+    agreement_year: '2026',
+    start_date: '25th November 2026',
+    end_date: '25th December 2026',
+    handover_date: '25th November 2026',
+    rental_start: '25th November 2026',
+    rental_end: '25th December 2026',
+    new_end_date: '25th January 2027',
+    issue_date: '30th November 2026',
+    issue_day: '30th',
+    end_day: '25th',
+    payment_day: '25th',
+    term_duration: '01 MONTH',
+    rental_period: '30 Days',
+    extension_duration_label: '01 Month',
+
+    // Customer / Lessee
+    lessee_name: 'Kamal Perera',
+    lessee_nic: '199214502345',
+    lessee_address: 'No. 45, Galle Road, Colombo 03',
+    lessee_phone: '+94 77 123 4567',
+
+    // Owner / Lessor
+    owner_name: 'Nimal Jayawardena',
+    owner_nic: '198523401122',
+    owner_address: 'No. 18, Kandy Road, Kadawatha',
+    owner_phone: '+94 77 123 4567',
+    owner_email: 'nimal.jayawardena@example.com',
+
+    // Recipient (context-aware for extension letters)
+    recipient_name: isOwner ? 'Nimal Jayawardena' : 'Kamal Perera',
+
+    // Vehicle
+    vehicle_model: 'Toyota Land Cruiser Prado',
+    vehicle_reg_no: 'WP CAB-4589',
+    vehicle_name: 'Toyota Land Cruiser Prado (WP CAB-4589)',
+    chassis_no: 'KDJ150-0084521',
+    engine_no: '1GD-FTV-49102',
+    fuel_type: 'Diesel',
+    color: 'Pearl White',
+
+    // Rates & mileage
+    monthly_rate: 'LKR 350,000.00',
+    monthly_rental: '350,000',
+    total_rental: '350,000',
+    daily_rate: 'LKR 15,000.00',
+    security_deposit: 'LKR 100,000.00',
+    deposit_amount: '100,000',
+    monthly_km_quota: '3,000',
+    km_limit: '3,000',
+    allowed_km_per_day: '100',
+    extra_km_charge: 'LKR 120.00',
+    excess_km_rate: '120',
+    service_km: '5,000',
+    renewal_charge: '3,000',
+    renewal_amount: '350,000.00',
+    currency: 'LKR',
+
+    // Bank details
+    bank_account_name: 'Nimal Jayawardena',
+    bank_name: 'Commercial Bank of Ceylon',
+    bank_branch: 'Kadawatha Branch',
+    bank_account_no: '800492018402',
+
+    // Signatories & witnesses
+    company_rep_name: branding?.officerName || 'Authorized Officer',
+    company_rep_designation: branding?.officerDesignation || 'Operations Manager',
+    company_rep_nic: '198812345678',
+    company_witness_name: 'Kavindu Senanayake',
+    company_witness_nic: '199610294820',
+    owner_witness_name: 'Dinesh Perera',
+    owner_witness_nic: '198520391820',
+    owner_witness_address: 'No. 12, Park Road, Nugegoda',
+    owner_witness_phone: '+94 77 443 2211',
+
+    // Notes
+    special_remarks: 'Routine maintenance and inspection scheduled every 5,000 Km.',
+    special_notes: 'Vehicle must be returned with a full tank of Diesel.',
+    custom_notes:
+      'All routine servicing intervals remain every 5,000 Km. Excess mileage beyond 3,000 Km/month is billed at LKR 120.00 per Km.',
+  }
+}
+
+export function isExtensionTemplateType(templateType: string): boolean {
+  return (
+    templateType === 'user_extension_letter' || templateType === 'owner_extension_letter'
+  )
+}
+
+export function isOwnerTemplateType(templateType: string): boolean {
+  return (
+    templateType === 'owner_agreement' || templateType === 'owner_extension_letter'
+  )
+}
+
+export function resolveSampleTemplateSections(
+  templateType: string,
+  sections: AgreementSection[],
+  branding?: SampleTemplateBranding
+): AgreementSection[] {
+  const vars = getSampleTemplateVariables(templateType, branding)
+  return resolveAgreementSections(sections, vars)
+}

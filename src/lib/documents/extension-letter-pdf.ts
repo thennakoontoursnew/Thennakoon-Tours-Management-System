@@ -92,6 +92,16 @@ export async function generateExtensionLetterPDF(
     drawLetterheadOnPage(doc, letterheadB64)
   }
 
+  if (extension?.is_sample_preview) {
+    doc.setFillColor(254, 243, 199)
+    doc.setDrawColor(217, 119, 6)
+    doc.roundedRect(160, 8, 34, 5.2, 1.2, 1.2, 'FD')
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(6.5)
+    doc.setTextColor(146, 64, 14)
+    doc.text('SAMPLE PREVIEW', 177, 11.4, { align: 'center' })
+  }
+
   const [signatureImg, sealImg, recipientSigImg] = await Promise.all([
     loadImageAsset(extension?.issued_by_signature_url),
     loadImageAsset(companySettings?.company_seal_url),
