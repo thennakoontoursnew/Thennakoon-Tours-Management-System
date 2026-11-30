@@ -104,3 +104,35 @@ body {
   font-family: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
   margin: 0;
 }
+
+.rich-legal-content ul,
+.rich-clause-editor ul {
+  list-style-type: disc;
+  margin-left: 1.5rem;
+}
+
+.rich-legal-content ol,
+.rich-clause-editor ol {
+  list-style-type: decimal;
+  margin-left: 1.5rem;
+}
+
+.rich-legal-content ol[type="1"],
+.rich-clause-editor ol[type="1"] {
+  list-style-type: decimal;
+}
+
+.rich-legal-content ol[type="A" s],
+.rich-clause-editor ol[type="A" s] {
+  list-style-type: upper-alpha;
+}
+
+.rich-legal-content ol[type="a" s],
+.rich-clause-editor ol[type="a" s] {
+  list-style-type: lower-alpha;
+}
+
+.rich-legal-content ol[type="i" s],
+.rich-clause-editor ol[type="i" s] {
+  list-style-type: lower-roman;
+}

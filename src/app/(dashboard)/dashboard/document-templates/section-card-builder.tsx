@@ -779,8 +779,31 @@ export default function SectionCardBuilder({ template, previewBranding }: Props)
                       value={section.body}
                       defaultOrderedStart={getNextOrderedListStart(
                         sections.slice(0, index).map((s) => s.body),
-                        1
+                        1,
+                        '1'
                       )}
+                      defaultOrderedStartByType={{
+                        '1': getNextOrderedListStart(
+                          sections.slice(0, index).map((s) => s.body),
+                          1,
+                          '1'
+                        ),
+                        A: getNextOrderedListStart(
+                          sections.slice(0, index).map((s) => s.body),
+                          1,
+                          'A'
+                        ),
+                        a: getNextOrderedListStart(
+                          sections.slice(0, index).map((s) => s.body),
+                          1,
+                          'a'
+                        ),
+                        i: getNextOrderedListStart(
+                          sections.slice(0, index).map((s) => s.body),
+                          1,
+                          'i'
+                        ),
+                      }}
                       onFocus={() => setActiveCardId(section.id)}
                       onChange={(nextHtml) => updateSection(section.id, { body: nextHtml })}
                       placeholder={

@@ -161,7 +161,7 @@ function renderSectionBody(body: string, isSchedule: boolean) {
     const safeHtml = sanitizeRichHtml(body).replace(/\*\*([^*<>]+)\*\*/g, '<b>$1</b>')
     return (
       <div
-        className={`rich-legal-content space-y-2 [&_ul]:list-disc [&_ul]:ml-6 [&_ul]:my-1.5 [&_ol]:list-decimal [&_ol]:ml-6 [&_ol]:my-1.5 [&_li]:my-0.5 [&_p]:my-1.5 [&_b]:font-bold [&_strong]:font-bold ${
+        className={`rich-legal-content space-y-2 [&_ul]:list-disc [&_ul]:ml-6 [&_ul]:my-1.5 [&_ol]:ml-6 [&_ol]:my-1.5 [&_li]:my-0.5 [&_p]:my-1.5 [&_b]:font-bold [&_strong]:font-bold ${
           isSchedule
             ? 'my-2 p-3 bg-slate-50 border border-slate-300 rounded font-sans text-[11px] avoid-break'
             : 'text-justify'

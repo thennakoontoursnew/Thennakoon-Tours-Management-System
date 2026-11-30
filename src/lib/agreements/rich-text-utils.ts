@@ -7,6 +7,128 @@
 const ALLOWED_HTML_TAG_REGEX =
   /<\/?(?:b|strong|i|em|u|ul|ol|li|p|br|div|span|h1|h2|h3)\b[^>]*>/i
 
+export type OrderedListStyleType = '1' | 'A' | 'a' | 'i'
+
+export function normalizeOrderedListType(rawType?: string | null): OrderedListStyleType {
+  if (rawType === 'A' || rawType === 'a' || rawType === 'i') return rawType
+  return '1'
+}
+
+function toAlphabeticLabel(n: number, uppercase: boolean): string {
+  let num = Math.max(1, Math.floor(n))
+  let res = ''
+  while (num > 0) {
+    num--
+    res = String.fromCharCode((uppercase ? 65 : 97) + (num % 26)) + res
+    num = Math.floor(num / 26)
+  }
+  return res
+}
+
+function toRomanLabel(n: number): string {
+  let num = Math.max(1, Math.floor(n))
+  if (num >= 4000) return String(num)
+  const table: Array<[number, string]> = [
+    [1000, 'm'],
+    [900, 'cm'],
+    [500, 'd'],
+    [400, 'cd'],
+    [100, 'c'],
+    [90, 'xc'],
+    [50, 'l'],
+    [40, 'xl'],
+    [10, 'x'],
+    [9, 'ix'],
+    [5, 'v'],
+    [4, 'iv'],
+    [1, 'i'],
+  ]
+  let res = ''
+  for (const [val, sym] of table) {
+    while (num >= val) {
+      res += sym
+      num -= val
+    }
+  }
+  return res
+}
+
+/**
+ * Formats an ordered-list item label (with trailing period) for '1', 'A', 'a', or 'i' lists.
+ */
+export function formatOrderedListLabel(
+  index: number,
+  listType: OrderedListStyleType = '1'
+): string {
+  const safeIndex = Math.max(1, Math.floor(index))
+  if (listType === 'A') return `${toAlphabeticLabel(safeIndex, true)}.`
+  if (listType === 'a') return `${toAlphabeticLabel(safeIndex, false)}.`
+  if (listType === 'i') return `${toRomanLabel(safeIndex)}.`
+  return `${safeIndex}.`
+}
+
+function extractOlAttributes(attrs: string): {
+  listType: OrderedListStyleType
+  hasExplicitType: boolean
+  start: number
+} {
+  const startMatch = attrs.match(/\bstart\s*=\s*(?:"(\d+)"|'(\d+)'|(\d+))/i)
+  const rawStart = startMatch ? Number(startMatch[1] || startMatch[2] || startMatch[3]) : 1
+  const start = Number.isInteger(rawStart) && rawStart > 0 ? rawStart : 1
+
+  const typeMatch = attrs.match(/\btype\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i)
+  const explicitTypeRaw = typeMatch ? (typeMatch[1] ?? typeMatch[2] ?? typeMatch[3] ?? '').trim() : ''
+  if (explicitTypeRaw === '1' || explicitTypeRaw === 'A' || explicitTypeRaw === 'a' || explicitTypeRaw === 'i') {
+    return { listType: explicitTypeRaw, hasExplicitType: true, start }
+  }
+
+  const styleMatch = attrs.match(/style\s*=\s*["']([^"']*)["']/i)
+  const styleVal = (styleMatch?.[1] || '').toLowerCase()
+  if (/list-style-type\s*:\s*(?:upper-alpha|upper-latin)/.test(styleVal)) {
+    return { listType: 'A', hasExplicitType: true, start }
+  }
+  if (/list-style-type\s*:\s*(?:lower-alpha|lower-latin)/.test(styleVal)) {
+    return { listType: 'a', hasExplicitType: true, start }
+  }
+  if (/list-style-type\s*:\s*lower-roman/.test(styleVal)) {
+    return { listType: 'i', hasExplicitType: true, start }
+  }
+
+  return { listType: '1', hasExplicitType: false, start }
+}
+
+function parseOlOpenTag(olHtmlOrOpenTag: string): {
+  listType: OrderedListStyleType
+  hasExplicitType: boolean
+  start: number
+} | null {
+  const openMatch = olHtmlOrOpenTag.trim().match(/^<ol(?:\s+([^>]*))?>/i)
+  if (!openMatch) return null
+  return extractOlAttributes(openMatch[1] || '')
+}
+
+function findMatchingClosingTagEnd(
+  html: string,
+  searchFromIndex: number,
+  tagName: 'p' | 'ul' | 'ol' | 'li'
+): number {
+  const tagRegex = new RegExp(`<(\\/)?${tagName}\\b[^>]*>`, 'gi')
+  tagRegex.lastIndex = searchFromIndex
+  let depth = 1
+  let match: RegExpExecArray | null
+  while ((match = tagRegex.exec(html)) !== null) {
+    if (match[1]) {
+      depth--
+      if (depth === 0) {
+        return match.index + match[0].length
+      }
+    } else {
+      depth++
+    }
+  }
+  return html.length
+}
+
 export function containsHtmlFormatting(value?: string | null): boolean {
   if (!value) return false
   return ALLOWED_HTML_TAG_REGEX.test(value)
@@ -126,12 +248,15 @@ export function sanitizeRichHtml(rawHtml?: string | null): string {
     }
 
     if (tag === 'ol' && !isClosing) {
-      const startMatch = attrs.match(/\bstart\s*=\s*(?:"(\d+)"|'(\d+)'|(\d+))/i)
-      const rawStart = startMatch ? Number(startMatch[1] || startMatch[2] || startMatch[3]) : NaN
-      if (Number.isInteger(rawStart) && rawStart > 1) {
-        return `<ol start="${rawStart}">`
+      const { listType, hasExplicitType, start } = extractOlAttributes(attrs)
+      const attrParts: string[] = []
+      if (hasExplicitType || listType !== '1') {
+        attrParts.push(`type="${listType}"`)
       }
-      return '<ol>'
+      if (start > 1) {
+        attrParts.push(`start="${start}"`)
+      }
+      return attrParts.length > 0 ? `<ol ${attrParts.join(' ')}>` : '<ol>'
     }
 
     // Strip all attributes from allowed tags (<b>, <strong>, <i>, <em>, <u>, <ul>, <ol>, <li>, <p>)
@@ -221,10 +346,13 @@ export function splitRichContentBlocks(value?: string | null): string[] {
   const sanitized = sanitizeRichHtml(raw)
   const blocks: string[] = []
   let cursor = 0
-  const topBlockRegex = /<(p|ul|ol)(?:\s[^>]*)?>[\s\S]*?<\/\1>/gi
-  let match: RegExpExecArray | null
+  const openBlockRegex = /<(p|ul|ol)(?:\s[^>]*)?>/gi
 
-  while ((match = topBlockRegex.exec(sanitized)) !== null) {
+  while (cursor < sanitized.length) {
+    openBlockRegex.lastIndex = cursor
+    const match = openBlockRegex.exec(sanitized)
+    if (!match) break
+
     const preceding = sanitized.slice(cursor, match.index).trim()
     if (preceding) {
       preceding
@@ -233,8 +361,15 @@ export function splitRichContentBlocks(value?: string | null): string[] {
         .filter(Boolean)
         .forEach((chunk) => blocks.push(chunk))
     }
-    blocks.push(match[0].trim())
-    cursor = match.index + match[0].length
+
+    const tagName = match[1].toLowerCase() as 'p' | 'ul' | 'ol'
+    const closeEnd = findMatchingClosingTagEnd(
+      sanitized,
+      match.index + match[0].length,
+      tagName
+    )
+    blocks.push(sanitized.slice(match.index, closeEnd).trim())
+    cursor = closeEnd
   }
 
   const trailing = sanitized.slice(cursor).trim()
@@ -269,9 +404,95 @@ export interface PdfTextSegment {
 }
 
 export type PdfRichBlock =
-  | { type: 'paragraph'; segments: PdfTextSegment[] }
-  | { type: 'bullet_item'; segments: PdfTextSegment[] }
-  | { type: 'ordered_item'; index: number; segments: PdfTextSegment[] }
+  | { type: 'paragraph'; segments: PdfTextSegment[]; indentLevel?: number }
+  | { type: 'bullet_item'; segments: PdfTextSegment[]; indentLevel?: number }
+  | {
+      type: 'ordered_item'
+      index: number
+      listType: OrderedListStyleType
+      segments: PdfTextSegment[]
+      indentLevel?: number
+    }
+
+function extractDirectLiContents(listInnerHtml: string): string[] {
+  const items: string[] = []
+  let cursor = 0
+  const openLiRegex = /<li\b[^>]*>/gi
+  while (cursor < listInnerHtml.length) {
+    openLiRegex.lastIndex = cursor
+    const match = openLiRegex.exec(listInnerHtml)
+    if (!match) break
+    const contentStart = match.index + match[0].length
+    const closeEnd = findMatchingClosingTagEnd(listInnerHtml, contentStart, 'li')
+    const inner = listInnerHtml.slice(contentStart, closeEnd).replace(/<\/li>\s*$/i, '').trim()
+    items.push(inner)
+    cursor = closeEnd
+  }
+  return items
+}
+
+function extractListBlocks(
+  listTag: 'ul' | 'ol',
+  olStartNum: number,
+  olType: OrderedListStyleType,
+  innerHtml: string,
+  indentLevel: number,
+  out: PdfRichBlock[]
+) {
+  const directItems = extractDirectLiContents(innerHtml)
+  directItems.forEach((liHtml, idx) => {
+    const nestedRegex = /<(ul|ol)(?:\s[^>]*)?>/gi
+    let cursor = 0
+    const textParts: string[] = []
+    const nestedLists: Array<{ tag: 'ul' | 'ol'; html: string }> = []
+
+    while (cursor < liHtml.length) {
+      nestedRegex.lastIndex = cursor
+      const nMatch = nestedRegex.exec(liHtml)
+      if (!nMatch) break
+      const before = liHtml.slice(cursor, nMatch.index).trim()
+      if (before) textParts.push(before)
+      const childTag = nMatch[1].toLowerCase() as 'ul' | 'ol'
+      const closeEnd = findMatchingClosingTagEnd(liHtml, nMatch.index + nMatch[0].length, childTag)
+      nestedLists.push({ tag: childTag, html: liHtml.slice(nMatch.index, closeEnd) })
+      cursor = closeEnd
+    }
+
+    const trailing = liHtml.slice(cursor).trim()
+    if (trailing) textParts.push(trailing)
+
+    const ownContent = textParts
+      .join(' ')
+      .replace(/<\/p>\s*<p[^>]*>/gi, '<br />')
+      .replace(/^<p[^>]*>|<\/p>$/gi, '')
+      .trim()
+    const segments = parseInlineFragmentToPdfSegments(ownContent)
+    if (segments.length > 0) {
+      if (listTag === 'ul') {
+        out.push({ type: 'bullet_item', segments, indentLevel })
+      } else {
+        out.push({
+          type: 'ordered_item',
+          index: olStartNum + idx,
+          listType: olType,
+          segments,
+          indentLevel,
+        })
+      }
+    }
+
+    for (const child of nestedLists) {
+      if (child.tag === 'ul') {
+        const childInner = child.html.replace(/^<ul[^>]*>|<\/ul>$/gi, '')
+        extractListBlocks('ul', 1, '1', childInner, indentLevel + 1, out)
+      } else {
+        const childMeta = parseOlOpenTag(child.html) || { listType: '1' as OrderedListStyleType, start: 1 }
+        const childInner = child.html.replace(/^<ol[^>]*>|<\/ol>$/gi, '')
+        extractListBlocks('ol', childMeta.start, childMeta.listType, childInner, indentLevel + 1, out)
+      }
+    }
+  })
+}
 
 function parseInlineFragmentToPdfSegments(fragmentHtml: string): PdfTextSegment[] {
   // Also normalize any **bold** / *italic* markdown tokens cleanly before tag scanning
@@ -354,30 +575,14 @@ export function parseRichContentToPdfBlocks(input?: string | null): PdfRichBlock
 
     if (/^<ul(?:\s[^>]*)?>/i.test(trimmed)) {
       const inner = trimmed.replace(/^<ul[^>]*>|<\/ul>$/gi, '')
-      const liMatches = inner.match(/<li>[\s\S]*?<\/li>/gi) || []
-      for (const li of liMatches) {
-        const liContent = li.replace(/^<li>|<\/li>$/gi, '').trim()
-        const segments = parseInlineFragmentToPdfSegments(liContent)
-        if (segments.length > 0) {
-          results.push({ type: 'bullet_item', segments })
-        }
-      }
+      extractListBlocks('ul', 1, '1', inner, 0, results)
       continue
     }
 
-    const olStartMatch = trimmed.match(/^<ol(?:\s+start\s*=\s*["']?(\d+)["']?)?\s*>/i)
-    if (olStartMatch) {
-      const rawStart = olStartMatch[1] ? Number(olStartMatch[1]) : 1
-      const startNum = Number.isInteger(rawStart) && rawStart > 0 ? rawStart : 1
+    const olMeta = parseOlOpenTag(trimmed)
+    if (olMeta) {
       const inner = trimmed.replace(/^<ol[^>]*>|<\/ol>$/gi, '')
-      const liMatches = inner.match(/<li>[\s\S]*?<\/li>/gi) || []
-      liMatches.forEach((li, idx) => {
-        const liContent = li.replace(/^<li>|<\/li>$/gi, '').trim()
-        const segments = parseInlineFragmentToPdfSegments(liContent)
-        if (segments.length > 0) {
-          results.push({ type: 'ordered_item', index: startNum + idx, segments })
-        }
-      })
+      extractListBlocks('ol', olMeta.start, olMeta.listType, inner, 0, results)
       continue
     }
 
@@ -392,12 +597,13 @@ export function parseRichContentToPdfBlocks(input?: string | null): PdfRichBlock
 }
 
 /**
- * Computes the next sequential ordered list number following any <ol> blocks
- * present in an HTML string (or list of preceding HTML strings).
+ * Computes the next sequential ordered list number following any matching-<type> top-level <ol> blocks
+ * present in a list of preceding HTML strings.
  */
 export function getNextOrderedListStart(
   precedingHtmlList: Array<string | null | undefined>,
-  fallbackStart: number = 1
+  fallbackStart: number = 1,
+  targetType: OrderedListStyleType = '1'
 ): number {
   let nextNum = Math.max(1, fallbackStart)
   let foundAnyOl = false
@@ -406,13 +612,12 @@ export function getNextOrderedListStart(
     if (!rawHtml || !containsHtmlFormatting(rawHtml)) continue
     const blocks = splitRichContentBlocks(rawHtml)
     for (const block of blocks) {
-      const olMatch = block.trim().match(/^<ol(?:\s+start\s*=\s*["']?(\d+)["']?)?\s*>/i)
-      if (!olMatch) continue
+      const olMeta = parseOlOpenTag(block)
+      if (!olMeta || olMeta.listType !== targetType) continue
       foundAnyOl = true
-      const rawStart = olMatch[1] ? Number(olMatch[1]) : 1
-      const startNum = Number.isInteger(rawStart) && rawStart > 0 ? rawStart : 1
-      const liCount = (block.match(/<li\b/gi) || []).length
-      nextNum = startNum + Math.max(0, liCount)
+      const inner = block.trim().replace(/^<ol[^>]*>|<\/ol>$/gi, '')
+      const liCount = extractDirectLiContents(inner).length
+      nextNum = olMeta.start + Math.max(0, liCount)
     }
   }
 

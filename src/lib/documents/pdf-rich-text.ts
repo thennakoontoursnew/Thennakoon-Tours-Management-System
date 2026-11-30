@@ -1,5 +1,6 @@
 import type { jsPDF } from './pdf-engine'
 import {
+  formatOrderedListLabel,
   parseRichContentToPdfBlocks,
   type PdfRichBlock,
   type PdfTextSegment,
@@ -145,17 +146,25 @@ export function drawRichPdfBlocks(
     const block = blocks[bIdx]
     const nextBlock = blocks[bIdx + 1]
     const isList = block.type === 'bullet_item' || block.type === 'ordered_item'
-    const isNextSameListType = nextBlock && nextBlock.type === block.type
+    const isNextSameListType =
+      nextBlock && (nextBlock.type === 'bullet_item' || nextBlock.type === 'ordered_item')
+
+    const levelOffset = (block.indentLevel || 0) * 6
+    const orderedLabel =
+      block.type === 'ordered_item'
+        ? formatOrderedListLabel(block.index, block.listType)
+        : ''
 
     doc.setFont(fontFamily, 'bold')
     const orderedLabelWidth =
-      block.type === 'ordered_item' ? doc.getTextWidth(`${block.index}.`) + 3.2 : 0
-    const indentX =
+      block.type === 'ordered_item' ? doc.getTextWidth(orderedLabel) + 3.2 : 0
+    const baseIndent =
       block.type === 'bullet_item'
         ? 6
         : block.type === 'ordered_item'
         ? Math.max(7.5, orderedLabelWidth)
         : 0
+    const indentX = levelOffset + baseIndent
     const drawX = options.x + indentX
     const availWidth = Math.max(20, options.maxWidth - indentX)
 
@@ -167,10 +176,10 @@ export function drawRichPdfBlocks(
 
     if (block.type === 'bullet_item') {
       doc.setFont(fontFamily, 'bold')
-      doc.text('•', options.x + 2.2, y)
+      doc.text('•', options.x + levelOffset + 2.2, y)
     } else if (block.type === 'ordered_item') {
       doc.setFont(fontFamily, 'bold')
-      doc.text(`${block.index}.`, options.x + 1.5, y)
+      doc.text(orderedLabel, options.x + levelOffset + 1.5, y)
     }
 
     for (let lIdx = 0; lIdx < lines.length; lIdx++) {
