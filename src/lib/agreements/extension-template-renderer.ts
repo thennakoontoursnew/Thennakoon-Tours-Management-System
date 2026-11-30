@@ -343,7 +343,7 @@ export function parseExtensionLetterBlocks(
       }
 
       // Preserve structured HTML lists directly
-      if (/^<(?:ul|ol)>/i.test(para)) {
+      if (/^<(?:ul|ol)(?:\s[^>]*)?>/i.test(para)) {
         blocks.push({
           type: 'paragraph',
           text: para,

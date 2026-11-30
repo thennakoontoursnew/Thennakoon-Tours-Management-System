@@ -21,6 +21,7 @@ import {
 import { LegalDocumentViewer } from '@/lib/agreements/legal-document-viewer'
 import { ExtensionLetterContentRenderer } from '@/components/agreements/extension-letter-content-renderer'
 import { RichClauseEditor, type RichClauseEditorHandle } from '@/components/templates/RichClauseEditor'
+import { getNextOrderedListStart } from '@/lib/agreements/rich-text-utils'
 import { updateDocumentTemplate, resetDocumentTemplateToDefault } from './template-actions'
 import {
   Plus,
@@ -774,6 +775,10 @@ export default function SectionCardBuilder({ template, previewBranding }: Props)
                         editorRefs.current[section.id] = el
                       }}
                       value={section.body}
+                      defaultOrderedStart={getNextOrderedListStart(
+                        sections.slice(0, index).map((s) => s.body),
+                        1
+                      )}
                       onFocus={() => setActiveCardId(section.id)}
                       onChange={(nextHtml) => updateSection(section.id, { body: nextHtml })}
                       placeholder={

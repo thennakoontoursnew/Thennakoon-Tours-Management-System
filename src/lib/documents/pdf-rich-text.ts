@@ -147,7 +147,15 @@ export function drawRichPdfBlocks(
     const isList = block.type === 'bullet_item' || block.type === 'ordered_item'
     const isNextSameListType = nextBlock && nextBlock.type === block.type
 
-    const indentX = block.type === 'bullet_item' ? 6 : block.type === 'ordered_item' ? 7.5 : 0
+    doc.setFont(fontFamily, 'bold')
+    const orderedLabelWidth =
+      block.type === 'ordered_item' ? doc.getTextWidth(`${block.index}.`) + 3.2 : 0
+    const indentX =
+      block.type === 'bullet_item'
+        ? 6
+        : block.type === 'ordered_item'
+        ? Math.max(7.5, orderedLabelWidth)
+        : 0
     const drawX = options.x + indentX
     const availWidth = Math.max(20, options.maxWidth - indentX)
 

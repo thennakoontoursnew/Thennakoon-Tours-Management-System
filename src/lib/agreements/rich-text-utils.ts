@@ -125,6 +125,15 @@ export function sanitizeRichHtml(rawHtml?: string | null): string {
       return isClosing ? '</b></p>' : '<p><b>'
     }
 
+    if (tag === 'ol' && !isClosing) {
+      const startMatch = attrs.match(/\bstart\s*=\s*(?:"(\d+)"|'(\d+)'|(\d+))/i)
+      const rawStart = startMatch ? Number(startMatch[1] || startMatch[2] || startMatch[3]) : NaN
+      if (Number.isInteger(rawStart) && rawStart > 1) {
+        return `<ol start="${rawStart}">`
+      }
+      return '<ol>'
+    }
+
     // Strip all attributes from allowed tags (<b>, <strong>, <i>, <em>, <u>, <ul>, <ol>, <li>, <p>)
     return isClosing ? `</${tag}>` : `<${tag}>`
   })
@@ -212,7 +221,7 @@ export function splitRichContentBlocks(value?: string | null): string[] {
   const sanitized = sanitizeRichHtml(raw)
   const blocks: string[] = []
   let cursor = 0
-  const topBlockRegex = /<(p|ul|ol)>[\s\S]*?<\/\1>/gi
+  const topBlockRegex = /<(p|ul|ol)(?:\s[^>]*)?>[\s\S]*?<\/\1>/gi
   let match: RegExpExecArray | null
 
   while ((match = topBlockRegex.exec(sanitized)) !== null) {
@@ -343,8 +352,8 @@ export function parseRichContentToPdfBlocks(input?: string | null): PdfRichBlock
     const trimmed = block.trim()
     if (!trimmed) continue
 
-    if (/^<ul>/i.test(trimmed)) {
-      const inner = trimmed.replace(/^<ul>|<\/ul>$/gi, '')
+    if (/^<ul(?:\s[^>]*)?>/i.test(trimmed)) {
+      const inner = trimmed.replace(/^<ul[^>]*>|<\/ul>$/gi, '')
       const liMatches = inner.match(/<li>[\s\S]*?<\/li>/gi) || []
       for (const li of liMatches) {
         const liContent = li.replace(/^<li>|<\/li>$/gi, '').trim()
@@ -356,20 +365,23 @@ export function parseRichContentToPdfBlocks(input?: string | null): PdfRichBlock
       continue
     }
 
-    if (/^<ol>/i.test(trimmed)) {
-      const inner = trimmed.replace(/^<ol>|<\/ol>$/gi, '')
+    const olStartMatch = trimmed.match(/^<ol(?:\s+start\s*=\s*["']?(\d+)["']?)?\s*>/i)
+    if (olStartMatch) {
+      const rawStart = olStartMatch[1] ? Number(olStartMatch[1]) : 1
+      const startNum = Number.isInteger(rawStart) && rawStart > 0 ? rawStart : 1
+      const inner = trimmed.replace(/^<ol[^>]*>|<\/ol>$/gi, '')
       const liMatches = inner.match(/<li>[\s\S]*?<\/li>/gi) || []
       liMatches.forEach((li, idx) => {
         const liContent = li.replace(/^<li>|<\/li>$/gi, '').trim()
         const segments = parseInlineFragmentToPdfSegments(liContent)
         if (segments.length > 0) {
-          results.push({ type: 'ordered_item', index: idx + 1, segments })
+          results.push({ type: 'ordered_item', index: startNum + idx, segments })
         }
       })
       continue
     }
 
-    const innerPara = trimmed.replace(/^<(?:p|div)>|<\/(?:p|div)>$/gi, '')
+    const innerPara = trimmed.replace(/^<(?:p|div)[^>]*>|<\/(?:p|div)>$/gi, '')
     const segments = parseInlineFragmentToPdfSegments(innerPara)
     if (segments.length > 0) {
       results.push({ type: 'paragraph', segments })
@@ -377,4 +389,32 @@ export function parseRichContentToPdfBlocks(input?: string | null): PdfRichBlock
   }
 
   return results
+}
+
+/**
+ * Computes the next sequential ordered list number following any <ol> blocks
+ * present in an HTML string (or list of preceding HTML strings).
+ */
+export function getNextOrderedListStart(
+  precedingHtmlList: Array<string | null | undefined>,
+  fallbackStart: number = 1
+): number {
+  let nextNum = Math.max(1, fallbackStart)
+  let foundAnyOl = false
+
+  for (const rawHtml of precedingHtmlList) {
+    if (!rawHtml || !containsHtmlFormatting(rawHtml)) continue
+    const blocks = splitRichContentBlocks(rawHtml)
+    for (const block of blocks) {
+      const olMatch = block.trim().match(/^<ol(?:\s+start\s*=\s*["']?(\d+)["']?)?\s*>/i)
+      if (!olMatch) continue
+      foundAnyOl = true
+      const rawStart = olMatch[1] ? Number(olMatch[1]) : 1
+      const startNum = Number.isInteger(rawStart) && rawStart > 0 ? rawStart : 1
+      const liCount = (block.match(/<li\b/gi) || []).length
+      nextNum = startNum + Math.max(0, liCount)
+    }
+  }
+
+  return foundAnyOl ? nextNum : Math.max(1, fallbackStart)
 }
