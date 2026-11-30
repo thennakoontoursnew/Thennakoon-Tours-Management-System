@@ -57,9 +57,14 @@ interface Props {
 const SAMPLE_PREVIEW_VARS: Record<string, string> = {
   agreement_number: 'OAG-2026-889201',
   agreement_date: '25th November 2026',
+  agreement_day: '25th',
+  agreement_date_day: '25th',
+  agreement_month: 'November',
+  agreement_year: '2026',
   term_duration: '01 MONTH',
   start_date: '25/11/2026',
   end_date: '24/12/2026',
+  end_day: '24th',
   handover_date: '25/11/2026',
   rental_start: '25/11/2026 09:00 AM',
   rental_end: '24/12/2026 06:00 PM',
@@ -103,6 +108,7 @@ const SAMPLE_PREVIEW_VARS: Record<string, string> = {
   special_remarks: 'All maintenance and tire wear will be inspected every 5,000 Km.',
   special_notes: 'Vehicle must be returned with full tank of fuel.',
   issue_date: '27th Nov 2026',
+  issue_day: '27th',
   extension_number: 'EXT-2026-000018',
   recipient_name: 'Sampath Wickramasinghe',
   extension_duration_label: '06 Months',
@@ -373,6 +379,7 @@ export default function SectionCardBuilder({ template, previewBranding }: Props)
   // Resolved sections for live preview
   const effectivePreviewVars: Record<string, string> = {
     ...SAMPLE_PREVIEW_VARS,
+    end_day: isExtension ? '27th' : '24th',
     ...(previewBranding?.officerName ? { company_rep_name: previewBranding.officerName } : {}),
     ...(previewBranding?.officerDesignation
       ? { company_rep_designation: previewBranding.officerDesignation }
@@ -785,7 +792,7 @@ export default function SectionCardBuilder({ template, previewBranding }: Props)
                         Click-to-insert into this {cardPrefix.toLowerCase()}:
                       </span>
                       <div className="flex flex-wrap items-center gap-1">
-                        {availableTags.slice(0, isExtension ? 10 : 6).map((t) => (
+                        {availableTags.slice(0, isExtension ? 15 : 10).map((t) => (
                           <button
                             key={t.tag}
                             type="button"

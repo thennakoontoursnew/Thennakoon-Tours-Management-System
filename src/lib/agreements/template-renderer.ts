@@ -2,6 +2,11 @@
  * Template Renderer & Master Agreement Templates Engine
  * Handles {{merge_tag}} substitution, default legal text, and snapshot freezing.
  */
+import {
+  formatMonthName,
+  formatOrdinalDay,
+  formatYearOnly,
+} from '@/lib/utils/formatters'
 
 export interface MergeTagDefinition {
   tag: string
@@ -13,9 +18,13 @@ export interface MergeTagDefinition {
 export const MERGE_TAGS_OWNER_AGREEMENT: MergeTagDefinition[] = [
   // Dates & Term
   { tag: '{{agreement_date}}', label: 'Agreement Date', category: 'dates', description: 'Execution date (e.g. 25th November 2026)' },
+  { tag: '{{agreement_day}}', label: 'Agreement Day (e.g. 25th)', category: 'dates', description: 'Ordinal day of the month only from Agreement Date (e.g. 25th)' },
+  { tag: '{{agreement_month}}', label: 'Agreement Month', category: 'dates', description: 'Month name only from Agreement Date (e.g. November)' },
+  { tag: '{{agreement_year}}', label: 'Agreement Year', category: 'dates', description: 'Year only from Agreement Date (e.g. 2026)' },
   { tag: '{{term_duration}}', label: 'Term Duration', category: 'dates', description: 'Duration of lease (e.g. 01 MONTH)' },
   { tag: '{{start_date}}', label: 'Start Date', category: 'dates', description: 'Commencement date (e.g. 25/11/2026)' },
   { tag: '{{end_date}}', label: 'End Date', category: 'dates', description: 'Expiration date (e.g. 24/12/2026)' },
+  { tag: '{{end_day}}', label: 'End Day (e.g. 24th)', category: 'dates', description: 'Ordinal day of the month only from End Date (e.g. 24th)' },
   { tag: '{{handover_date}}', label: 'Handover Date', category: 'dates', description: 'Physical vehicle handover date' },
 
   // Owner Party
@@ -64,8 +73,12 @@ export const MERGE_TAGS_USER_AGREEMENT: MergeTagDefinition[] = [
   // Agreement & Dates
   { tag: '{{agreement_number}}', label: 'Agreement No', category: 'dates', description: 'Agreement reference number' },
   { tag: '{{agreement_date}}', label: 'Agreement Date', category: 'dates', description: 'Execution date' },
+  { tag: '{{agreement_day}}', label: 'Agreement Day (e.g. 25th)', category: 'dates', description: 'Ordinal day of the month only from Agreement Date (e.g. 25th)' },
+  { tag: '{{agreement_month}}', label: 'Agreement Month', category: 'dates', description: 'Month name only from Agreement Date (e.g. November)' },
+  { tag: '{{agreement_year}}', label: 'Agreement Year', category: 'dates', description: 'Year only from Agreement Date (e.g. 2026)' },
   { tag: '{{rental_start}}', label: 'Rental Start', category: 'dates', description: 'Rental commencement timestamp' },
   { tag: '{{rental_end}}', label: 'Rental End', category: 'dates', description: 'Rental completion timestamp' },
+  { tag: '{{end_day}}', label: 'End Day (e.g. 24th)', category: 'dates', description: 'Ordinal day of the month only from Rental End Date' },
   { tag: '{{rental_period}}', label: 'Rental Period', category: 'dates', description: 'Duration in days/weeks/months' },
 
   // Lessee (Customer)
@@ -246,9 +259,49 @@ export function renderAgreementTemplate(
 
   // Build a normalized lookup map (lowercase keys without braces)
   const normalizedMap: Record<string, string> = {}
+  const rawSourceMap: Record<string, string | number | null | undefined> = {}
   for (const [key, val] of Object.entries(variables)) {
     const cleanKey = key.replace(/[{}]/g, '').trim().toLowerCase()
+    rawSourceMap[cleanKey] = val
     normalizedMap[cleanKey] = val !== null && val !== undefined && String(val).trim() !== '' ? String(val) : '—'
+  }
+
+  // Derive day-only, month, and year merge tags automatically if not explicitly provided
+  const primaryDateSource =
+    rawSourceMap.agreement_date ||
+    rawSourceMap.start_date ||
+    rawSourceMap.rental_start ||
+    rawSourceMap.issue_date
+  const issueDateSource = rawSourceMap.issue_date || primaryDateSource
+  const endDateSource = rawSourceMap.new_end_date || rawSourceMap.end_date || rawSourceMap.rental_end
+
+  if ((!normalizedMap.agreement_day || normalizedMap.agreement_day === '—') && primaryDateSource) {
+    const derivedDay = formatOrdinalDay(primaryDateSource)
+    if (derivedDay) normalizedMap.agreement_day = derivedDay
+  }
+  if (!normalizedMap.agreement_date_day || normalizedMap.agreement_date_day === '—') {
+    if (normalizedMap.agreement_day && normalizedMap.agreement_day !== '—') {
+      normalizedMap.agreement_date_day = normalizedMap.agreement_day
+    } else if (primaryDateSource) {
+      const derivedDay = formatOrdinalDay(primaryDateSource)
+      if (derivedDay) normalizedMap.agreement_date_day = derivedDay
+    }
+  }
+  if ((!normalizedMap.agreement_month || normalizedMap.agreement_month === '—') && primaryDateSource) {
+    const derivedMonth = formatMonthName(primaryDateSource)
+    if (derivedMonth) normalizedMap.agreement_month = derivedMonth
+  }
+  if ((!normalizedMap.agreement_year || normalizedMap.agreement_year === '—') && primaryDateSource) {
+    const derivedYear = formatYearOnly(primaryDateSource)
+    if (derivedYear) normalizedMap.agreement_year = derivedYear
+  }
+  if ((!normalizedMap.issue_day || normalizedMap.issue_day === '—') && issueDateSource) {
+    const derivedIssueDay = formatOrdinalDay(issueDateSource)
+    if (derivedIssueDay) normalizedMap.issue_day = derivedIssueDay
+  }
+  if ((!normalizedMap.end_day || normalizedMap.end_day === '—') && endDateSource) {
+    const derivedEndDay = formatOrdinalDay(endDateSource)
+    if (derivedEndDay) normalizedMap.end_day = derivedEndDay
   }
 
   // Regex matches {{tag}} or {{ tag }}

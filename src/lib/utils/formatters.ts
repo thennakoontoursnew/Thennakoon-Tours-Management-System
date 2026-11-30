@@ -3,6 +3,78 @@
  */
 
 const MONTH_NAMES_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const MONTH_NAMES_FULL = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+]
+
+function parseDatePartsSafe(val: unknown): { day: number; monthIndex: number; year: number } | null {
+  if (val === null || val === undefined || val === '') return null
+  try {
+    if (val instanceof Date) {
+      if (isNaN(val.getTime())) return null
+      return { day: val.getDate(), monthIndex: val.getMonth(), year: val.getFullYear() }
+    }
+
+    const str = String(val).trim()
+    if (!str || str.toLowerCase() === 'n/a' || str.toLowerCase() === 'null') return null
+
+    // 1. ISO date prefix YYYY-MM-DD (or YYYY-MM-DDTHH:mm...)
+    const isoMatch = str.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T\s].*)?$/)
+    if (isoMatch) {
+      const year = Number(isoMatch[1])
+      const month = Number(isoMatch[2])
+      const day = Number(isoMatch[3])
+      if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+        return { day, monthIndex: month - 1, year }
+      }
+    }
+
+    // 2. Slash format DD/MM/YYYY
+    const slashMatch = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/)
+    if (slashMatch) {
+      const day = Number(slashMatch[1])
+      const month = Number(slashMatch[2])
+      const year = Number(slashMatch[3])
+      if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+        return { day, monthIndex: month - 1, year }
+      }
+    }
+
+    // 3. Ordinal English string e.g. "25th November 2026" or "25th Nov 2026"
+    const ordinalStrMatch = str.match(/^(\d{1,2})(?:st|nd|rd|th)?\s+(?:day\s+of\s+)?([A-Za-z]+),?\s+(\d{4})$/i)
+    if (ordinalStrMatch) {
+      const day = Number(ordinalStrMatch[1])
+      const monthToken = ordinalStrMatch[2].toLowerCase()
+      const year = Number(ordinalStrMatch[3])
+      const monthIndex = MONTH_NAMES_FULL.findIndex(
+        (m, idx) => m.toLowerCase() === monthToken || MONTH_NAMES_SHORT[idx].toLowerCase() === monthToken
+      )
+      if (monthIndex !== -1 && day >= 1 && day <= 31) {
+        return { day, monthIndex, year }
+      }
+    }
+
+    // 4. Generic JS Date fallback
+    const dateObj = new Date(str)
+    if (!isNaN(dateObj.getTime())) {
+      return { day: dateObj.getDate(), monthIndex: dateObj.getMonth(), year: dateObj.getFullYear() }
+    }
+    return null
+  } catch {
+    return null
+  }
+}
 
 /**
  * Returns standard ASCII ordinal suffix for a given day number (1..31).
@@ -44,6 +116,37 @@ export function formatDayOrdinal(day: number): string {
  */
 export function formatDayOrdinalUnicode(day: number): string {
   return formatDayOrdinal(day)
+}
+
+/**
+ * Formats a date input (ISO date string, DD/MM/YYYY, ordinal string, or Date)
+ * to ONLY the ordinal day of the month (e.g. "1st", "2nd", "3rd", "11th", "21st", "25th").
+ */
+export function formatOrdinalDay(dateInput: unknown): string {
+  if (typeof dateInput === 'number' && Number.isInteger(dateInput) && dateInput >= 1 && dateInput <= 31) {
+    return `${dateInput}${getOrdinalSuffix(dateInput)}`
+  }
+  const parts = parseDatePartsSafe(dateInput)
+  if (!parts) return ''
+  return `${parts.day}${getOrdinalSuffix(parts.day)}`
+}
+
+/**
+ * Extracts full English month name only (e.g. "November") from a date input.
+ */
+export function formatMonthName(dateInput: unknown): string {
+  const parts = parseDatePartsSafe(dateInput)
+  if (!parts) return ''
+  return MONTH_NAMES_FULL[parts.monthIndex] || ''
+}
+
+/**
+ * Extracts 4-digit year string only (e.g. "2026") from a date input.
+ */
+export function formatYearOnly(dateInput: unknown): string {
+  const parts = parseDatePartsSafe(dateInput)
+  if (!parts) return ''
+  return String(parts.year)
 }
 
 /**

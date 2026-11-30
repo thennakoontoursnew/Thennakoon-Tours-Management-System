@@ -1,4 +1,9 @@
-import { formatDateOrdinal } from '@/lib/utils/formatters'
+import {
+  formatDateOrdinal,
+  formatMonthName,
+  formatOrdinalDay,
+  formatYearOnly,
+} from '@/lib/utils/formatters'
 import { AgreementSection, sectionsToMarkdown } from './section-template-renderer'
 import { MergeTagDefinition, renderAgreementTemplate } from './template-renderer'
 import {
@@ -55,6 +60,36 @@ export const MERGE_TAGS_EXTENSION_LETTER: MergeTagDefinition[] = [
     label: 'Issue Date',
     category: 'dates',
     description: 'Formatted extension letter issue date',
+  },
+  {
+    tag: '{{issue_day}}',
+    label: 'Issue Day (e.g. 30th)',
+    category: 'dates',
+    description: 'Ordinal day of month only from Issue Date (e.g. 30th)',
+  },
+  {
+    tag: '{{end_day}}',
+    label: 'End Day (e.g. 27th)',
+    category: 'dates',
+    description: 'Ordinal day of month only from New End Date (e.g. 27th)',
+  },
+  {
+    tag: '{{agreement_day}}',
+    label: 'Agreement Day (e.g. 25th)',
+    category: 'dates',
+    description: 'Ordinal day of month only from Issue / Agreement Date',
+  },
+  {
+    tag: '{{agreement_month}}',
+    label: 'Agreement Month',
+    category: 'dates',
+    description: 'Month name only (e.g. November)',
+  },
+  {
+    tag: '{{agreement_year}}',
+    label: 'Agreement Year',
+    category: 'dates',
+    description: 'Year only (e.g. 2026)',
   },
   {
     tag: '{{extension_number}}',
@@ -162,8 +197,17 @@ export function buildExtensionTemplateVariables(ext: Record<string, any>): Recor
   const rawAmount = ext?.renewal_amount !== null && ext?.renewal_amount !== undefined ? Number(ext.renewal_amount) : 0
   const hasAmount = !isNaN(rawAmount) && rawAmount > 0
 
+  const rawIssueDate = ext?.issue_date
+  const rawNewEndDate = isIndefinite ? null : ext?.new_end_date
+
   return {
-    issue_date: formatDateOrdinal(ext?.issue_date) || String(ext?.issue_date || ''),
+    issue_date: formatDateOrdinal(rawIssueDate) || String(rawIssueDate || ''),
+    issue_day: formatOrdinalDay(rawIssueDate),
+    agreement_date: formatDateOrdinal(rawIssueDate) || String(rawIssueDate || ''),
+    agreement_day: formatOrdinalDay(rawIssueDate),
+    agreement_date_day: formatOrdinalDay(rawIssueDate),
+    agreement_month: formatMonthName(rawIssueDate),
+    agreement_year: formatYearOnly(rawIssueDate),
     extension_number: String(ext?.extension_number || 'EXT-PENDING'),
     recipient_name: String(ext?.recipient_name || ''),
     vehicle_reg_no: String(ext?.vehicle_reg_no || 'N/A'),
@@ -172,7 +216,8 @@ export function buildExtensionTemplateVariables(ext: Record<string, any>): Recor
       : String(ext?.extension_duration_label || 'further term'),
     new_end_date: isIndefinite
       ? 'Until Further Notice'
-      : formatDateOrdinal(ext?.new_end_date) || String(ext?.new_end_date || 'N/A'),
+      : formatDateOrdinal(rawNewEndDate) || String(rawNewEndDate || 'N/A'),
+    end_day: isIndefinite ? '' : formatOrdinalDay(rawNewEndDate),
     renewal_amount: hasAmount
       ? rawAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
       : '',

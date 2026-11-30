@@ -29,6 +29,11 @@ import { UserAgreementFormData, validateUserAgreementData } from '@/lib/agreemen
 import { amendUserAgreementAction } from '@/app/(dashboard)/dashboard/agreements/user-agreement-actions'
 import { LegalDocumentViewer } from '@/lib/agreements/legal-document-viewer'
 import {
+  formatMonthName,
+  formatOrdinalDay,
+  formatYearOnly,
+} from '@/lib/utils/formatters'
+import {
   AgreementExtensionsPanel,
   ExtendAgreementButton,
   ExtendedBadge,
@@ -420,9 +425,19 @@ function V1UserAgreementContent({ agreement, customer, vehicle, companySettings 
     const extraKmRate = String(rental.extra_km_rate || 75)
     const minorAccidentThreshold = formatNumberSafe(variables.minor_accident_threshold || 25000)
 
+    const agrDateSource = agreement.agreement_date || agreement.rental_start_at || new Date()
+    const agrDay = formatOrdinalDay(agrDateSource) || '1st'
+    const agrMonth = formatMonthName(agrDateSource)
+    const agrYear = formatYearOnly(agrDateSource)
+    const endDay = formatOrdinalDay(agreement.rental_end_at)
+
     return str
       .replace(/{{AGREEMENT_NUMBER}}/g, agreement.agreement_number || 'N/A')
       .replace(/{{AGREEMENT_DATE}}/g, agreement.agreement_date || formatDateLegal(new Date()))
+      .replace(/{{(AGREEMENT_DAY|AGREEMENT_DATE_DAY|ISSUE_DAY)}}/gi, agrDay)
+      .replace(/{{AGREEMENT_MONTH}}/gi, agrMonth)
+      .replace(/{{AGREEMENT_YEAR}}/gi, agrYear)
+      .replace(/{{END_DAY}}/gi, endDay || agrDay)
       .replace(/{{RENTAL_START}}/g, rentalStart)
       .replace(/{{RENTAL_END}}/g, rentalEnd)
       .replace(/{{RENTAL_PERIOD_DAYS}}/g, periodDisplay.valueStr)

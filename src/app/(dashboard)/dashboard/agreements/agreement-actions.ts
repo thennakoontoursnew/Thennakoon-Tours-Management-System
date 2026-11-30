@@ -5,6 +5,11 @@ import { revalidatePath } from 'next/cache'
 import { getInitialUserAgreementFormData } from '@/lib/agreements/user-agreement-service'
 import { USER_AGREEMENT_VERSION, USER_AGREEMENT_COMPANY_REG_NO } from '@/lib/agreements/templates/user-agreement-v1'
 import {
+  formatMonthName,
+  formatOrdinalDay,
+  formatYearOnly,
+} from '@/lib/utils/formatters'
+import {
   renderAgreementTemplate,
   DEFAULT_OWNER_AGREEMENT_TEMPLATE_BODY,
   DEFAULT_USER_AGREEMENT_TEMPLATE_BODY,
@@ -115,9 +120,15 @@ export async function createAgreementFromBooking(bookingId: string) {
       : 'Authorized Officer'
 
     const rentalPeriodText = `${initialForm.rental_period_days} Days`
+    const userDateSource = initialForm.agreement_date || b.rental_start_at
     const userVariables: Record<string, any> = {
       agreement_number: initialForm.agreement_number,
       agreement_date: initialForm.agreement_date,
+      agreement_day: formatOrdinalDay(userDateSource),
+      agreement_date_day: formatOrdinalDay(userDateSource),
+      agreement_month: formatMonthName(userDateSource),
+      agreement_year: formatYearOnly(userDateSource),
+      end_day: formatOrdinalDay(b.rental_end_at),
       rental_start: b.rental_start_at,
       rental_end: b.rental_end_at,
       rental_period: rentalPeriodText,
@@ -316,8 +327,15 @@ export async function createOwnerAgreementAction(data: {
       : 'Authorized Officer'
 
     const agrData = data.agreement_data || {}
+    const ownerPrimaryDate = agrData.execution_date || data.agreement_start_date || agrData.execution_date_formatted
+    const ownerEndDate = data.agreement_end_date || agrData.end_date_formatted
     const ownerTemplateVariables: Record<string, any> = {
       agreement_date: agrData.execution_date_formatted || agrData.execution_date || data.agreement_start_date,
+      agreement_day: formatOrdinalDay(ownerPrimaryDate),
+      agreement_date_day: formatOrdinalDay(ownerPrimaryDate),
+      agreement_month: formatMonthName(ownerPrimaryDate),
+      agreement_year: formatYearOnly(ownerPrimaryDate),
+      end_day: formatOrdinalDay(ownerEndDate),
       term_duration: agrData.term_duration || '01 MONTH',
       start_date: agrData.start_date_formatted || data.agreement_start_date,
       end_date: agrData.end_date_formatted || data.agreement_end_date || 'Open-ended',
