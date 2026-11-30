@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef } from 'react'
 import {
   AgreementSection,
   DEFAULT_OWNER_AGREEMENT_SECTIONS,
@@ -20,6 +20,7 @@ import {
 } from '@/lib/agreements/extension-template-renderer'
 import { LegalDocumentViewer } from '@/lib/agreements/legal-document-viewer'
 import { ExtensionLetterContentRenderer } from '@/components/agreements/extension-letter-content-renderer'
+import { RichClauseEditor, type RichClauseEditorHandle } from '@/components/templates/RichClauseEditor'
 import { updateDocumentTemplate, resetDocumentTemplateToDefault } from './template-actions'
 import {
   Plus,
@@ -204,28 +205,8 @@ export default function SectionCardBuilder({ template, previewBranding }: Props)
   const [selectedTagCategory, setSelectedTagCategory] = useState<string>('all')
   const [copiedTag, setCopiedTag] = useState<string | null>(null)
 
-  // Map of textarea refs by section ID
-  const textareaRefs = useRef<Record<string, HTMLTextAreaElement | null>>({})
-
-  // Auto-adjust textarea height dynamically based on content (no inner scrollbars)
-  const adjustTextareaHeight = (el: HTMLTextAreaElement | null) => {
-    if (!el) return
-    el.style.height = 'auto'
-    el.style.height = `${Math.max(100, el.scrollHeight)}px`
-  }
-
-  // Adjust all visible card textareas on mount, tab changes, or section edits
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      sections.forEach((sec) => {
-        const el = textareaRefs.current[sec.id]
-        if (el) {
-          adjustTextareaHeight(el)
-        }
-      })
-    }, 50)
-    return () => clearTimeout(timer)
-  }, [sections, previewMode])
+  // Map of rich editor refs by section ID
+  const editorRefs = useRef<Record<string, RichClauseEditorHandle | null>>({})
 
   const categories = [
     { id: 'all', label: 'All Tags' },
@@ -312,11 +293,7 @@ export default function SectionCardBuilder({ template, previewBranding }: Props)
     setActiveCardId(newSec.id)
 
     setTimeout(() => {
-      const el = textareaRefs.current[newSec.id]
-      if (el) {
-        el.focus()
-        adjustTextareaHeight(el)
-      }
+      editorRefs.current[newSec.id]?.focus()
     }, 50)
   }
 
@@ -330,27 +307,14 @@ export default function SectionCardBuilder({ template, previewBranding }: Props)
     const sectionId = targetId || activeCardId || sections[0]?.id
     if (!sectionId) return
 
-    const textarea = textareaRefs.current[sectionId]
+    const editor = editorRefs.current[sectionId]
     const targetSection = sections.find((s) => s.id === sectionId)
     if (!targetSection) return
 
-    if (!textarea) {
+    if (!editor) {
       updateSection(sectionId, { body: (targetSection.body ? targetSection.body + ' ' : '') + tag })
     } else {
-      const start = textarea.selectionStart
-      const end = textarea.selectionEnd
-      const text = targetSection.body || ''
-      const before = text.substring(0, start)
-      const after = text.substring(end, text.length)
-      const nextText = before + tag + after
-
-      updateSection(sectionId, { body: nextText })
-
-      setTimeout(() => {
-        textarea.focus()
-        textarea.setSelectionRange(start + tag.length, start + tag.length)
-        adjustTextareaHeight(textarea)
-      }, 10)
+      editor.insertTextAtCursor(tag)
     }
 
     setCopiedTag(tag)
@@ -798,20 +762,18 @@ export default function SectionCardBuilder({ template, previewBranding }: Props)
                       )}
                     </div>
 
-                    <textarea
+                    <RichClauseEditor
                       ref={(el) => {
-                        textareaRefs.current[section.id] = el
-                        if (el) adjustTextareaHeight(el)
+                        editorRefs.current[section.id] = el
                       }}
                       value={section.body}
-                      spellCheck={false}
                       onFocus={() => setActiveCardId(section.id)}
-                      onChange={(e) => {
-                        updateSection(section.id, { body: e.target.value })
-                        adjustTextareaHeight(e.target)
-                      }}
-                      placeholder="Write standard legal wording and insert {{merge_tags}} here..."
-                      className="w-full bg-slate-50/80 dark:bg-slate-950/60 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-800 focus:bg-white dark:focus:bg-slate-900 focus:border-amber-500 rounded-xl p-4 text-sm leading-relaxed overflow-hidden resize-none focus:outline-none transition-colors"
+                      onChange={(nextHtml) => updateSection(section.id, { body: nextHtml })}
+                      placeholder={
+                        isExtension
+                          ? 'Write letter paragraph wording and insert {{merge_tags}} here...'
+                          : 'Write standard legal wording and insert {{merge_tags}} here...'
+                      }
                     />
                   </div>
 

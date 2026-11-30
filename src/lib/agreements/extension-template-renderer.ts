@@ -1,6 +1,11 @@
 import { formatDateOrdinal } from '@/lib/utils/formatters'
 import { AgreementSection, sectionsToMarkdown } from './section-template-renderer'
 import { MergeTagDefinition, renderAgreementTemplate } from './template-renderer'
+import {
+  containsHtmlFormatting,
+  splitRichContentBlocks,
+  stripHtmlToPlainText,
+} from './rich-text-utils'
 
 export const MERGE_TAGS_EXTENSION_LETTER: MergeTagDefinition[] = [
   {
@@ -199,25 +204,28 @@ export function resolveExtensionLetterSections(
     .slice()
     .sort((a, b) => (a.order || 0) - (b.order || 0))
     .map((sec, idx) => {
-      const filteredParagraphs = (sec.body || '')
-        .split(/\n\n+/)
+      const blocks = splitRichContentBlocks(sec.body || '')
+      const filteredParagraphs = blocks
         .map((para) => para.trim())
         .filter((para) => {
           if (!para) return false
+          const plainPara = stripHtmlToPlainText(para)
+          if (!plainPara) return false
           const hasCoreExtensionTags =
             /{{\s*(extension_duration_label|new_end_date|recipient_name|vehicle_reg_no|original_agreement_ref)\s*}}/i.test(
-              para
+              plainPara
             )
-          if (!hasRenewalAmount && /{{\s*renewal_amount\s*}}/i.test(para) && !hasCoreExtensionTags) {
+          if (!hasRenewalAmount && /{{\s*renewal_amount\s*}}/i.test(plainPara) && !hasCoreExtensionTags) {
             return false
           }
-          if (!hasCustomNotes && /{{\s*custom_notes\s*}}/i.test(para) && !hasCoreExtensionTags) {
+          if (!hasCustomNotes && /{{\s*custom_notes\s*}}/i.test(plainPara) && !hasCoreExtensionTags) {
             return false
           }
           return true
         })
 
-      const filteredBody = filteredParagraphs.join('\n\n')
+      const separator = filteredParagraphs.some((p) => containsHtmlFormatting(p)) ? '' : '\n\n'
+      const filteredBody = filteredParagraphs.join(separator)
       return {
         ...sec,
         order: idx + 1,
@@ -225,7 +233,7 @@ export function resolveExtensionLetterSections(
         body: renderAgreementTemplate(filteredBody, vars),
       }
     })
-    .filter((sec) => sec.body.trim().length > 0)
+    .filter((sec) => stripHtmlToPlainText(sec.body).length > 0)
 
   return {
     resolvedSections,
@@ -272,23 +280,35 @@ export function parseExtensionLetterBlocks(
   }
 
   for (const body of combinedBodies) {
-    const paragraphs = body.split(/\n\n+/)
+    const paragraphs = splitRichContentBlocks(body)
     for (const rawPara of paragraphs) {
       const para = rawPara.trim()
       if (!para) continue
 
+      const plainPara = stripHtmlToPlainText(para).trim()
+      if (!plainPara) continue
+
       // Ignore any legacy hardcoded signature footer lines so component layout always renders signatures cleanly
       if (
         /^(Issued For\s*&?\s*On Behalf of|Acknowledged\s*&?\s*Accepted By|Date\s*\/\s*NIC\s*:)/i.test(
-          para
+          plainPara
         )
       ) {
         continue
       }
 
+      // Preserve structured HTML lists directly
+      if (/^<(?:ul|ol)>/i.test(para)) {
+        blocks.push({
+          type: 'paragraph',
+          text: para,
+        })
+        continue
+      }
+
       // 1. Split Ref / Date bar ("Ref: ... | Date: ...")
-      if (para.includes('|') && /^ref\s*:/i.test(para)) {
-        const [leftPart, ...rest] = para.split('|')
+      if (plainPara.includes('|') && /^ref\s*:/i.test(plainPara)) {
+        const [leftPart, ...rest] = plainPara.split('|')
         blocks.push({
           type: 'ref_date_row',
           left: leftPart.trim(),
@@ -297,25 +317,25 @@ export function parseExtensionLetterBlocks(
         continue
       }
 
-      // 2. Subject line ("# RE: ..." or standalone "**RE: ...**")
-      if (para.startsWith('# ')) {
+      // 2. Subject line ("# RE: ..." or standalone "**RE: ...**" or "RE: ...")
+      if (plainPara.startsWith('# ')) {
         blocks.push({
           type: 'subject',
-          text: para.slice(2).trim(),
+          text: plainPara.slice(2).trim(),
         })
         continue
       }
 
-      if (/^(\*\*)?RE\s*:/i.test(para)) {
+      if (/^(\*\*)?RE\s*:/i.test(plainPara)) {
         blocks.push({
           type: 'subject',
-          text: para.replace(/^\*\*|\*\*$/g, '').trim(),
+          text: plainPara.replace(/^\*\*|\*\*$/g, '').trim(),
         })
         continue
       }
 
       // 3. Special / Additional notes callout
-      if (/^(\*\*)?(Special Notes|Additional Notes[^:]*):/i.test(para)) {
+      if (/^(\*\*)?(Special Notes|Additional Notes[^:]*):/i.test(plainPara)) {
         blocks.push({
           type: 'note',
           text: para,

@@ -6,6 +6,11 @@ import {
   parseExtensionLetterBlocks,
   ExtensionRenderBlock,
 } from '@/lib/agreements/extension-template-renderer'
+import {
+  containsHtmlFormatting,
+  sanitizeRichHtml,
+  stripHtmlToPlainText,
+} from '@/lib/agreements/rich-text-utils'
 
 function renderInlineMarkdown(text: string): React.ReactNode {
   const parts = text.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g)
@@ -28,6 +33,11 @@ function renderInlineMarkdown(text: string): React.ReactNode {
   })
 }
 
+function renderSanitizedRichHtml(html: string) {
+  const safeHtml = sanitizeRichHtml(html).replace(/\*\*([^*<>]+)\*\*/g, '<b>$1</b>')
+  return <span dangerouslySetInnerHTML={{ __html: safeHtml }} />
+}
+
 export function ExtensionLetterContentRenderer({
   sections,
   content,
@@ -39,7 +49,7 @@ export function ExtensionLetterContentRenderer({
   if (blocks.length === 0) return null
 
   return (
-    <div className="space-y-4 text-[13.5px] leading-[1.75] text-slate-800">
+    <div className="rich-legal-content space-y-4 text-[13.5px] leading-[1.75] text-slate-800 [&_ul]:list-disc [&_ul]:ml-6 [&_ul]:my-1.5 [&_ol]:list-decimal [&_ol]:ml-6 [&_ol]:my-1.5 [&_li]:my-0.5 [&_b]:font-bold [&_strong]:font-bold">
       {blocks.map((block, idx) => {
         if (block.type === 'ref_date_row') {
           return (
@@ -64,6 +74,16 @@ export function ExtensionLetterContentRenderer({
         }
 
         if (block.type === 'note') {
+          if (containsHtmlFormatting(block.text)) {
+            const safeHtml = sanitizeRichHtml(block.text).replace(/\*\*([^*<>]+)\*\*/g, '<b>$1</b>')
+            return (
+              <div
+                key={idx}
+                className="text-justify bg-slate-50/85 border-l-2 border-slate-400 pl-3 py-1.5 text-[13px] [&_p]:my-0"
+                dangerouslySetInnerHTML={{ __html: safeHtml }}
+              />
+            )
+          }
           return (
             <p
               key={idx}
@@ -74,8 +94,39 @@ export function ExtensionLetterContentRenderer({
           )
         }
 
+        const plainText = stripHtmlToPlainText(block.text)
         const isRecipientOrGreeting =
-          /^To\s*:/i.test(block.text) || /^Dear\s+/i.test(block.text)
+          /^To\s*:/i.test(plainText) || /^Dear\s+/i.test(plainText)
+
+        if (containsHtmlFormatting(block.text)) {
+          const isBlockWrapper = /^<(?:p|ul|ol|div)\b/i.test(block.text.trim())
+          const safeHtml = sanitizeRichHtml(block.text).replace(/\*\*([^*<>]+)\*\*/g, '<b>$1</b>')
+          if (isBlockWrapper) {
+            return (
+              <div
+                key={idx}
+                className={
+                  isRecipientOrGreeting
+                    ? 'font-sans text-[13.5px] text-slate-900 [&_p]:my-0'
+                    : 'text-justify [&_p]:my-0'
+                }
+                dangerouslySetInnerHTML={{ __html: safeHtml }}
+              />
+            )
+          }
+          return (
+            <p
+              key={idx}
+              className={
+                isRecipientOrGreeting
+                  ? 'font-sans text-[13.5px] text-slate-900'
+                  : 'text-justify'
+              }
+            >
+              {renderSanitizedRichHtml(block.text)}
+            </p>
+          )
+        }
 
         return (
           <p

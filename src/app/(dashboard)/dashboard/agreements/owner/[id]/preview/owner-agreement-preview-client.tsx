@@ -155,6 +155,14 @@ export function OwnerAgreementPreviewClient({
     <div className="min-h-screen bg-slate-900 text-slate-100 p-3 sm:p-6 md:p-8 flex flex-col items-center">
       {/* Print CSS forcing clean document rendering without web chrome */}
       <style jsx global>{`
+        .rich-legal-content ul {
+          list-style-type: disc;
+          margin-left: 1.5rem;
+        }
+        .rich-legal-content ol {
+          list-style-type: decimal;
+          margin-left: 1.5rem;
+        }
         @media print {
           @page {
             size: A4 portrait;
@@ -175,6 +183,14 @@ export function OwnerAgreementPreviewClient({
           .avoid-break {
             page-break-inside: avoid;
             break-inside: avoid;
+          }
+          .rich-legal-content ul {
+            list-style-type: disc !important;
+            margin-left: 1.5rem !important;
+          }
+          .rich-legal-content ol {
+            list-style-type: decimal !important;
+            margin-left: 1.5rem !important;
           }
         }
       `}</style>

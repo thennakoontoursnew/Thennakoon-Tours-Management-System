@@ -1,20 +1,12 @@
 import { jsPDF, A4_MARGINS, getLetterheadBase64, drawLetterheadOnPage } from './pdf-engine'
 import { formatCurrency, formatDateOrdinal } from '@/lib/utils/formatters'
 import { parseExtensionLetterBlocks } from '@/lib/agreements/extension-template-renderer'
-
-function markdownToRichSegments(text: string): TextSegment[] {
-  const parts = text.split(/(\*\*[^*]+\*\*)/g)
-  const segments: TextSegment[] = []
-  for (const part of parts) {
-    if (!part) continue
-    if (part.startsWith('**') && part.endsWith('**')) {
-      segments.push({ text: part.slice(2, -2), bold: true })
-    } else {
-      segments.push({ text: part.replace(/\*([^*]+)\*/g, '$1'), bold: false })
-    }
-  }
-  return segments
-}
+import {
+  parseRichContentToPdfBlocks,
+  stripHtmlToPlainText,
+  type PdfTextSegment,
+} from '@/lib/agreements/rich-text-utils'
+import { drawRichPdfBlocks } from './pdf-rich-text'
 
 interface LoadedImage {
   dataUrl: string
@@ -26,6 +18,8 @@ interface LoadedImage {
 interface TextSegment {
   text: string
   bold?: boolean
+  italic?: boolean
+  underline?: boolean
 }
 
 async function loadImageAsset(url?: string | null): Promise<LoadedImage | null> {
@@ -63,72 +57,17 @@ function drawRichParagraph(
   maxWidth: number,
   lineHeight: number
 ): number {
-  const words: Array<{ text: string; bold: boolean; newline?: boolean }> = []
-  for (const seg of segments) {
-    const subLines = seg.text.split(/\n/)
-    subLines.forEach((lineText, idx) => {
-      if (idx > 0) words.push({ text: '\n', bold: false, newline: true })
-      const parts = lineText.split(/(\s+)/)
-      for (const part of parts) {
-        if (part.length > 0) {
-          words.push({ text: part, bold: Boolean(seg.bold) })
-        }
-      }
-    })
-  }
-
-  const lines: Array<Array<{ text: string; bold: boolean }>> = []
-  let currentLine: Array<{ text: string; bold: boolean }> = []
-  let currentWidth = 0
-
-  for (const token of words) {
-    if (token.newline) {
-      while (currentLine.length > 0 && /^\s+$/.test(currentLine[currentLine.length - 1].text)) {
-        currentLine.pop()
-      }
-      lines.push(currentLine)
-      currentLine = []
-      currentWidth = 0
-      continue
-    }
-
-    const isWhitespace = /^\s+$/.test(token.text)
-    if (isWhitespace && currentLine.length === 0) continue
-
-    doc.setFont('helvetica', token.bold ? 'bold' : 'normal')
-    const tokenWidth = doc.getTextWidth(token.text)
-
-    if (!isWhitespace && currentWidth + tokenWidth > maxWidth && currentLine.length > 0) {
-      while (currentLine.length > 0 && /^\s+$/.test(currentLine[currentLine.length - 1].text)) {
-        currentLine.pop()
-      }
-      lines.push(currentLine)
-      currentLine = [token]
-      currentWidth = tokenWidth
-    } else {
-      currentLine.push(token)
-      currentWidth += tokenWidth
-    }
-  }
-  if (currentLine.length > 0) {
-    while (currentLine.length > 0 && /^\s+$/.test(currentLine[currentLine.length - 1].text)) {
-      currentLine.pop()
-    }
-    if (currentLine.length > 0) lines.push(currentLine)
-  }
-
-  let y = startY
-  for (const line of lines) {
-    let cursorX = x
-    for (const token of line) {
-      doc.setFont('helvetica', token.bold ? 'bold' : 'normal')
-      doc.text(token.text, cursorX, y)
-      cursorX += doc.getTextWidth(token.text)
-    }
-    y += lineHeight
-  }
-
-  return y
+  const pdfSegments: PdfTextSegment[] = segments.map((s) => ({
+    text: s.text,
+    bold: s.bold,
+    italic: s.italic,
+    underline: s.underline,
+  }))
+  return drawRichPdfBlocks(
+    doc,
+    [{ type: 'paragraph', segments: pdfSegments }],
+    { x, startY, maxWidth, lineHeight, blockSpacing: 0 }
+  )
 }
 
 export function buildExtensionPdfFilename(extension: any): string {
@@ -190,8 +129,8 @@ export async function generateExtensionLetterPDF(
         doc.setTextColor(15, 23, 42)
         doc.setFontSize(10)
         doc.setFont('helvetica', 'bold')
-        doc.text(block.left.replace(/\*\*/g, ''), left, y)
-        doc.text(block.right.replace(/\*\*/g, ''), right, y, { align: 'right' })
+        doc.text(stripHtmlToPlainText(block.left).replace(/\*\*/g, ''), left, y)
+        doc.text(stripHtmlToPlainText(block.right).replace(/\*\*/g, ''), right, y, { align: 'right' })
         doc.setDrawColor(203, 213, 225)
         doc.setLineWidth(0.25)
         doc.line(left, y + 2.2, right, y + 2.2)
@@ -201,7 +140,7 @@ export async function generateExtensionLetterPDF(
 
       if (block.type === 'subject') {
         y += 2
-        const cleanSubject = block.text.replace(/\*\*/g, '').toUpperCase()
+        const cleanSubject = stripHtmlToPlainText(block.text).replace(/\*\*/g, '').toUpperCase()
         doc.setTextColor(15, 23, 42)
         doc.setFont('helvetica', 'bold')
         doc.setFontSize(10.5)
@@ -216,17 +155,16 @@ export async function generateExtensionLetterPDF(
       }
 
       if (block.type === 'note') {
-        doc.setFontSize(9.5)
-        doc.setTextColor(30, 41, 59)
         const startNoteY = y
-        const endNoteY = drawRichParagraph(
-          doc,
-          markdownToRichSegments(block.text),
-          left + 3.5,
-          startNoteY,
-          contentWidth - 3.5,
-          5.6
-        )
+        const endNoteY = drawRichPdfBlocks(doc, parseRichContentToPdfBlocks(block.text), {
+          x: left + 3.5,
+          startY: startNoteY,
+          maxWidth: contentWidth - 3.5,
+          lineHeight: 5.6,
+          blockSpacing: 2.5,
+          fontSize: 9.5,
+          textColor: [30, 41, 59],
+        })
         doc.setDrawColor(148, 163, 184)
         doc.setLineWidth(0.7)
         doc.line(left + 0.5, startNoteY - 2.8, left + 0.5, Math.max(startNoteY, endNoteY - 2.8))
@@ -234,17 +172,17 @@ export async function generateExtensionLetterPDF(
         continue
       }
 
-      const isGreeting = /^To\s*:/i.test(block.text) || /^Dear\s+/i.test(block.text)
-      doc.setFontSize(10)
-      doc.setTextColor(isGreeting ? 15 : 30, isGreeting ? 23 : 41, isGreeting ? 42 : 59)
-      y = drawRichParagraph(
-        doc,
-        markdownToRichSegments(block.text),
-        left,
-        y,
-        contentWidth,
-        6.5
-      )
+      const plainBlockText = stripHtmlToPlainText(block.text)
+      const isGreeting = /^To\s*:/i.test(plainBlockText) || /^Dear\s+/i.test(plainBlockText)
+      y = drawRichPdfBlocks(doc, parseRichContentToPdfBlocks(block.text), {
+        x: left,
+        startY: y,
+        maxWidth: contentWidth,
+        lineHeight: 6.5,
+        blockSpacing: 3.5,
+        fontSize: 10,
+        textColor: isGreeting ? [15, 23, 42] : [30, 41, 59],
+      })
       y += 6
     }
   } else {

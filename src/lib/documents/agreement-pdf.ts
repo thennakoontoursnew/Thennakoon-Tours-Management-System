@@ -2,6 +2,9 @@ import { jsPDF, drawTextWithOrdinalSuperscript, drawAlignedKeyValueRow, LEGAL_MA
 import { USER_AGREEMENT_COMPANY_REG_NO } from '@/lib/agreements/templates/user-agreement-v1'
 import { formatDateOrdinal } from '@/lib/utils/formatters'
 import { setPdfBrandGoldText } from './pdf-theme'
+import type { AgreementSection } from '@/lib/agreements/section-template-renderer'
+import { parseRichContentToPdfBlocks } from '@/lib/agreements/rich-text-utils'
+import { drawRichPdfBlocks } from './pdf-rich-text'
 
 function formatDateSafe(val: unknown): string {
   if (!val) return 'N/A'
@@ -81,29 +84,99 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
 
   currentY += 42
 
-  // STEP 3: Legal Terms & Conditions Clauses
-  doc.setFont('helvetica', 'bold')
-  doc.setFontSize(10)
-  doc.setTextColor(15, 23, 42)
-  doc.text('TERMS AND CONDITIONS', LEGAL_MARGINS.left, currentY)
-  currentY += 5
+  // STEP 3: Legal Terms & Conditions Clauses (Structured Rich Snapshot or Default Fallback)
+  const snapshotSections: AgreementSection[] =
+    Array.isArray(agreement.rendered_sections_snapshot) && agreement.rendered_sections_snapshot.length > 0
+      ? [...agreement.rendered_sections_snapshot].sort(
+          (a: AgreementSection, b: AgreementSection) => (a.order || 0) - (b.order || 0)
+        )
+      : typeof agreement.rendered_content_snapshot === 'string' && agreement.rendered_content_snapshot.trim()
+      ? String(agreement.rendered_content_snapshot)
+          .split(/\n(?=###\s+)/)
+          .map((chunk: string, idx: number): AgreementSection | null => {
+            const trimmed = chunk.trim()
+            if (!trimmed) return null
+            if (trimmed.startsWith('### ')) {
+              const nl = trimmed.indexOf('\n')
+              return {
+                id: `snap_${idx}`,
+                order: idx + 1,
+                title: nl !== -1 ? trimmed.slice(4, nl).trim() : trimmed.slice(4).trim(),
+                body: nl !== -1 ? trimmed.slice(nl + 1).trim() : '',
+              }
+            }
+            return { id: `snap_${idx}`, order: idx + 1, title: '', body: trimmed }
+          })
+          .filter((s: AgreementSection | null): s is AgreementSection => s !== null)
+      : []
 
-  const terms = [
-    '1. The Hirer agrees to return the vehicle in the same condition as received, ordinary wear and tear excepted.',
-    '2. The Hirer shall be fully responsible for any loss, damage, or legal liabilities arising from reckless driving or breach of Sri Lankan traffic laws.',
-    '3. The vehicle shall not be sub-rented, driven by unauthorized third parties, or used for illegal activities.',
-    '4. The refundable deposit will be returned upon vehicle inspection and clearance of any outstanding tolls, fines, or fuel shortages.',
-    '5. In case of mechanical breakdown, the Owner must be immediately notified before undertaking any third-party repairs.',
-  ]
+  if (snapshotSections.length > 0) {
+    const pageBottomY = 330
+    const topMarginOnNewPage = 20
 
-  doc.setFont('helvetica', 'normal')
-  doc.setFontSize(8)
-  doc.setTextColor(51, 65, 85)
+    for (const sec of snapshotSections) {
+      if (currentY > pageBottomY - 12) {
+        doc.addPage()
+        currentY = topMarginOnNewPage
+      }
 
-  for (const clause of terms) {
-    const splitClause = doc.splitTextToSize(clause, LEGAL_MARGINS.width)
-    doc.text(splitClause, LEGAL_MARGINS.left, currentY)
-    currentY += splitClause.length * 4 + 2
+      if (sec.title) {
+        doc.setFont('helvetica', 'bold')
+        doc.setFontSize(9.5)
+        doc.setTextColor(15, 23, 42)
+        doc.text(sec.title.toUpperCase(), LEGAL_MARGINS.left, currentY)
+        doc.setDrawColor(203, 213, 225)
+        doc.setLineWidth(0.25)
+        doc.line(LEGAL_MARGINS.left, currentY + 1.5, LEGAL_MARGINS.right, currentY + 1.5)
+        currentY += 5.5
+      }
+
+      const blocks = parseRichContentToPdfBlocks(sec.body)
+      if (blocks.length > 0) {
+        currentY = drawRichPdfBlocks(doc, blocks, {
+          x: LEGAL_MARGINS.left,
+          startY: currentY,
+          maxWidth: LEGAL_MARGINS.width,
+          lineHeight: 4.4,
+          blockSpacing: 2.2,
+          listItemSpacing: 1.4,
+          fontSize: 8.5,
+          textColor: [51, 65, 85],
+          pageBottomY,
+          topMarginOnNewPage,
+        })
+      }
+      currentY += 3
+    }
+
+    if (currentY > pageBottomY - 28) {
+      doc.addPage()
+      currentY = topMarginOnNewPage
+    }
+  } else {
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(10)
+    doc.setTextColor(15, 23, 42)
+    doc.text('TERMS AND CONDITIONS', LEGAL_MARGINS.left, currentY)
+    currentY += 5
+
+    const terms = [
+      '1. The Hirer agrees to return the vehicle in the same condition as received, ordinary wear and tear excepted.',
+      '2. The Hirer shall be fully responsible for any loss, damage, or legal liabilities arising from reckless driving or breach of Sri Lankan traffic laws.',
+      '3. The vehicle shall not be sub-rented, driven by unauthorized third parties, or used for illegal activities.',
+      '4. The refundable deposit will be returned upon vehicle inspection and clearance of any outstanding tolls, fines, or fuel shortages.',
+      '5. In case of mechanical breakdown, the Owner must be immediately notified before undertaking any third-party repairs.',
+    ]
+
+    doc.setFont('helvetica', 'normal')
+    doc.setFontSize(8)
+    doc.setTextColor(51, 65, 85)
+
+    for (const clause of terms) {
+      const splitClause = doc.splitTextToSize(clause, LEGAL_MARGINS.width)
+      doc.text(splitClause, LEGAL_MARGINS.left, currentY)
+      currentY += splitClause.length * 4 + 2
+    }
   }
 
   currentY += 10
