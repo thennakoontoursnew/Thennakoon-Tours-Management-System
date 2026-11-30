@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Download, Eye, FileText, Loader2, Printer, X } from 'lucide-react'
 import type { AgreementSection } from '@/lib/agreements/section-template-renderer'
 import {
@@ -25,6 +26,8 @@ interface TemplatePreviewModalProps {
   companySettings?: CompanySettingsPreview | null
 }
 
+type PaperSizeOption = 'legal' | 'a4'
+
 export function TemplatePreviewModal({
   isOpen,
   onClose,
@@ -34,8 +37,23 @@ export function TemplatePreviewModal({
   branding,
   companySettings,
 }: TemplatePreviewModalProps) {
+  const normalizedType = documentType === 'rental_agreement' ? 'user_agreement' : documentType
+  const isOwner = isOwnerTemplateType(normalizedType)
+  const isExtension = isExtensionTemplateType(normalizedType)
+
+  const [paperSizeOverride, setPaperSizeOverride] = useState<{
+    type: string
+    size: PaperSizeOption
+  } | null>(null)
   const [downloading, setDownloading] = useState(false)
   const [downloadError, setDownloadError] = useState<string | null>(null)
+
+  const paperSize: PaperSizeOption =
+    paperSizeOverride?.type === normalizedType
+      ? paperSizeOverride.size
+      : isExtension
+      ? 'a4'
+      : 'legal'
 
   useEffect(() => {
     if (!isOpen) return
@@ -46,11 +64,8 @@ export function TemplatePreviewModal({
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [isOpen, onClose])
 
-  if (!isOpen) return null
+  if (!isOpen || typeof document === 'undefined') return null
 
-  const normalizedType = documentType === 'rental_agreement' ? 'user_agreement' : documentType
-  const isOwner = isOwnerTemplateType(normalizedType)
-  const isExtension = isExtensionTemplateType(normalizedType)
   const sampleVars = getSampleTemplateVariables(normalizedType, branding)
   const resolvedSections = resolveSampleTemplateSections(normalizedType, sections, branding)
 
@@ -77,21 +92,32 @@ export function TemplatePreviewModal({
     }
   }
 
-  return (
+  const printPageSizeRule =
+    paperSize === 'legal' ? 'size: legal portrait;' : 'size: A4 portrait;'
+  const printPageMarginRule = isExtension ? 'margin: 0;' : 'margin: 16mm 18mm;'
+
+  const screenSheetWidthClass =
+    paperSize === 'legal'
+      ? 'max-w-[215.9mm] min-h-[355.6mm]'
+      : 'max-w-[210mm] min-h-[297mm]'
+
+  const modalNode = (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex flex-col"
+      className="template-preview-portal fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex flex-col"
       role="dialog"
       aria-modal="true"
-      aria-label="Template A4 Sample Preview"
+      aria-label="Template Sample Preview"
     >
       <style jsx global>{`
         .rich-legal-content ul {
           list-style-type: disc;
-          margin-left: 1.5rem;
+          padding-left: 1.5rem;
+          margin-left: 0;
         }
         .rich-legal-content ol {
           list-style-type: decimal;
-          margin-left: 1.5rem;
+          padding-left: 1.5rem;
+          margin-left: 0;
         }
         .rich-legal-content ol[type="1"] {
           list-style-type: decimal !important;
@@ -107,33 +133,74 @@ export function TemplatePreviewModal({
         }
         @media print {
           @page {
-            size: A4 portrait;
-            margin: 0;
+            ${printPageSizeRule}
+            ${printPageMarginRule}
           }
-          body * {
-            visibility: hidden !important;
+          html,
+          body {
+            background: #ffffff !important;
+            color: #0f172a !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            height: auto !important;
+            overflow: visible !important;
           }
-          .template-sample-print-area,
-          .template-sample-print-area * {
-            visibility: visible !important;
+          body > :not(.template-preview-portal) {
+            display: none !important;
+          }
+          .template-preview-portal {
+            position: static !important;
+            inset: auto !important;
+            display: block !important;
+            height: auto !important;
+            min-height: 0 !important;
+            background: #ffffff !important;
+            padding: 0 !important;
+            overflow: visible !important;
+          }
+          .template-preview-portal .no-print {
+            display: none !important;
+          }
+          .template-preview-scroll {
+            position: static !important;
+            height: auto !important;
+            overflow: visible !important;
+            padding: 0 !important;
           }
           .template-sample-print-area {
-            position: absolute !important;
-            left: 0 !important;
-            top: 0 !important;
+            position: static !important;
             width: 100% !important;
             max-width: none !important;
+            min-height: 0 !important;
+            height: auto !important;
             margin: 0 !important;
             box-shadow: none !important;
             border-radius: 0 !important;
+            overflow: visible !important;
+          }
+          .template-sample-agreement-sheet {
+            padding: 0 !important;
+          }
+          .template-sample-print-area h1,
+          .template-sample-print-area h2,
+          .template-sample-print-area h3 {
+            break-after: avoid !important;
+            page-break-after: avoid !important;
+          }
+          .template-sample-print-area .avoid-break,
+          .template-sample-print-area table {
+            break-inside: avoid !important;
+            page-break-inside: avoid !important;
           }
           .template-sample-print-area .rich-legal-content ul {
             list-style-type: disc !important;
-            margin-left: 1.5rem !important;
+            padding-left: 1.5rem !important;
+            margin-left: 0 !important;
           }
           .template-sample-print-area .rich-legal-content ol {
             list-style-type: decimal !important;
-            margin-left: 1.5rem !important;
+            padding-left: 1.5rem !important;
+            margin-left: 0 !important;
           }
           .template-sample-print-area .rich-legal-content ol[type="1"] {
             list-style-type: decimal !important;
@@ -168,13 +235,43 @@ export function TemplatePreviewModal({
             <p className="text-[11px] text-slate-400 flex items-center gap-1.5">
               <Eye size={11} className="text-amber-400 shrink-0" />
               <span>
-                Rendered in A4 layout with realistic Sri Lankan rental sample merge tags (includes unsaved edits)
+                Continuous {paperSize === 'legal' ? 'Legal (8.5" × 14")' : 'A4'} layout with Sri Lankan sample merge tags (unsaved edits included)
               </span>
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Paper Size Toggle */}
+          <div
+            role="group"
+            aria-label="Paper size"
+            className="inline-flex items-center rounded-xl border border-slate-700 bg-slate-800 p-0.5 text-[11px] font-bold"
+          >
+            <button
+              type="button"
+              onClick={() => setPaperSizeOverride({ type: normalizedType, size: 'legal' })}
+              className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                paperSize === 'legal'
+                  ? 'bg-amber-400 text-slate-950'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              Legal (8.5&quot;×14&quot;)
+            </button>
+            <button
+              type="button"
+              onClick={() => setPaperSizeOverride({ type: normalizedType, size: 'a4' })}
+              className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                paperSize === 'a4'
+                  ? 'bg-amber-400 text-slate-950'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              A4
+            </button>
+          </div>
+
           <button
             type="button"
             onClick={handleDownloadPdf}
@@ -211,28 +308,33 @@ export function TemplatePreviewModal({
         </div>
       )}
 
-      {/* Scrollable A4 Sheet Body */}
-      <div className="flex-1 overflow-y-auto py-6 px-4 sm:px-6">
+      {/* Continuous Scrollable Document Canvas (No fixed heights or clipping overlays) */}
+      <div className="template-preview-scroll flex-1 overflow-y-auto py-6 px-4 sm:px-6">
         {isExtension ? (
-          <div className="template-sample-print-area relative w-full max-w-[210mm] min-h-[297mm] mx-auto bg-white text-slate-900 shadow-2xl overflow-hidden rounded-sm">
+          <div
+            className={`template-sample-print-area relative w-full ${screenSheetWidthClass} h-auto mx-auto bg-white text-slate-900 shadow-2xl rounded-sm overflow-visible`}
+          >
             <img
               src={branding?.letterheadUrl || '/documents/thennakoon-tours-letterhead.png'}
               alt="Thennakoon Tours Official Letterhead"
               className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none z-0"
             />
-            <div className="absolute top-4 right-5 z-20 px-2.5 py-0.5 rounded bg-amber-100 border border-amber-400 text-[9px] font-black uppercase tracking-wider text-amber-800">
-              Sample Preview
-            </div>
             <div
               className="relative z-10"
               style={{
-                padding: '44mm 18mm 56mm 18mm',
+                padding: '44mm 18mm 46mm 18mm',
                 fontFamily: 'Georgia, Cambria, "Times New Roman", Times, serif',
               }}
             >
+              <div className="flex justify-end mb-2 no-print">
+                <span className="px-2.5 py-0.5 rounded bg-amber-100 border border-amber-400 font-sans text-[9px] font-black uppercase tracking-wider text-amber-800">
+                  Sample Preview
+                </span>
+              </div>
+
               <ExtensionLetterContentRenderer sections={resolvedSections} />
 
-              <div className="mt-6 grid grid-cols-2 gap-12 font-sans text-slate-900">
+              <div className="mt-6 grid grid-cols-2 gap-12 font-sans text-slate-900 avoid-break">
                 <div className="flex flex-col">
                   <p className="text-[11px] text-slate-600 font-medium">Issued For &amp; On Behalf of</p>
                   <p className="text-[12px] font-bold text-slate-950">
@@ -283,25 +385,26 @@ export function TemplatePreviewModal({
           </div>
         ) : (
           <div
-            className="template-sample-print-area relative w-full max-w-[210mm] min-h-[297mm] mx-auto bg-white text-slate-900 shadow-2xl rounded-sm p-10 md:p-14 space-y-6 text-[12px] leading-[1.65] font-serif"
+            className={`template-sample-print-area template-sample-agreement-sheet w-full ${screenSheetWidthClass} h-auto mx-auto bg-white text-slate-900 shadow-2xl rounded-sm px-[18mm] py-[16mm] space-y-6 text-[14.5px] leading-[1.6] text-justify font-serif`}
             style={{ fontFamily: 'Georgia, Cambria, "Times New Roman", Times, serif' }}
           >
-            <div className="absolute top-4 right-5 px-2.5 py-0.5 rounded bg-amber-100 border border-amber-400 font-sans text-[9px] font-black uppercase tracking-wider text-amber-800">
-              Sample Preview
-            </div>
-
-            {/* Formal Letterhead / Company Header */}
+            {/* Formal Company Header (Single continuous flow — no duplicate summary box) */}
             <div className="border-b-2 border-slate-900 pb-4 text-center space-y-1">
-              <h1 className="text-xl font-bold tracking-wide uppercase text-slate-900 font-sans">
+              <div className="flex justify-end mb-1 no-print">
+                <span className="px-2.5 py-0.5 rounded bg-amber-100 border border-amber-400 font-sans text-[9px] font-black uppercase tracking-wider text-amber-800">
+                  Sample Preview
+                </span>
+              </div>
+              <h1 className="text-xl font-bold tracking-wide uppercase text-slate-900 font-sans [break-after:avoid] [page-break-after:avoid]">
                 THENNAKOON TOURS (PRIVATE) LIMITED
               </h1>
-              <p className="text-[10px] text-slate-600 font-sans">
+              <p className="text-[10.5px] text-slate-600 font-sans">
                 Company Registration No: <strong>PV 00312253</strong> • Registered under the Companies Act No. 07 of 2007
               </p>
-              <p className="text-[10px] text-slate-600 font-sans">
+              <p className="text-[10.5px] text-slate-600 font-sans">
                 Registered Office: No. 146/5A, Dutugamunu Street, Caldera Gardens, Kohuwala, Sri Lanka.
               </p>
-              <div className="pt-2 flex items-center justify-between text-[11px] font-sans text-slate-800 border-t border-slate-200 mt-2">
+              <div className="pt-2.5 flex items-center justify-between text-[11.5px] font-sans text-slate-800 border-t border-slate-200 mt-2">
                 <span className="font-bold uppercase tracking-wide">
                   {isOwner ? 'VEHICLE OWNER RENTAL AGREEMENT' : 'VEHICLE RENTAL AGREEMENT'}
                 </span>
@@ -323,4 +426,6 @@ export function TemplatePreviewModal({
       </div>
     </div>
   )
+
+  return createPortal(modalNode, document.body)
 }

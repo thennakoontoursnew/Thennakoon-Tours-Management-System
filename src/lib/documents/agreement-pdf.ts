@@ -1,10 +1,19 @@
-import { jsPDF, drawTextWithOrdinalSuperscript, drawAlignedKeyValueRow, LEGAL_MARGINS } from './pdf-engine'
+import {
+  jsPDF,
+  autoTable,
+  drawTextWithOrdinalSuperscript,
+  loadPdfImageAsset,
+  type LoadedPdfImage,
+} from './pdf-engine'
 import { USER_AGREEMENT_COMPANY_REG_NO } from '@/lib/agreements/templates/user-agreement-v1'
 import { formatDateOrdinal } from '@/lib/utils/formatters'
 import { setPdfBrandGoldText } from './pdf-theme'
 import type { AgreementSection } from '@/lib/agreements/section-template-renderer'
-import { parseRichContentToPdfBlocks } from '@/lib/agreements/rich-text-utils'
-import { buildMileageTemplateVariables } from '@/lib/agreements/template-renderer'
+import { stripHtmlToPlainText } from '@/lib/agreements/rich-text-utils'
+import {
+  buildMileageTemplateVariables,
+  replaceResidualMileageTagsInText,
+} from '@/lib/agreements/template-renderer'
 import { drawRichPdfBlocks } from './pdf-rich-text'
 
 function formatDateSafe(val: unknown): string {
@@ -12,99 +21,163 @@ function formatDateSafe(val: unknown): string {
   return formatDateOrdinal(val) || 'N/A'
 }
 
-function formatNumberSafe(val: unknown, decimals: number = 2): string {
-  const num = Number(val ?? 0)
-  if (isNaN(num)) return '0.00'
-  return num.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })
+/**
+ * Extracts key/value rows from an HTML or markdown Schedule section for clean 2-column table rendering.
+ */
+function extractScheduleRows(body: string): Array<[string, string]> {
+  if (!body) return []
+  const liMatches = body.match(/<li\b[^>]*>[\s\S]*?<\/li>/gi)
+  const rawLines = liMatches
+    ? liMatches.map((li) => stripHtmlToPlainText(li))
+    : stripHtmlToPlainText(body).split(/\n+/)
+
+  const rows: Array<[string, string]> = []
+  for (const rawLine of rawLines) {
+    const cleaned = rawLine.replace(/^[-•*]\s*/, '').replace(/\s+/g, ' ').trim()
+    if (!cleaned) continue
+    const colonIdx = cleaned.indexOf(':')
+    if (colonIdx > 0 && colonIdx < 50) {
+      const label = cleaned.slice(0, colonIdx).trim()
+      const value = cleaned.slice(colonIdx + 1).trim() || '—'
+      rows.push([label, value])
+    }
+  }
+  return rows
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars
-export async function generateAgreementPDF(agreement: any, companySettings?: any) {
-  console.log('AgreementDocument mounted (Clean White US Legal Paper — NO APPLICATION UI — NO LETTERHEAD)')
+function embedScaledImageAboveLine(
+  doc: jsPDF,
+  img: LoadedPdfImage,
+  x: number,
+  lineY: number,
+  maxW: number,
+  maxH: number,
+  offsetBelow = 1.2
+): number {
+  const ratio = Math.min(maxW / img.width, maxH / img.height)
+  const drawW = img.width * ratio
+  const drawH = img.height * ratio
+  doc.addImage(img.dataUrl, img.format, x, lineY - drawH - offsetBelow, drawW, drawH)
+  return drawW
+}
 
-  // US LEGAL Paper: 215.9 x 355.6 mm (8.5 x 14 in)
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function generateAgreementPDF(agreement: any, companySettings?: any) {
+  // Sri Lankan Legal Paper: format 'legal' (215.9 x 355.6 mm / 8.5 x 14 in)
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
-    format: [215.9, 355.6],
+    format: 'legal',
   })
 
-  let currentY = LEGAL_MARGINS.top
+  const pageWidth = doc.internal.pageSize.getWidth()
+  const pageHeight = doc.internal.pageSize.getHeight()
+  const marginLeft = 18
+  const marginRight = 18
+  const rightX = pageWidth - marginRight
+  const contentWidth = pageWidth - marginLeft - marginRight
+  const topMarginOnNewPage = 20
+  const bottomMargin = 22
+  const pageBottomY = pageHeight - bottomMargin
 
-  // STEP 1: Agreement Header & Company Information Box
+  const isOwner = Boolean(agreement?.vehicle_owner_id)
+  const lesseeSnap = agreement?.lessee_snapshot || agreement?.customer || {}
+  const lessorRep = agreement?.lessor_representative_snapshot || {}
+
+  const officerSigUrl =
+    agreement?.company_signature_path ||
+    lessorRep?.signature_url ||
+    agreement?.prepared_by_profile?.signature_url ||
+    companySettings?.signature_url ||
+    null
+  const sealUrl = companySettings?.company_seal_url || null
+  const recipientSigUrl =
+    agreement?.customer_signature_path ||
+    agreement?.owner_signature_path ||
+    (lesseeSnap?.include_signature ? lesseeSnap?.saved_signature_url : null) ||
+    null
+
+  const [officerSigImg, sealImg, recipientSigImg] = await Promise.all([
+    loadPdfImageAsset(officerSigUrl),
+    loadPdfImageAsset(sealUrl),
+    loadPdfImageAsset(recipientSigUrl),
+  ])
+
+  let currentY = 17
+
+  // STEP 1: Formal Company Letterhead & Agreement Header (no redundant party box)
+  const companyName = String(companySettings?.company_name || 'THENNAKOON TOURS (PRIVATE) LIMITED').toUpperCase()
+
   doc.setFont('helvetica', 'bold')
-  doc.setFontSize(16)
-  setPdfBrandGoldText(doc) // Brand Gold #997711
-  const headerTitle =
-    agreement?.is_sample_preview && agreement?.vehicle_owner_id
-      ? 'VEHICLE OWNER RENTAL AGREEMENT'
-      : 'VEHICLE RENTAL AGREEMENT'
-  doc.text(headerTitle, LEGAL_MARGINS.left, currentY)
+  doc.setFontSize(12)
+  doc.setTextColor(15, 23, 42)
+  doc.text(companyName, marginLeft, currentY)
 
   if (agreement?.is_sample_preview) {
     doc.setFillColor(254, 243, 199)
     doc.setDrawColor(217, 119, 6)
-    doc.roundedRect(LEGAL_MARGINS.right - 34, currentY - 9, 34, 5, 1.2, 1.2, 'FD')
+    doc.roundedRect(rightX - 34, currentY - 4.5, 34, 5, 1.2, 1.2, 'FD')
+    doc.setFont('helvetica', 'bold')
     doc.setFontSize(6.5)
     doc.setTextColor(146, 64, 14)
-    doc.text('SAMPLE PREVIEW', LEGAL_MARGINS.right - 17, currentY - 5.7, { align: 'center' })
+    doc.text('SAMPLE PREVIEW', rightX - 17, currentY - 1.2, { align: 'center' })
   }
 
-  doc.setFontSize(10)
-  doc.setFont('helvetica', 'bold')
-  doc.setTextColor(15, 23, 42)
-  doc.text(`Agreement No: #${agreement.agreement_number}`, LEGAL_MARGINS.right, currentY, { align: 'right' })
-
-  currentY += 5.5
-
+  currentY += 4.5
   doc.setFont('helvetica', 'normal')
-  doc.setFontSize(8.5)
+  doc.setFontSize(7.8)
   doc.setTextColor(71, 85, 105)
-  drawTextWithOrdinalSuperscript(doc, `Date: ${formatDateSafe(agreement.agreement_date || agreement.created_at)}`, LEGAL_MARGINS.left, currentY)
+  doc.text(
+    `Company Reg No: ${USER_AGREEMENT_COMPANY_REG_NO}  |  No. 146/5A, Dutugamunu Street, Caldera Gardens, Kohuwala.`,
+    marginLeft,
+    currentY
+  )
 
-  currentY += 7.0
+  doc.setFont('helvetica', 'bold')
+  doc.setFontSize(9)
+  doc.setTextColor(15, 23, 42)
+  doc.text(`Agreement No: ${agreement?.agreement_number || 'N/A'}`, rightX, currentY, { align: 'right' })
 
-  // STEP 2: Customer Details Section
-  const customer = agreement.lessee_snapshot || agreement.customer || {}
-  const booking = agreement.booking || {}
-  const vehicleObj = agreement.vehicle_snapshot || {}
-  const rentalObj = agreement.rental_snapshot || {}
+  currentY += 4
+  doc.setFont('helvetica', 'normal')
+  doc.setFontSize(7.8)
+  doc.setTextColor(71, 85, 105)
+  doc.text(
+    'Phone: +94 112 823 723 / +94 777 273 820  |  info@thennakoontours.com',
+    marginLeft,
+    currentY
+  )
+  drawTextWithOrdinalSuperscript(
+    doc,
+    `Date: ${formatDateSafe(agreement?.agreement_date || agreement?.created_at)}`,
+    rightX,
+    currentY,
+    { align: 'right' }
+  )
 
-  doc.setFillColor(248, 250, 252)
-  doc.setDrawColor(226, 232, 240)
-  doc.roundedRect(LEGAL_MARGINS.left, currentY, LEGAL_MARGINS.width, 36, 2, 2, 'FD')
+  currentY += 3.5
+  doc.setDrawColor(15, 23, 42)
+  doc.setLineWidth(0.45)
+  doc.line(marginLeft, currentY, rightX, currentY)
 
-  const leftX = LEGAL_MARGINS.left + 4
-  const rightX = LEGAL_MARGINS.left + 95
+  // Document Title Banner
+  currentY += 7.5
+  doc.setFont('helvetica', 'bold')
+  doc.setFontSize(13)
+  setPdfBrandGoldText(doc)
+  const documentTitle = isOwner ? 'VEHICLE OWNER RENTAL AGREEMENT' : 'VEHICLE RENTAL AGREEMENT'
+  doc.text(documentTitle, pageWidth / 2, currentY, { align: 'center' })
+  currentY += 7
 
-  let leftY = currentY + 5
-  let rightY = currentY + 5
-
-  leftY = drawAlignedKeyValueRow(doc, 'HIRER', customer.full_name || 'N/A', leftX, leftY, { labelWidth: 26, isBoldLabel: true, maxWidth: 60 })
-  leftY = drawAlignedKeyValueRow(doc, 'Phone', customer.mobile || customer.phone || 'N/A', leftX, leftY, { labelWidth: 26, maxWidth: 60 })
-  const startStr = formatDateSafe(agreement.rental_start_at || booking.rental_start_at)
-  const endStr = formatDateSafe(agreement.rental_end_at || booking.rental_end_at)
-  leftY = drawAlignedKeyValueRow(doc, 'Rental Period', `${startStr} to ${endStr}`, leftX, leftY, { labelWidth: 26, maxWidth: 60 })
-
-  const vReg = vehicleObj.registration_number || ''
-  const vMakeModel = [vehicleObj.make, vehicleObj.model].filter(Boolean).join(' ')
-  const vDisplay = vReg && vMakeModel ? `${vReg} (${vMakeModel})` : (vReg || vMakeModel || 'N/A')
-  leftY = drawAlignedKeyValueRow(doc, 'Vehicle', vDisplay, leftX, leftY, { labelWidth: 26, maxWidth: 60 })
-  leftY = drawAlignedKeyValueRow(doc, 'Daily Rate', `LKR ${formatNumberSafe(rentalObj.daily_rate)} | Total: LKR ${formatNumberSafe(rentalObj.total_amount)}`, leftX, leftY, { labelWidth: 26, maxWidth: 60 })
-
-  rightY = drawAlignedKeyValueRow(doc, 'NIC / Passport', customer.identifier_no || customer.nic || customer.passport_number || 'N/A', rightX, rightY, { labelWidth: 26, maxWidth: 60 })
-  rightY = drawAlignedKeyValueRow(doc, 'Address', customer.address || customer.address_line_1 || 'Sri Lanka', rightX, rightY, { labelWidth: 26, maxWidth: 60 })
-  rightY = drawAlignedKeyValueRow(doc, 'Deposit', `LKR ${formatNumberSafe(rentalObj.refundable_deposit)}`, rightX, rightY, { labelWidth: 26, maxWidth: 60 })
-
-  currentY += 42
-
-  // STEP 3: Legal Terms & Conditions Clauses (Structured Rich Snapshot or Default Fallback)
+  // STEP 2: Legal Clauses, Schedule Table & Signatories
   const snapshotSections: AgreementSection[] =
-    Array.isArray(agreement.rendered_sections_snapshot) && agreement.rendered_sections_snapshot.length > 0
+    Array.isArray(agreement?.rendered_sections_snapshot) &&
+    agreement.rendered_sections_snapshot.length > 0
       ? [...agreement.rendered_sections_snapshot].sort(
           (a: AgreementSection, b: AgreementSection) => (a.order || 0) - (b.order || 0)
         )
-      : typeof agreement.rendered_content_snapshot === 'string' && agreement.rendered_content_snapshot.trim()
+      : typeof agreement?.rendered_content_snapshot === 'string' &&
+        agreement.rendered_content_snapshot.trim()
       ? String(agreement.rendered_content_snapshot)
           .split(/\n(?=###\s+)/)
           .map((chunk: string, idx: number): AgreementSection | null => {
@@ -124,66 +197,108 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
           .filter((s: AgreementSection | null): s is AgreementSection => s !== null)
       : []
 
-  if (snapshotSections.length > 0) {
-    const pageBottomY = 330
-    const topMarginOnNewPage = 20
-    const mileageVars = buildMileageTemplateVariables({
-      agreement,
-      vehicle: agreement.vehicle || agreement.vehicle_snapshot,
-      isOwner: Boolean(agreement.vehicle_owner_id),
-    })
+  const mileageVars = buildMileageTemplateVariables({
+    agreement,
+    vehicle: agreement?.vehicle || agreement?.vehicle_snapshot,
+    isOwner,
+  })
 
+  if (snapshotSections.length > 0) {
     for (const sec of snapshotSections) {
-      if (currentY > pageBottomY - 12) {
+      const upperTitle = (sec.title || '').toUpperCase()
+      const isSignatories =
+        Boolean(sec.is_signatories) ||
+        upperTitle.includes('SIGNATOR') ||
+        upperTitle.includes('WITNESS')
+
+      // Signatories block is rendered cleanly once at Step 3 below
+      if (isSignatories) {
+        continue
+      }
+
+      const isSchedule = Boolean(sec.is_schedule) || upperTitle.includes('SCHEDULE')
+      const resolvedSecTitle = replaceResidualMileageTagsInText(sec.title || '', mileageVars)
+      const resolvedSecBody = replaceResidualMileageTagsInText(sec.body || '', mileageVars)
+
+      // Keep heading paired with at least the start of its body / schedule (break-after: avoid)
+      const headingMinHeight = isSchedule ? 28 : 18
+      if (currentY + headingMinHeight > pageBottomY) {
         doc.addPage()
         currentY = topMarginOnNewPage
       }
 
-      if (sec.title) {
+      if (resolvedSecTitle) {
         doc.setFont('helvetica', 'bold')
-        doc.setFontSize(9.5)
+        doc.setFontSize(9.8)
         doc.setTextColor(15, 23, 42)
-        doc.text(sec.title.toUpperCase(), LEGAL_MARGINS.left, currentY)
+        doc.text(resolvedSecTitle.toUpperCase(), marginLeft, currentY)
         doc.setDrawColor(203, 213, 225)
         doc.setLineWidth(0.25)
-        doc.line(LEGAL_MARGINS.left, currentY + 1.5, LEGAL_MARGINS.right, currentY + 1.5)
-        currentY += 5.5
+        doc.line(marginLeft, currentY + 1.6, rightX, currentY + 1.6)
+        currentY += 6
       }
 
-      const resolvedSecBody = String(sec.body || '')
-        .replace(/{{\s*monthly_km_quota\s*}}/gi, mileageVars.monthly_km_quota)
-        .replace(/{{\s*allowed_km_per_day\s*}}/gi, mileageVars.allowed_km_per_day)
-        .replace(/{{\s*(extra_km_charge|excess_km_rate)\s*}}/gi, mileageVars.extra_km_charge)
+      if (isSchedule) {
+        const scheduleRows = extractScheduleRows(resolvedSecBody)
+        if (scheduleRows.length > 0) {
+          autoTable(doc, {
+            startY: currentY,
+            margin: {
+              left: marginLeft,
+              right: marginRight,
+              top: topMarginOnNewPage,
+              bottom: bottomMargin,
+            },
+            tableWidth: contentWidth,
+            theme: 'grid',
+            styles: {
+              font: 'helvetica',
+              fontSize: 8.8,
+              cellPadding: { top: 2.4, right: 3.5, bottom: 2.4, left: 3.5 },
+              textColor: [30, 41, 59],
+              lineColor: [203, 213, 225],
+              lineWidth: 0.25,
+              valign: 'middle',
+              overflow: 'linebreak',
+            },
+            columnStyles: {
+              0: {
+                cellWidth: 64,
+                fontStyle: 'bold',
+                fillColor: [248, 250, 252],
+                textColor: [15, 23, 42],
+              },
+              1: {
+                cellWidth: contentWidth - 64,
+                fillColor: [255, 255, 255],
+              },
+            },
+            body: scheduleRows,
+            showHead: 'never',
+          })
+          const finalAutoY = (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY
+          currentY = (finalAutoY ?? currentY) + 6
+          continue
+        }
+      }
 
-      const blocks = parseRichContentToPdfBlocks(resolvedSecBody)
-      if (blocks.length > 0) {
-        currentY = drawRichPdfBlocks(doc, blocks, {
-          x: LEGAL_MARGINS.left,
+      if (resolvedSecBody.trim()) {
+        currentY = drawRichPdfBlocks(doc, resolvedSecBody, {
+          x: marginLeft,
           startY: currentY,
-          maxWidth: LEGAL_MARGINS.width,
-          lineHeight: 4.4,
-          blockSpacing: 2.2,
+          maxWidth: contentWidth,
+          lineHeight: 4.7,
+          blockSpacing: 2.4,
           listItemSpacing: 1.4,
-          fontSize: 8.5,
-          textColor: [51, 65, 85],
+          fontSize: 9.2,
+          textColor: [30, 41, 59],
           pageBottomY,
           topMarginOnNewPage,
         })
       }
-      currentY += 3
-    }
-
-    if (currentY > pageBottomY - 28) {
-      doc.addPage()
-      currentY = topMarginOnNewPage
+      currentY += 3.5
     }
   } else {
-    doc.setFont('helvetica', 'bold')
-    doc.setFontSize(10)
-    doc.setTextColor(15, 23, 42)
-    doc.text('TERMS AND CONDITIONS', LEGAL_MARGINS.left, currentY)
-    currentY += 5
-
     const terms = [
       '1. The Hirer agrees to return the vehicle in the same condition as received, ordinary wear and tear excepted.',
       '2. The Hirer shall be fully responsible for any loss, damage, or legal liabilities arising from reckless driving or breach of Sri Lankan traffic laws.',
@@ -191,50 +306,101 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
       '4. The refundable deposit will be returned upon vehicle inspection and clearance of any outstanding tolls, fines, or fuel shortages.',
       '5. In case of mechanical breakdown, the Owner must be immediately notified before undertaking any third-party repairs.',
     ]
-
-    doc.setFont('helvetica', 'normal')
-    doc.setFontSize(8)
-    doc.setTextColor(51, 65, 85)
-
-    for (const clause of terms) {
-      const splitClause = doc.splitTextToSize(clause, LEGAL_MARGINS.width)
-      doc.text(splitClause, LEGAL_MARGINS.left, currentY)
-      currentY += splitClause.length * 4 + 2
-    }
+    currentY = drawRichPdfBlocks(doc, terms.join('\n\n'), {
+      x: marginLeft,
+      startY: currentY,
+      maxWidth: contentWidth,
+      lineHeight: 4.7,
+      blockSpacing: 2.4,
+      fontSize: 9.2,
+      textColor: [30, 41, 59],
+      pageBottomY,
+      topMarginOnNewPage,
+    })
   }
 
-  currentY += 10
+  // STEP 3: Signatories Block (never splits across pages)
+  currentY += 4
+  if (currentY + 40 > pageBottomY) {
+    doc.addPage()
+    currentY = topMarginOnNewPage
+  }
 
-  // STEP 4: Signatures Block
+  doc.setFont('helvetica', 'bold')
+  doc.setFontSize(9.8)
+  doc.setTextColor(15, 23, 42)
+  doc.text('SIGNATORIES', marginLeft, currentY)
+  doc.setDrawColor(203, 213, 225)
+  doc.setLineWidth(0.25)
+  doc.line(marginLeft, currentY + 1.6, rightX, currentY + 1.6)
+  currentY += 7
+
+  const leftColX = marginLeft
+  const rightColX = pageWidth / 2 + 6
+  const sigLineY = currentY + 18
+
+  doc.setFont('helvetica', 'normal')
+  doc.setFontSize(8.2)
+  doc.setTextColor(71, 85, 105)
+  doc.text('For & On Behalf of Thennakoon Tours (Pvt) Ltd', leftColX, currentY)
+  doc.text(isOwner ? 'Signed by the VEHICLE OWNER' : 'Signed by THE LESSEE', rightColX, currentY)
+
+  let sealOffsetX = leftColX
+  if (officerSigImg) {
+    const drawW = embedScaledImageAboveLine(doc, officerSigImg, leftColX, sigLineY, 44, 12.5)
+    sealOffsetX = Math.max(leftColX + drawW - 3, leftColX + 34)
+  }
+  if (sealImg) {
+    embedScaledImageAboveLine(doc, sealImg, sealOffsetX, sigLineY, 15, 15, 0.5)
+  }
+  if (recipientSigImg) {
+    embedScaledImageAboveLine(doc, recipientSigImg, rightColX, sigLineY, 44, 12.5)
+  }
+
+  doc.setDrawColor(100, 116, 139)
+  doc.setLineWidth(0.3)
+  doc.setLineDashPattern([1, 1], 0)
+  doc.line(leftColX, sigLineY, leftColX + 74, sigLineY)
+  doc.line(rightColX, sigLineY, rightColX + 74, sigLineY)
+  doc.setLineDashPattern([], 0)
+
+  const repDisplayName =
+    lessorRep?.name ||
+    companySettings?.prepared_by_name ||
+    (isOwner ? 'Authorized Officer' : 'Authorized Officer')
+  const recipientDisplayName =
+    lesseeSnap?.company_name ||
+    lesseeSnap?.full_name ||
+    agreement?.owner?.full_name ||
+    (isOwner ? 'Vehicle Owner' : 'Lessee')
+  const recipientId = lesseeSnap?.identifier_no || lesseeSnap?.nic || ''
+
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(9)
   doc.setTextColor(15, 23, 42)
+  doc.text(repDisplayName, leftColX, sigLineY + 4.5)
+  doc.text(recipientDisplayName, rightColX, sigLineY + 4.5)
 
-  doc.text('HIRER SIGNATURE', LEGAL_MARGINS.left + 10, currentY)
-  doc.text('AUTHORIZED SIGNATURE', LEGAL_MARGINS.right - 55, currentY)
-
-  const signatureUrl = agreement.prepared_by_profile?.signature_url || companySettings?.signature_url
-  if (signatureUrl && typeof signatureUrl === 'string') {
-    try {
-      const isJpg = signatureUrl.includes('image/jpeg') || signatureUrl.includes('image/jpg')
-      doc.addImage(signatureUrl, isJpg ? 'JPEG' : 'PNG', LEGAL_MARGINS.right - 55, currentY + 2, 32, 12)
-    } catch (e) {
-      console.warn('[Agreement PDF] Could not embed signature:', e)
-    }
-  }
-
-  currentY += 15
-  doc.setLineWidth(0.3)
-  doc.setDrawColor(148, 163, 184)
-  doc.line(LEGAL_MARGINS.left + 5, currentY, LEGAL_MARGINS.left + 65, currentY)
-  doc.line(LEGAL_MARGINS.right - 55, currentY, LEGAL_MARGINS.right - 5, currentY)
-
-  currentY += 4
   doc.setFont('helvetica', 'normal')
-  doc.setFontSize(7.5)
+  doc.setFontSize(7.8)
   doc.setTextColor(100, 116, 139)
-  doc.text(`Date: ____________________`, LEGAL_MARGINS.left + 5, currentY)
-  doc.text(`Date: ____________________`, LEGAL_MARGINS.right - 55, currentY)
+  doc.text('Authorized Signatory', leftColX, sigLineY + 8.5)
+  doc.text(recipientId ? `NIC / ID: ${recipientId}` : 'Signature', rightColX, sigLineY + 8.5)
+
+  // Add subtle footer page numbers on every Legal page
+  const totalPages = doc.getNumberOfPages()
+  for (let p = 1; p <= totalPages; p++) {
+    doc.setPage(p)
+    doc.setFont('helvetica', 'normal')
+    doc.setFontSize(7.5)
+    doc.setTextColor(148, 163, 184)
+    doc.text(
+      `${agreement?.agreement_number || 'Agreement'}  •  Page ${p} of ${totalPages}`,
+      pageWidth / 2,
+      pageHeight - 10,
+      { align: 'center' }
+    )
+  }
 
   return doc
 }

@@ -147,11 +147,13 @@ export function UserAgreementPreviewClient({
       <style jsx global>{`
         .rich-legal-content ul {
           list-style-type: disc;
-          margin-left: 1.5rem;
+          padding-left: 1.5rem;
+          margin-left: 0;
         }
         .rich-legal-content ol {
           list-style-type: decimal;
-          margin-left: 1.5rem;
+          padding-left: 1.5rem;
+          margin-left: 0;
         }
         .rich-legal-content ol[type="1"] {
           list-style-type: decimal !important;
@@ -167,8 +169,8 @@ export function UserAgreementPreviewClient({
         }
         @media print {
           @page {
-            size: 8.5in 14in portrait;
-            margin: 15mm 15mm 15mm 15mm;
+            size: legal portrait;
+            margin: 16mm 18mm;
           }
           body {
             background: white !important;
@@ -178,13 +180,24 @@ export function UserAgreementPreviewClient({
           .app-shell-ui {
             display: none !important;
           }
+          .avoid-break,
+          table {
+            break-inside: avoid !important;
+            page-break-inside: avoid !important;
+          }
+          h1, h2, h3 {
+            break-after: avoid !important;
+            page-break-after: avoid !important;
+          }
           .rich-legal-content ul {
             list-style-type: disc !important;
-            margin-left: 1.5rem !important;
+            padding-left: 1.5rem !important;
+            margin-left: 0 !important;
           }
           .rich-legal-content ol {
             list-style-type: decimal !important;
-            margin-left: 1.5rem !important;
+            padding-left: 1.5rem !important;
+            margin-left: 0 !important;
           }
           .rich-legal-content ol[type="1"] {
             list-style-type: decimal !important;
@@ -375,7 +388,7 @@ export function UserAgreementDocument({
     : null
 
   return (
-    <div className="relative w-full max-w-[215.9mm] min-h-[355.6mm] bg-white text-slate-950 shadow-2xl rounded-none p-12 md:p-16 space-y-6 text-xs leading-relaxed print:p-0 print:shadow-none print:w-full font-serif sm:font-sans">
+    <div className="relative w-full max-w-[215.9mm] min-h-[355.6mm] h-auto bg-white text-slate-950 shadow-2xl rounded-none px-[18mm] py-[16mm] space-y-6 text-[14.5px] leading-[1.6] text-justify print:p-0 print:shadow-none print:w-full print:max-w-none font-serif">
       {/* Formal Document Header */}
       <div className="flex items-center justify-between border-b-2 border-slate-950 pb-3 mb-6">
         <div>

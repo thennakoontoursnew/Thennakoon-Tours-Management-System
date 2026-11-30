@@ -564,10 +564,15 @@ function parseInlineFragmentToPdfSegments(fragmentHtml: string): PdfTextSegment[
       continue
     }
 
-    const decoded = decodeHtmlEntities(token.replace(/<[^>]+>/g, ''))
-    if (decoded.length > 0) {
+    let collapsed = decodeHtmlEntities(token.replace(/<[^>]+>/g, ''))
+      .replace(/\u00A0/g, ' ')
+      .replace(/\s+/g, ' ')
+    if (segments.length === 0 || segments[segments.length - 1]?.text === '\n') {
+      collapsed = collapsed.replace(/^\s+/, '')
+    }
+    if (collapsed.length > 0) {
       segments.push({
-        text: decoded,
+        text: collapsed,
         bold: boldDepth > 0,
         italic: italicDepth > 0,
         underline: underlineDepth > 0,

@@ -108,13 +108,15 @@ body {
 .rich-legal-content ul,
 .rich-clause-editor ul {
   list-style-type: disc;
-  margin-left: 1.5rem;
+  padding-left: 1.5rem;
+  margin-left: 0;
 }
 
 .rich-legal-content ol,
 .rich-clause-editor ol {
   list-style-type: decimal;
-  margin-left: 1.5rem;
+  padding-left: 1.5rem;
+  margin-left: 0;
 }
 
 .rich-legal-content ol[type="1"],

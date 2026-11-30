@@ -48,11 +48,13 @@ export function UserAgreementPrintClient({
       <style jsx global>{`
         .rich-legal-content ul {
           list-style-type: disc;
-          margin-left: 1.5rem;
+          padding-left: 1.5rem;
+          margin-left: 0;
         }
         .rich-legal-content ol {
           list-style-type: decimal;
-          margin-left: 1.5rem;
+          padding-left: 1.5rem;
+          margin-left: 0;
         }
         .rich-legal-content ol[type="1"] {
           list-style-type: decimal !important;
@@ -68,26 +70,39 @@ export function UserAgreementPrintClient({
         }
         @media print {
           @page {
-            size: 8.5in 14in portrait;
-            margin: 15mm 15mm 15mm 15mm;
+            size: legal portrait;
+            margin: 16mm 18mm;
           }
           html, body {
             background: white !important;
             color: black !important;
             margin: 0 !important;
             padding: 0 !important;
+            height: auto !important;
+            overflow: visible !important;
           }
           .no-print,
           .app-shell-ui {
             display: none !important;
           }
+          .avoid-break,
+          table {
+            break-inside: avoid !important;
+            page-break-inside: avoid !important;
+          }
+          h1, h2, h3 {
+            break-after: avoid !important;
+            page-break-after: avoid !important;
+          }
           .rich-legal-content ul {
             list-style-type: disc !important;
-            margin-left: 1.5rem !important;
+            padding-left: 1.5rem !important;
+            margin-left: 0 !important;
           }
           .rich-legal-content ol {
             list-style-type: decimal !important;
-            margin-left: 1.5rem !important;
+            padding-left: 1.5rem !important;
+            margin-left: 0 !important;
           }
           .rich-legal-content ol[type="1"] {
             list-style-type: decimal !important;

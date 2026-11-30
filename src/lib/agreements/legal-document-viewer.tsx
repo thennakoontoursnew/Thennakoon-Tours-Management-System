@@ -2,7 +2,7 @@
 
 import React from 'react'
 import { AgreementSection } from './section-template-renderer'
-import { containsHtmlFormatting, sanitizeRichHtml } from './rich-text-utils'
+import { containsHtmlFormatting, sanitizeRichHtml, stripHtmlToPlainText } from './rich-text-utils'
 
 interface LegalDocumentViewerProps {
   content?: string
@@ -15,9 +15,27 @@ interface LegalDocumentViewerProps {
   recipientRoleLabel?: string
 }
 
+function tryExtractScheduleRows(body: string): Array<[string, string]> | null {
+  if (!body) return null
+  const liMatches = body.match(/<li\b[^>]*>[\s\S]*?<\/li>/gi)
+  const rawLines = liMatches
+    ? liMatches.map((li) => stripHtmlToPlainText(li))
+    : stripHtmlToPlainText(body).split(/\n+/)
+
+  const rows: Array<[string, string]> = []
+  for (const rawLine of rawLines) {
+    const cleaned = rawLine.replace(/^[-•*]\s*/, '').replace(/\s+/g, ' ').trim()
+    if (!cleaned) continue
+    const colonIdx = cleaned.indexOf(':')
+    if (colonIdx <= 0 || colonIdx > 50) return null
+    rows.push([cleaned.slice(0, colonIdx).trim(), cleaned.slice(colonIdx + 1).trim() || '—'])
+  }
+  return rows.length >= 2 ? rows : null
+}
+
 /**
- * Parses and renders legal markdown text or structured sections into elegant, print-ready legal document sections.
- * Automatically styles headings, bold terms, bullet schedules, and preserves avoid-break on signature blocks.
+ * Parses and renders legal markdown text or structured sections into clean, print-ready legal document blocks.
+ * Ensures headings do not orphan, multi-paragraph clauses flow across pages cleanly, and schedules/signatures avoid breaks.
  */
 export function LegalDocumentViewer({
   content,
@@ -30,9 +48,9 @@ export function LegalDocumentViewer({
   recipientRoleLabel = 'Authorized Signatory',
 }: LegalDocumentViewerProps) {
   const renderSignatoriesVisualStrip = () => (
-    <div className="mt-4 pt-3 grid grid-cols-2 gap-10 font-sans text-[11px] text-slate-900 avoid-break">
+    <div className="mt-4 pt-3 grid grid-cols-2 gap-10 font-sans text-[12px] text-slate-900 avoid-break [break-inside:avoid] [page-break-inside:avoid]">
       <div className="flex flex-col">
-        <p className="text-[10px] font-bold uppercase text-slate-600">
+        <p className="text-[11px] font-bold uppercase text-slate-600">
           For &amp; On Behalf of Thennakoon Tours (Pvt) Ltd
         </p>
         <div className="h-[54px] flex items-end my-1">
@@ -59,7 +77,7 @@ export function LegalDocumentViewer({
       </div>
 
       <div className="flex flex-col">
-        <p className="text-[10px] font-bold uppercase text-slate-600">{recipientRoleLabel}</p>
+        <p className="text-[11px] font-bold uppercase text-slate-600">{recipientRoleLabel}</p>
         <div className="h-[54px] flex items-end my-1">
           {recipientSignatureUrl && (
             <img
@@ -79,7 +97,7 @@ export function LegalDocumentViewer({
   if (sections && Array.isArray(sections) && sections.length > 0) {
     const sorted = [...sections].sort((a, b) => (a.order || 0) - (b.order || 0))
     return (
-      <div className="space-y-4 text-justify leading-[1.65] font-serif text-[12px] text-slate-900">
+      <div className="space-y-5 text-justify leading-[1.6] font-serif text-[14.5px] text-slate-900">
         {sorted.map((sec, sIdx) => {
           const isSignatories =
             sec.is_signatories ||
@@ -90,11 +108,13 @@ export function LegalDocumentViewer({
             <div
               key={sec.id || sIdx}
               className={`space-y-2 text-justify ${
-                isSignatories || isSchedule ? 'avoid-break pt-3' : 'avoid-break'
+                isSignatories || isSchedule
+                  ? 'pt-3 avoid-break [break-inside:avoid] [page-break-inside:avoid]'
+                  : ''
               }`}
             >
               {sec.title && (
-                <h2 className="font-sans font-bold text-slate-900 uppercase tracking-wide text-[12px] border-b border-slate-300 pb-1 mt-3">
+                <h2 className="font-sans font-bold text-slate-900 uppercase tracking-wide text-[13px] border-b border-slate-300 pb-1 mt-4 [break-after:avoid] [page-break-after:avoid]">
                   {sec.title}
                 </h2>
               )}
@@ -113,7 +133,7 @@ export function LegalDocumentViewer({
   const rawSections = content.split(/\n(?=###\s+)/)
 
   return (
-    <div className="space-y-4 text-justify leading-[1.65] font-serif text-[12px] text-slate-900">
+    <div className="space-y-5 text-justify leading-[1.6] font-serif text-[14.5px] text-slate-900">
       {rawSections.map((section, sIdx) => {
         const trimmed = section.trim()
         if (!trimmed) return null
@@ -131,10 +151,12 @@ export function LegalDocumentViewer({
             <div
               key={sIdx}
               className={`space-y-2 text-justify ${
-                isSignatories || isSchedule ? 'avoid-break pt-3' : 'avoid-break'
+                isSignatories || isSchedule
+                  ? 'pt-3 avoid-break [break-inside:avoid] [page-break-inside:avoid]'
+                  : ''
               }`}
             >
-              <h2 className="font-sans font-bold text-slate-900 uppercase tracking-wide text-[12px] border-b border-slate-300 pb-1 mt-3">
+              <h2 className="font-sans font-bold text-slate-900 uppercase tracking-wide text-[13px] border-b border-slate-300 pb-1 mt-4 [break-after:avoid] [page-break-after:avoid]">
                 {heading}
               </h2>
               {isSignatories && renderSignatoriesVisualStrip()}
@@ -154,16 +176,44 @@ export function LegalDocumentViewer({
   )
 }
 
+function renderScheduleTable(rows: Array<[string, string]>) {
+  return (
+    <div className="my-2 overflow-hidden rounded border border-slate-300 avoid-break [break-inside:avoid] [page-break-inside:avoid]">
+      <table className="w-full border-collapse font-sans text-[12.5px] leading-snug text-slate-900">
+        <tbody>
+          {rows.map(([label, value], rIdx) => (
+            <tr key={rIdx} className="border-b border-slate-200 last:border-b-0">
+              <td className="w-[38%] bg-slate-50 px-3 py-2 font-bold text-slate-800 border-r border-slate-200 align-top">
+                {label}
+              </td>
+              <td className="bg-white px-3 py-2 text-slate-900 align-top text-left">
+                {value}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
 function renderSectionBody(body: string, isSchedule: boolean) {
   if (!body) return null
+
+  if (isSchedule) {
+    const scheduleRows = tryExtractScheduleRows(body)
+    if (scheduleRows) {
+      return renderScheduleTable(scheduleRows)
+    }
+  }
 
   if (containsHtmlFormatting(body)) {
     const safeHtml = sanitizeRichHtml(body).replace(/\*\*([^*<>]+)\*\*/g, '<b>$1</b>')
     return (
       <div
-        className={`rich-legal-content space-y-2 [&_ul]:list-disc [&_ul]:ml-6 [&_ul]:my-1.5 [&_ol]:ml-6 [&_ol]:my-1.5 [&_li]:my-0.5 [&_p]:my-1.5 [&_b]:font-bold [&_strong]:font-bold ${
+        className={`rich-legal-content space-y-2 [&_ul]:list-disc [&_ul]:pl-6 [&_ul]:my-2 [&_ol]:pl-6 [&_ol]:my-2 [&_li]:my-1 [&_p]:my-2 [&_b]:font-bold [&_strong]:font-bold ${
           isSchedule
-            ? 'my-2 p-3 bg-slate-50 border border-slate-300 rounded font-sans text-[11px] avoid-break'
+            ? 'my-2 p-3 bg-slate-50 border border-slate-300 rounded font-sans text-[12.5px] avoid-break [break-inside:avoid] [page-break-inside:avoid]'
             : 'text-justify'
         }`}
         dangerouslySetInnerHTML={{ __html: safeHtml }}
@@ -185,7 +235,10 @@ function renderParagraphs(text: string) {
     // Main Title #
     if (trimmedPara.startsWith('# ')) {
       return (
-        <h1 key={pIdx} className="font-sans font-black text-center uppercase tracking-wide text-base text-slate-900 border-b-2 border-slate-900 pb-2 mb-3">
+        <h1
+          key={pIdx}
+          className="font-sans font-black text-center uppercase tracking-wide text-base text-slate-900 border-b-2 border-slate-900 pb-2 mb-3 [break-after:avoid] [page-break-after:avoid]"
+        >
           {trimmedPara.slice(2).trim()}
         </h1>
       )
@@ -195,7 +248,10 @@ function renderParagraphs(text: string) {
     if (trimmedPara.includes('\n- ') || trimmedPara.startsWith('- ') || trimmedPara.startsWith('• ')) {
       const items = trimmedPara.split(/\n[-•]\s*/).filter(Boolean)
       return (
-        <div key={pIdx} className="my-2 p-3 bg-slate-50 border border-slate-300 rounded font-sans text-[11px] space-y-1 avoid-break">
+        <div
+          key={pIdx}
+          className="my-2 p-3 bg-slate-50 border border-slate-300 rounded font-sans text-[12.5px] space-y-1 avoid-break [break-inside:avoid] [page-break-inside:avoid]"
+        >
           {items.map((item, iIdx) => (
             <div key={iIdx} className="flex gap-2">
               <span className="text-slate-400 font-bold">•</span>
@@ -216,7 +272,7 @@ function renderParagraphs(text: string) {
     }
 
     return (
-      <p key={pIdx} className="text-justify my-1.5">
+      <p key={pIdx} className="text-justify my-2">
         {renderInlineFormatting(trimmedPara)}
       </p>
     )
@@ -224,15 +280,22 @@ function renderParagraphs(text: string) {
 }
 
 function renderInlineFormatting(text: string): React.ReactNode {
-  // Simple token parser for **bold** and *(italic)*
   const parts = text.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g)
 
   return parts.map((part, idx) => {
     if (part.startsWith('**') && part.endsWith('**')) {
-      return <strong key={idx} className="font-bold text-slate-950">{part.slice(2, -2)}</strong>
+      return (
+        <strong key={idx} className="font-bold text-slate-950">
+          {part.slice(2, -2)}
+        </strong>
+      )
     }
     if (part.startsWith('*') && part.endsWith('*')) {
-      return <em key={idx} className="italic text-slate-700">{part.slice(1, -1)}</em>
+      return (
+        <em key={idx} className="italic text-slate-700">
+          {part.slice(1, -1)}
+        </em>
+      )
     }
     return part
   })

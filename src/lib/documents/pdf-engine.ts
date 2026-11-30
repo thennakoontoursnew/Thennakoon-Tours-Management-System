@@ -35,9 +35,10 @@ export const LEGAL_MARGINS: DocumentMargins = {
 }
 
 // Convert image URL or path to base64 for jsPDF rendering
-export async function getLetterheadBase64(companySettings?: Record<string, any> | null): Promise<string | null> {
+export async function getLetterheadBase64(companySettings?: Record<string, unknown> | null): Promise<string | null> {
   try {
-    let customUrl: string | null = companySettings?.letterhead_url || null
+    let customUrl: string | null =
+      typeof companySettings?.letterhead_url === 'string' ? companySettings.letterhead_url : null
 
     if (!customUrl && typeof window === 'undefined') {
       try {
@@ -51,7 +52,7 @@ export async function getLetterheadBase64(companySettings?: Record<string, any> 
         if (cs?.letterhead_url) {
           customUrl = cs.letterhead_url
         }
-      } catch (_) {}
+      } catch {}
     }
 
     if (customUrl && typeof customUrl === 'string' && customUrl.trim()) {
@@ -314,6 +315,43 @@ export function drawPreparedBySection(
   currentY += 4.0
 
   return currentY
+}
+
+export interface LoadedPdfImage {
+  dataUrl: string
+  format: 'PNG' | 'JPEG'
+  width: number
+  height: number
+}
+
+/**
+ * Fetches an image asset (browser or data URL) and extracts format + intrinsic dimensions for jsPDF.
+ */
+export async function loadPdfImageAsset(url?: string | null): Promise<LoadedPdfImage | null> {
+  if (!url || typeof window === 'undefined') return null
+  try {
+    const res = await fetch(url)
+    if (!res.ok) return null
+    const blob = await res.blob()
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onloadend = () => resolve(String(reader.result || ''))
+      reader.onerror = () => reject(new Error('Failed to read image blob'))
+      reader.readAsDataURL(blob)
+    })
+
+    const dims = await new Promise<{ width: number; height: number }>((resolve) => {
+      const img = new window.Image()
+      img.onload = () => resolve({ width: img.naturalWidth || 300, height: img.naturalHeight || 120 })
+      img.onerror = () => resolve({ width: 300, height: 120 })
+      img.src = dataUrl
+    })
+
+    const format = dataUrl.includes('image/jpeg') || dataUrl.includes('image/jpg') ? 'JPEG' : 'PNG'
+    return { dataUrl, format, width: dims.width, height: dims.height }
+  } catch {
+    return null
+  }
 }
 
 export { autoTable }

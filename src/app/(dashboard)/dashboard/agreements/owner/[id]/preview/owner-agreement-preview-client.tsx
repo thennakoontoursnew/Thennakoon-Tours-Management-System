@@ -179,11 +179,13 @@ export function OwnerAgreementPreviewClient({
       <style jsx global>{`
         .rich-legal-content ul {
           list-style-type: disc;
-          margin-left: 1.5rem;
+          padding-left: 1.5rem;
+          margin-left: 0;
         }
         .rich-legal-content ol {
           list-style-type: decimal;
-          margin-left: 1.5rem;
+          padding-left: 1.5rem;
+          margin-left: 0;
         }
         .rich-legal-content ol[type="1"] {
           list-style-type: decimal !important;
@@ -199,8 +201,8 @@ export function OwnerAgreementPreviewClient({
         }
         @media print {
           @page {
-            size: A4 portrait;
-            margin: 18mm 18mm 18mm 18mm;
+            size: legal portrait;
+            margin: 16mm 18mm;
           }
           body {
             background: white !important;
@@ -214,17 +216,24 @@ export function OwnerAgreementPreviewClient({
           .page-break-before {
             page-break-before: always;
           }
-          .avoid-break {
-            page-break-inside: avoid;
-            break-inside: avoid;
+          .avoid-break,
+          table {
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
+          }
+          h1, h2, h3 {
+            break-after: avoid !important;
+            page-break-after: avoid !important;
           }
           .rich-legal-content ul {
             list-style-type: disc !important;
-            margin-left: 1.5rem !important;
+            padding-left: 1.5rem !important;
+            margin-left: 0 !important;
           }
           .rich-legal-content ol {
             list-style-type: decimal !important;
-            margin-left: 1.5rem !important;
+            padding-left: 1.5rem !important;
+            margin-left: 0 !important;
           }
           .rich-legal-content ol[type="1"] {
             list-style-type: decimal !important;
@@ -297,7 +306,7 @@ export function OwnerAgreementPreviewClient({
 
       {/* Formal Legal Document Paper Container */}
       <div
-        className="relative w-full max-w-[210mm] bg-white text-slate-900 shadow-2xl rounded-sm p-10 md:p-14 space-y-6 text-[12px] leading-[1.65] font-serif print:p-0 print:shadow-none print:w-full print:max-w-none"
+        className="relative w-full max-w-[215.9mm] min-h-[355.6mm] h-auto bg-white text-slate-900 shadow-2xl rounded-sm px-[18mm] py-[16mm] space-y-6 text-[14.5px] leading-[1.6] text-justify font-serif print:p-0 print:shadow-none print:w-full print:max-w-none"
         style={{ fontFamily: 'Georgia, Cambria, "Times New Roman", Times, serif' }}
       >
         {/* Document Header */}

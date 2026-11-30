@@ -33,28 +33,35 @@ function tokenizeSegmentsForLines(
   doc: jsPDF,
   segments: PdfTextSegment[],
   maxWidth: number,
-  fontFamily: string
+  fontFamily: string,
+  fontSize?: number
 ): WordToken[][] {
+  if (fontSize) {
+    doc.setFontSize(fontSize)
+  }
+
   const words: WordToken[] = []
 
   for (const seg of segments) {
-    const subLines = seg.text.split(/\n/)
-    subLines.forEach((lineText, idx) => {
-      if (idx > 0) {
-        words.push({ text: '\n', bold: false, italic: false, underline: false, newline: true })
+    if (seg.text === '\n') {
+      words.push({ text: '\n', bold: false, italic: false, underline: false, newline: true })
+      continue
+    }
+
+    const collapsed = String(seg.text || '')
+      .replace(/\u00A0/g, ' ')
+      .replace(/\s+/g, ' ')
+    const parts = collapsed.split(/(\s+)/)
+    for (const part of parts) {
+      if (part.length > 0) {
+        words.push({
+          text: part,
+          bold: Boolean(seg.bold),
+          italic: Boolean(seg.italic),
+          underline: Boolean(seg.underline),
+        })
       }
-      const parts = lineText.split(/(\s+)/)
-      for (const part of parts) {
-        if (part.length > 0) {
-          words.push({
-            text: part,
-            bold: Boolean(seg.bold),
-            italic: Boolean(seg.italic),
-            underline: Boolean(seg.underline),
-          })
-        }
-      }
-    })
+    }
   }
 
   const lines: WordToken[][] = []
@@ -85,6 +92,33 @@ function tokenizeSegmentsForLines(
         : 'normal'
     doc.setFont(fontFamily, style)
     const tokenWidth = doc.getTextWidth(token.text)
+
+    if (!isWhitespace && tokenWidth > maxWidth) {
+      if (currentLine.length > 0) {
+        while (currentLine.length > 0 && /^\s+$/.test(currentLine[currentLine.length - 1].text)) {
+          currentLine.pop()
+        }
+        if (currentLine.length > 0) lines.push(currentLine)
+        currentLine = []
+        currentWidth = 0
+      }
+      const chunks = doc.splitTextToSize(token.text, maxWidth) as string[]
+      chunks.forEach((chunk, cIdx) => {
+        const chunkToken: WordToken = {
+          text: chunk,
+          bold: token.bold,
+          italic: token.italic,
+          underline: token.underline,
+        }
+        if (cIdx < chunks.length - 1) {
+          lines.push([chunkToken])
+        } else {
+          currentLine = [chunkToken]
+          currentWidth = doc.getTextWidth(chunk)
+        }
+      })
+      continue
+    }
 
     if (!isWhitespace && currentWidth + tokenWidth > maxWidth && currentLine.length > 0) {
       while (currentLine.length > 0 && /^\s+$/.test(currentLine[currentLine.length - 1].text)) {
@@ -133,7 +167,7 @@ export function drawRichPdfBlocks(
   let y = options.startY
 
   const ensurePageSpace = () => {
-    if (options.pageBottomY && y > options.pageBottomY) {
+    if (options.pageBottomY && y + options.lineHeight > options.pageBottomY) {
       doc.addPage()
       options.onNewPage?.()
       if (options.fontSize) doc.setFontSize(options.fontSize)
@@ -155,6 +189,7 @@ export function drawRichPdfBlocks(
         ? formatOrderedListLabel(block.index, block.listType)
         : ''
 
+    if (options.fontSize) doc.setFontSize(options.fontSize)
     doc.setFont(fontFamily, 'bold')
     const orderedLabelWidth =
       block.type === 'ordered_item' ? doc.getTextWidth(orderedLabel) + 3.2 : 0
@@ -168,22 +203,24 @@ export function drawRichPdfBlocks(
     const drawX = options.x + indentX
     const availWidth = Math.max(20, options.maxWidth - indentX)
 
-    const lines = tokenizeSegmentsForLines(doc, block.segments, availWidth, fontFamily)
+    const lines = tokenizeSegmentsForLines(doc, block.segments, availWidth, fontFamily, options.fontSize)
     if (lines.length === 0) continue
 
     ensurePageSpace()
     doc.setTextColor(textColor[0], textColor[1], textColor[2])
 
-    if (block.type === 'bullet_item') {
-      doc.setFont(fontFamily, 'bold')
-      doc.text('•', options.x + levelOffset + 2.2, y)
-    } else if (block.type === 'ordered_item') {
-      doc.setFont(fontFamily, 'bold')
-      doc.text(orderedLabel, options.x + levelOffset + 1.5, y)
-    }
-
     for (let lIdx = 0; lIdx < lines.length; lIdx++) {
       ensurePageSpace()
+      if (lIdx === 0) {
+        if (block.type === 'bullet_item') {
+          doc.setFont(fontFamily, 'bold')
+          doc.text('•', options.x + levelOffset + 2.2, y)
+        } else if (block.type === 'ordered_item') {
+          doc.setFont(fontFamily, 'bold')
+          doc.text(orderedLabel, options.x + levelOffset + 1.5, y)
+        }
+      }
+
       const lineTokens = lines[lIdx]
       let cursorX = drawX
 
@@ -197,6 +234,7 @@ export function drawRichPdfBlocks(
             ? 'italic'
             : 'normal'
 
+        if (options.fontSize) doc.setFontSize(options.fontSize)
         doc.setFont(fontFamily, style)
         doc.setTextColor(textColor[0], textColor[1], textColor[2])
         doc.text(token.text, cursorX, y)
