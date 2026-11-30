@@ -4,6 +4,97 @@ import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { UserAgreementFormData, validateUserAgreementData } from '@/lib/agreements/user-agreement-service'
 import { USER_AGREEMENT_VERSION, USER_AGREEMENT_COMPANY_REG_NO } from '@/lib/agreements/templates/user-agreement-v1'
+import {
+  renderAgreementTemplate,
+  DEFAULT_USER_AGREEMENT_TEMPLATE_BODY,
+} from '@/lib/agreements/template-renderer'
+import {
+  AgreementSection,
+  DEFAULT_USER_AGREEMENT_SECTIONS,
+  resolveAgreementSections,
+  sectionsToMarkdown,
+} from '@/lib/agreements/section-template-renderer'
+import {
+  formatMonthName,
+  formatOrdinalDay,
+  formatYearOnly,
+} from '@/lib/utils/formatters'
+
+async function resolveUserAgreementSnapshots(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  formData: UserAgreementFormData
+) {
+  let masterUserTemplateBody = DEFAULT_USER_AGREEMENT_TEMPLATE_BODY
+  let masterUserSections: AgreementSection[] = DEFAULT_USER_AGREEMENT_SECTIONS
+
+  try {
+    const { data: tmpl } = await supabase
+      .from('document_templates')
+      .select('body_content, sections_json')
+      .eq('document_type', 'user_agreement')
+      .maybeSingle()
+    if (tmpl?.body_content) masterUserTemplateBody = tmpl.body_content
+    if (tmpl?.sections_json && Array.isArray(tmpl.sections_json) && tmpl.sections_json.length > 0) {
+      masterUserSections = tmpl.sections_json
+    }
+  } catch {
+    // Fallback to default sections
+  }
+
+  const dateSource = formData.agreement_date || formData.rental_start_at
+  const monthlyKmQuota = Number(formData.rental?.monthly_km_quota ?? 3000)
+  const allowedKmPerDay = Number(formData.rental?.allowed_km_per_day ?? 100)
+  const extraKmCharge = Number(formData.rental?.extra_km_rate ?? 75)
+  const totalDays = Number(formData.rental_period_days || 1)
+
+  const userVariables: Record<string, string> = {
+    agreement_number: formData.agreement_number || '',
+    agreement_date: formData.agreement_date || '',
+    agreement_day: formatOrdinalDay(dateSource),
+    agreement_date_day: formatOrdinalDay(dateSource),
+    agreement_month: formatMonthName(dateSource),
+    agreement_year: formatYearOnly(dateSource),
+    end_day: formatOrdinalDay(formData.rental_end_at),
+    rental_start: formData.rental_start_at || '',
+    rental_end: formData.rental_end_at || '',
+    rental_period: `${totalDays} Days`,
+    lessee_name: formData.lessee?.company_name || formData.lessee?.full_name || '',
+    lessee_nic: formData.lessee?.identifier_no || formData.lessee?.nic || '',
+    lessee_address: formData.lessee?.address || '',
+    lessee_phone: formData.lessee?.mobile || '',
+    vehicle_model: formData.vehicle?.make_model || formData.vehicle?.vehicle_name || '',
+    vehicle_reg_no: formData.vehicle?.registration_number || '',
+    daily_rate: formData.rental?.daily_rental_rate ? String(formData.rental.daily_rental_rate) : '',
+    monthly_rental: formData.rental?.monthly_rental_rate ? String(formData.rental.monthly_rental_rate) : '',
+    total_rental: formData.rental?.daily_rental_rate
+      ? String(formData.rental.daily_rental_rate * totalDays)
+      : '',
+    deposit_amount:
+      formData.rental?.security_deposit !== undefined && formData.rental?.security_deposit !== null
+        ? String(formData.rental.security_deposit)
+        : '',
+    monthly_km_quota: monthlyKmQuota.toLocaleString(),
+    allowed_km_per_day: allowedKmPerDay.toLocaleString(),
+    extra_km_charge: extraKmCharge.toLocaleString(),
+    excess_km_rate: extraKmCharge.toLocaleString(),
+    km_limit: String(allowedKmPerDay * totalDays),
+    company_rep_name: formData.lessor_representative?.name || 'Authorized Officer',
+    company_rep_designation: formData.lessor_representative?.position || 'Authorized Officer',
+    special_notes: formData.special_notes || '',
+  }
+
+  const resolvedSections = resolveAgreementSections(masterUserSections, userVariables)
+  const renderedContent =
+    sectionsToMarkdown(resolvedSections) || renderAgreementTemplate(masterUserTemplateBody, userVariables)
+
+  return {
+    resolvedSections,
+    renderedContent,
+    monthlyKmQuota,
+    allowedKmPerDay,
+    extraKmCharge,
+  }
+}
 
 export async function createOrUpdateUserAgreementDraft(formData: UserAgreementFormData) {
   try {
@@ -19,6 +110,8 @@ export async function createOrUpdateUserAgreementDraft(formData: UserAgreementFo
       .neq('status', 'cancelled')
       .maybeSingle()
 
+    const snapshotRes = await resolveUserAgreementSnapshots(supabase, formData)
+
     const payload: any = {
       booking_id: formData.booking_id,
       customer_id: formData.customer_id,
@@ -29,7 +122,10 @@ export async function createOrUpdateUserAgreementDraft(formData: UserAgreementFo
       lessee_snapshot: formData.lessee,
       vehicle_snapshot: formData.vehicle,
       rental_snapshot: formData.rental,
-      agreement_variables_snapshot: formData.variables,
+      agreement_variables_snapshot: {
+        ...formData.variables,
+        allowed_km_per_day: snapshotRes.allowedKmPerDay,
+      },
       company_snapshot: { name: 'Thennakoon Tours (Pvt) Ltd', reg_no: USER_AGREEMENT_COMPANY_REG_NO },
       nominated_drivers_snapshot: formData.nominated_drivers,
       witnesses_snapshot: formData.witnesses,
@@ -41,6 +137,11 @@ export async function createOrUpdateUserAgreementDraft(formData: UserAgreementFo
       company_signature_path: formData.lessor_representative?.signature_url || null,
       special_notes: formData.special_notes || null,
       inventory_remarks: formData.inventory_remarks || null,
+      monthly_km_quota: snapshotRes.monthlyKmQuota,
+      allowed_km_per_day: snapshotRes.allowedKmPerDay,
+      extra_km_charge: snapshotRes.extraKmCharge,
+      rendered_sections_snapshot: snapshotRes.resolvedSections,
+      rendered_content_snapshot: snapshotRes.renderedContent,
       terms_snapshot: `Standard User Agreement V1 terms applied for ${formData.agreement_number}`,
       prepared_by: user.id,
       updated_at: new Date().toISOString(),
@@ -224,13 +325,23 @@ export async function amendUserAgreementAction(
     }
 
     // 2. Build updated snapshot payload
+    const snapshotRes = await resolveUserAgreementSnapshots(supabase, {
+      ...formData,
+      agreement_date: currentAgr.agreement_date,
+      rental_start_at: currentAgr.rental_start_at,
+      rental_end_at: currentAgr.rental_end_at,
+    })
+
     const updatedPayload = {
       version_number: nextVersionNum,
       template_version: USER_AGREEMENT_VERSION,
       lessee_snapshot: formData.lessee,
       vehicle_snapshot: formData.vehicle,
       rental_snapshot: formData.rental,
-      agreement_variables_snapshot: formData.variables,
+      agreement_variables_snapshot: {
+        ...formData.variables,
+        allowed_km_per_day: snapshotRes.allowedKmPerDay,
+      },
       company_snapshot: { name: 'Thennakoon Tours (Pvt) Ltd', reg_no: USER_AGREEMENT_COMPANY_REG_NO },
       nominated_drivers_snapshot: formData.nominated_drivers,
       witnesses_snapshot: formData.witnesses,
@@ -242,6 +353,11 @@ export async function amendUserAgreementAction(
       company_signature_path: formData.lessor_representative?.signature_url || null,
       special_notes: formData.special_notes || null,
       inventory_remarks: formData.inventory_remarks || null,
+      monthly_km_quota: snapshotRes.monthlyKmQuota,
+      allowed_km_per_day: snapshotRes.allowedKmPerDay,
+      extra_km_charge: snapshotRes.extraKmCharge,
+      rendered_sections_snapshot: snapshotRes.resolvedSections,
+      rendered_content_snapshot: snapshotRes.renderedContent,
       amendment_reason: amendmentReason.trim(),
       updated_at: new Date().toISOString(),
     }

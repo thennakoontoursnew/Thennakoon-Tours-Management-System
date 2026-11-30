@@ -90,6 +90,8 @@ const SAMPLE_PREVIEW_VARS: Record<string, string> = {
   km_limit: '3,000',
   payment_day: '30th',
   monthly_km_quota: '3,000',
+  allowed_km_per_day: '100',
+  extra_km_charge: '117',
   excess_km_rate: '117',
   service_km: '5,000',
   renewal_charge: '3,000',
@@ -797,7 +799,21 @@ export default function SectionCardBuilder({ template, previewBranding }: Props)
                         Click-to-insert into this {cardPrefix.toLowerCase()}:
                       </span>
                       <div className="flex flex-wrap items-center gap-1">
-                        {availableTags.slice(0, isExtension ? 15 : 10).map((t) => (
+                        {(() => {
+                          const baseTags = availableTags.slice(0, isExtension ? 15 : 10)
+                          const mileageTags = availableTags.filter((t) =>
+                            ['{{monthly_km_quota}}', '{{allowed_km_per_day}}', '{{extra_km_charge}}'].includes(t.tag)
+                          )
+                          const seen = new Set(baseTags.map((t) => t.tag))
+                          const combined = [...baseTags]
+                          for (const mt of mileageTags) {
+                            if (!seen.has(mt.tag)) {
+                              seen.add(mt.tag)
+                              combined.push(mt)
+                            }
+                          }
+                          return combined
+                        })().map((t) => (
                           <button
                             key={t.tag}
                             type="button"

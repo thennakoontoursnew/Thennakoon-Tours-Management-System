@@ -28,6 +28,12 @@ import {
 import { UserAgreementFormData, validateUserAgreementData } from '@/lib/agreements/user-agreement-service'
 import { amendUserAgreementAction } from '@/app/(dashboard)/dashboard/agreements/user-agreement-actions'
 import { LegalDocumentViewer } from '@/lib/agreements/legal-document-viewer'
+import type { AgreementSection } from '@/lib/agreements/section-template-renderer'
+import {
+  buildMileageTemplateVariables,
+  replaceResidualMileageTagsInSections,
+  replaceResidualMileageTagsInText,
+} from '@/lib/agreements/template-renderer'
 import {
   formatMonthName,
   formatOrdinalDay,
@@ -332,6 +338,17 @@ export function UserAgreementDocument({
     agreement?.company_signature_path || lessorRep?.signature_url || null
   const companySealUrl = companySettings?.company_seal_url || null
   const lesseeDisplayName = lesseeSnap?.company_name || lesseeSnap?.full_name || customer?.full_name || 'Lessee'
+  const mileageVars = buildMileageTemplateVariables({ agreement, vehicle, isOwner: false })
+  const resolvedSections: AgreementSection[] | null =
+    agreement.rendered_sections_snapshot && Array.isArray(agreement.rendered_sections_snapshot)
+      ? replaceResidualMileageTagsInSections(
+          agreement.rendered_sections_snapshot as AgreementSection[],
+          mileageVars
+        )
+      : null
+  const resolvedContent = agreement.rendered_content_snapshot
+    ? replaceResidualMileageTagsInText(agreement.rendered_content_snapshot, mileageVars)
+    : null
 
   return (
     <div className="relative w-full max-w-[215.9mm] min-h-[355.6mm] bg-white text-slate-950 shadow-2xl rounded-none p-12 md:p-16 space-y-6 text-xs leading-relaxed print:p-0 print:shadow-none print:w-full font-serif sm:font-sans">
@@ -348,9 +365,9 @@ export function UserAgreementDocument({
         </div>
       </div>
 
-      {agreement.rendered_sections_snapshot && Array.isArray(agreement.rendered_sections_snapshot) && agreement.rendered_sections_snapshot.length > 0 ? (
+      {resolvedSections && resolvedSections.length > 0 ? (
         <LegalDocumentViewer
-          sections={agreement.rendered_sections_snapshot}
+          sections={resolvedSections}
           companyRepSignatureUrl={companyRepSignatureUrl}
           companySealUrl={companySealUrl}
           recipientSignatureUrl={customerSignatureUrl}
@@ -358,9 +375,9 @@ export function UserAgreementDocument({
           recipientName={lesseeDisplayName}
           recipientRoleLabel="Signed by THE LESSEE"
         />
-      ) : agreement.rendered_content_snapshot ? (
+      ) : resolvedContent ? (
         <LegalDocumentViewer
-          content={agreement.rendered_content_snapshot}
+          content={resolvedContent}
           companyRepSignatureUrl={companyRepSignatureUrl}
           companySealUrl={companySealUrl}
           recipientSignatureUrl={customerSignatureUrl}
@@ -415,6 +432,7 @@ function V1UserAgreementContent({ agreement, customer, vehicle, companySettings 
 
   const rentalPeriodDays = rental.rental_period_days || 30
   const periodDisplay = calculateRentalPeriodDisplay(rentalPeriodDays)
+  const mileageVars = buildMileageTemplateVariables({ agreement, vehicle, isOwner: false })
 
   const replaceTokens = (str: string) => {
     if (!str) return ''
@@ -422,7 +440,7 @@ function V1UserAgreementContent({ agreement, customer, vehicle, companySettings 
     const rentalEnd = formatDateLegal(agreement.rental_end_at)
     const rentalAmount = formatNumberSafe(rental.monthly_rental_rate || rental.daily_rental_rate || 7500)
     const dueDateDay = String(variables.due_date_day || '1st')
-    const extraKmRate = String(rental.extra_km_rate || 75)
+    const extraKmRate = mileageVars.extra_km_charge
     const minorAccidentThreshold = formatNumberSafe(variables.minor_accident_threshold || 25000)
 
     const agrDateSource = agreement.agreement_date || agreement.rental_start_at || new Date()
@@ -446,7 +464,9 @@ function V1UserAgreementContent({ agreement, customer, vehicle, companySettings 
       .replace(/{{DUE_DATE_DAY}}/g, dueDateDay)
       .replace(/{{LESSEE_FULL_NAME}}/g, lesseeName)
       .replace(/{{LESSEE_IDENTIFIER_NO}}/g, lesseeId)
-      .replace(/{{EXTRA_KM_RATE}}/g, extraKmRate)
+      .replace(/{{MONTHLY_KM_QUOTA}}/gi, mileageVars.monthly_km_quota)
+      .replace(/{{ALLOWED_KM_PER_DAY}}/gi, mileageVars.allowed_km_per_day)
+      .replace(/{{(EXTRA_KM_CHARGE|EXCESS_KM_RATE|EXTRA_KM_RATE)}}/gi, extraKmRate)
       .replace(/{{MINOR_ACCIDENT_THRESHOLD}}/g, minorAccidentThreshold)
       // Source placeholder variations
       .replace(/\(FULL NAME OF USER\)/gi, lesseeName)
@@ -608,7 +628,7 @@ function V1UserAgreementContent({ agreement, customer, vehicle, companySettings 
           </div>
           <div className="flex justify-between border-b border-slate-200 pb-1">
             <span className="font-bold text-slate-950">Extra Mileage Fee:</span>
-            <span className="font-mono text-right">Rs {rental.extra_km_rate || 75}/=</span>
+            <span className="font-mono text-right">Rs {mileageVars.extra_km_charge}/=</span>
           </div>
           <div className="flex justify-between border-b border-slate-200 pb-1">
             <span className="font-bold text-slate-950">Deliver Fee:</span>
@@ -880,8 +900,20 @@ function AmendAgreementModal({
   const [vehRegNo, setVehRegNo] = useState(agreement.vehicle_snapshot?.registration_number || '')
   const [vehOdometer, setVehOdometer] = useState(agreement.vehicle_snapshot?.pickup_odometer || 0)
 
-  const [dailyRate, setDailyRate] = useState(agreement.rental_snapshot?.daily_rental_rate || 7500)
-  const [securityDeposit, setSecurityDeposit] = useState(agreement.rental_snapshot?.security_deposit || 50000)
+  const [dailyRate, setDailyRate] = useState(agreement.rental_snapshot?.daily_rental_rate ?? 7500)
+  const [securityDeposit, setSecurityDeposit] = useState(agreement.rental_snapshot?.security_deposit ?? 50000)
+  const [monthlyKmQuota, setMonthlyKmQuota] = useState(
+    agreement.monthly_km_quota ?? agreement.rental_snapshot?.monthly_km_quota ?? 3000
+  )
+  const [allowedKmPerDay, setAllowedKmPerDay] = useState(
+    agreement.allowed_km_per_day ??
+      agreement.rental_snapshot?.allowed_km_per_day ??
+      agreement.agreement_variables_snapshot?.allowed_km_per_day ??
+      100
+  )
+  const [extraKmRate, setExtraKmRate] = useState(
+    agreement.extra_km_charge ?? agreement.rental_snapshot?.extra_km_rate ?? 75
+  )
 
   const [specialNotes, setSpecialNotes] = useState(agreement.special_notes || '')
 
@@ -898,6 +930,7 @@ function AmendAgreementModal({
       agreement_number: agreement.agreement_number,
       booking_id: agreement.booking_id,
       customer_id: agreement.customer_id,
+      vehicle_id: agreement.vehicle_id || agreement.vehicle_snapshot?.id,
       template_version: USER_AGREEMENT_VERSION,
       agreement_date: agreement.agreement_date,
       rental_start_at: agreement.rental_start_at,
@@ -920,6 +953,9 @@ function AmendAgreementModal({
         ...agreement.rental_snapshot,
         daily_rental_rate: Number(dailyRate),
         security_deposit: Number(securityDeposit),
+        monthly_km_quota: Number(monthlyKmQuota),
+        allowed_km_per_day: Number(allowedKmPerDay),
+        extra_km_rate: Number(extraKmRate),
       },
       nominated_drivers: agreement.nominated_drivers_snapshot || [],
       pickup_delivery: agreement.pickup_delivery_snapshot || { pickup_location: 'Nugegoda' },
@@ -927,20 +963,22 @@ function AmendAgreementModal({
       inventory_remarks: agreement.inventory_remarks || 'Refer delivery note',
       lessor_representative: agreement.lessor_representative_snapshot || { name: 'Authorized Officer' },
       witnesses: agreement.witnesses_snapshot || { witness_1: {}, witness_2: {} },
-      variables: agreement.agreement_variables_snapshot || {
-        minor_repair_limit: 13500,
-        insurance_excess: 15000,
-        minor_accident_threshold: 25000,
-        cleaning_fee: 1500,
-        full_interior_cleaning_fee: 12000,
-        additional_driver_fee: 5000,
-        security_deposit_hold_days: 14,
-        notice_period_days: 30,
-        allowed_km_per_day: 100,
-        third_party_insurance_cover: 500000,
-        agreement_location: 'Nugegoda, Sri Lanka',
-        company_hotline: '+94 112 823 723',
-        company_bank_details: 'Nations Trust Bank - Nugegoda Branch, Account # 100530013140',
+      variables: {
+        ...(agreement.agreement_variables_snapshot || {
+          minor_repair_limit: 13500,
+          insurance_excess: 15000,
+          minor_accident_threshold: 25000,
+          cleaning_fee: 1500,
+          full_interior_cleaning_fee: 12000,
+          additional_driver_fee: 5000,
+          security_deposit_hold_days: 14,
+          notice_period_days: 30,
+          third_party_insurance_cover: 500000,
+          agreement_location: 'Nugegoda, Sri Lanka',
+          company_hotline: '+94 112 823 723',
+          company_bank_details: 'Nations Trust Bank - Nugegoda Branch, Account # 100530013140',
+        }),
+        allowed_km_per_day: Number(allowedKmPerDay),
       },
     }
 
@@ -1057,6 +1095,36 @@ function AmendAgreementModal({
                 value={securityDeposit}
                 onChange={(e) => setSecurityDeposit(Number(e.target.value))}
                 className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-emerald-400 font-mono font-bold"
+              />
+            </div>
+            <div>
+              <label className="font-bold text-slate-300 block mb-1">Monthly KM Quota</label>
+              <input
+                type="number"
+                min={0}
+                value={monthlyKmQuota}
+                onChange={(e) => setMonthlyKmQuota(Number(e.target.value))}
+                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-white font-mono"
+              />
+            </div>
+            <div>
+              <label className="font-bold text-slate-300 block mb-1">Allowed KM / Day</label>
+              <input
+                type="number"
+                min={0}
+                value={allowedKmPerDay}
+                onChange={(e) => setAllowedKmPerDay(Number(e.target.value))}
+                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-white font-mono"
+              />
+            </div>
+            <div>
+              <label className="font-bold text-slate-300 block mb-1">Extra KM Charge (LKR/KM)</label>
+              <input
+                type="number"
+                min={0}
+                value={extraKmRate}
+                onChange={(e) => setExtraKmRate(Number(e.target.value))}
+                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-white font-mono"
               />
             </div>
             <div className="sm:col-span-2">

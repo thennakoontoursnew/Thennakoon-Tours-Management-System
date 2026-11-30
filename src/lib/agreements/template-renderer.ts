@@ -43,8 +43,10 @@ export const MERGE_TAGS_OWNER_AGREEMENT: MergeTagDefinition[] = [
   // Financials & Service
   { tag: '{{monthly_rental}}', label: 'Monthly Rental (Rs.)', category: 'financial', description: 'Agreed monthly payout (e.g. 350,000)' },
   { tag: '{{payment_day}}', label: 'Payment Day', category: 'financial', description: 'Monthly payment day (e.g. 30th)' },
-  { tag: '{{monthly_km_quota}}', label: 'Monthly Quota (Km)', category: 'financial', description: 'Allowed monthly mileage (e.g. 3,000)' },
-  { tag: '{{excess_km_rate}}', label: 'Excess Rate (Rs./Km)', category: 'financial', description: 'Excess rate per Km over quota (e.g. 117)' },
+  { tag: '{{monthly_km_quota}}', label: 'Monthly KM Quota', category: 'financial', description: 'Monthly mileage quota for this agreement (e.g. 3,000)' },
+  { tag: '{{allowed_km_per_day}}', label: 'Allowed KM / Day', category: 'financial', description: 'Daily allowed kilometers for this agreement (e.g. 100)' },
+  { tag: '{{extra_km_charge}}', label: 'Extra KM Charge', category: 'financial', description: 'Extra KM rate per Km for this agreement (e.g. 117)' },
+  { tag: '{{excess_km_rate}}', label: 'Excess Rate (Rs./Km)', category: 'financial', description: 'Legacy alias for Extra KM Charge per Km' },
   { tag: '{{service_km}}', label: 'Service Interval (Km)', category: 'financial', description: 'Routine service interval (e.g. 5,000)' },
   { tag: '{{renewal_charge}}', label: 'Renewal Fee (Rs.)', category: 'financial', description: 'Document processing charge (e.g. 3,000)' },
 
@@ -95,8 +97,11 @@ export const MERGE_TAGS_USER_AGREEMENT: MergeTagDefinition[] = [
   { tag: '{{monthly_rental}}', label: 'Monthly/Daily Rental', category: 'financial', description: 'Agreed periodic rental amount' },
   { tag: '{{total_rental}}', label: 'Total Rental', category: 'financial', description: 'Total rental cost for the period' },
   { tag: '{{deposit_amount}}', label: 'Security Deposit', category: 'financial', description: 'Refundable security deposit amount' },
+  { tag: '{{monthly_km_quota}}', label: 'Monthly KM Quota', category: 'financial', description: 'Monthly mileage quota for this agreement (e.g. 3,000)' },
+  { tag: '{{allowed_km_per_day}}', label: 'Allowed KM / Day', category: 'financial', description: 'Daily allowed kilometers for this agreement (e.g. 100)' },
+  { tag: '{{extra_km_charge}}', label: 'Extra KM Charge', category: 'financial', description: 'Extra KM charge per Km for this agreement (e.g. 75)' },
   { tag: '{{km_limit}}', label: 'Allowed Km Limit', category: 'financial', description: 'Total allowed mileage limit' },
-  { tag: '{{excess_km_rate}}', label: 'Excess Rate (Rs./Km)', category: 'financial', description: 'Charge per kilometer over limit' },
+  { tag: '{{excess_km_rate}}', label: 'Excess Rate (Rs./Km)', category: 'financial', description: 'Legacy alias for Extra KM Charge per Km' },
 
   // Signatories & Notes
   { tag: '{{company_rep_name}}', label: 'Company Rep Name', category: 'signatories', description: 'Thennakoon Tours officer' },
@@ -304,6 +309,14 @@ export function renderAgreementTemplate(
     if (derivedEndDay) normalizedMap.end_day = derivedEndDay
   }
 
+  // Bi-directional alias between {{extra_km_charge}} and {{excess_km_rate}}
+  if ((!normalizedMap.extra_km_charge || normalizedMap.extra_km_charge === '—') && normalizedMap.excess_km_rate && normalizedMap.excess_km_rate !== '—') {
+    normalizedMap.extra_km_charge = normalizedMap.excess_km_rate
+  }
+  if ((!normalizedMap.excess_km_rate || normalizedMap.excess_km_rate === '—') && normalizedMap.extra_km_charge && normalizedMap.extra_km_charge !== '—') {
+    normalizedMap.excess_km_rate = normalizedMap.extra_km_charge
+  }
+
   // Regex matches {{tag}} or {{ tag }}
   return templateBody.replace(/{{\s*([a-zA-Z0-9_-]+)\s*}}/g, (_match, rawKey) => {
     const key = rawKey.toLowerCase()
@@ -313,4 +326,134 @@ export function renderAgreementTemplate(
     // Clean default for unpopulated tags rather than leaving raw brackets
     return '—'
   })
+}
+
+export interface MileageResolutionContext {
+  agreement?: {
+    monthly_km_quota?: number | null
+    allowed_km_per_day?: number | null
+    extra_km_charge?: number | null
+    agreement_data?: {
+      financials?: {
+        monthly_mileage_quota_km?: number | null
+        allowed_km_per_day?: number | null
+        extra_km_charge?: number | null
+        excess_mileage_rate_per_km?: number | null
+      } | null
+    } | null
+    rental_snapshot?: {
+      monthly_km_quota?: number | null
+      allowed_km_per_day?: number | null
+      extra_km_rate?: number | null
+    } | null
+    agreement_variables_snapshot?: {
+      allowed_km_per_day?: number | null
+    } | null
+  } | null
+  vehicle?: {
+    monthly_km_quota?: number | null
+    allowed_km_per_day?: number | null
+    extra_km_charge?: number | null
+    owner_excess_km_rate?: number | null
+  } | null
+  isOwner?: boolean
+}
+
+/**
+ * Resolves {{monthly_km_quota}}, {{allowed_km_per_day}}, {{extra_km_charge}}, and {{excess_km_rate}}
+ * prioritizing the Agreement's own saved values first, then falling back to the linked Vehicle record.
+ */
+export function buildMileageTemplateVariables({
+  agreement,
+  vehicle,
+  isOwner = false,
+}: MileageResolutionContext): {
+  monthly_km_quota: string
+  allowed_km_per_day: string
+  extra_km_charge: string
+  excess_km_rate: string
+  monthlyKmQuotaNum: number
+  allowedKmPerDayNum: number
+  extraKmChargeNum: number
+} {
+  const monthlyRaw =
+    agreement?.monthly_km_quota ??
+    agreement?.agreement_data?.financials?.monthly_mileage_quota_km ??
+    agreement?.rental_snapshot?.monthly_km_quota ??
+    vehicle?.monthly_km_quota ??
+    3000
+
+  const dailyRaw =
+    agreement?.allowed_km_per_day ??
+    agreement?.agreement_data?.financials?.allowed_km_per_day ??
+    agreement?.rental_snapshot?.allowed_km_per_day ??
+    agreement?.agreement_variables_snapshot?.allowed_km_per_day ??
+    vehicle?.allowed_km_per_day ??
+    100
+
+  const extraRaw =
+    agreement?.extra_km_charge ??
+    agreement?.agreement_data?.financials?.extra_km_charge ??
+    agreement?.agreement_data?.financials?.excess_mileage_rate_per_km ??
+    agreement?.rental_snapshot?.extra_km_rate ??
+    (isOwner ? vehicle?.owner_excess_km_rate : vehicle?.extra_km_charge) ??
+    (isOwner ? 117 : 75)
+
+  const monthlyKmQuotaNum = Number(monthlyRaw ?? 3000) || 0
+  const allowedKmPerDayNum = Number(dailyRaw ?? 100) || 0
+  const extraKmChargeNum = Number(extraRaw ?? 0) || 0
+
+  const extraStr = extraKmChargeNum.toLocaleString()
+  return {
+    monthly_km_quota: monthlyKmQuotaNum.toLocaleString(),
+    allowed_km_per_day: allowedKmPerDayNum.toLocaleString(),
+    extra_km_charge: extraStr,
+    excess_km_rate: extraStr,
+    monthlyKmQuotaNum,
+    allowedKmPerDayNum,
+    extraKmChargeNum,
+  }
+}
+
+export type MileageTemplateVariables = ReturnType<typeof buildMileageTemplateVariables>
+
+/**
+ * Replaces any residual mileage/extra-KM merge tags in already-rendered text or HTML.
+ */
+export function replaceResidualMileageTagsInText(
+  text: string,
+  mileageVars: Pick<MileageTemplateVariables, 'monthly_km_quota' | 'allowed_km_per_day' | 'extra_km_charge'>
+): string {
+  if (!text) return ''
+  return text
+    .replace(/{{\s*monthly_km_quota\s*}}/gi, mileageVars.monthly_km_quota)
+    .replace(/{{\s*allowed_km_per_day\s*}}/gi, mileageVars.allowed_km_per_day)
+    .replace(/{{\s*(extra_km_charge|excess_km_rate|extra_km_rate)\s*}}/gi, mileageVars.extra_km_charge)
+}
+
+export interface MileageSectionLike {
+  title?: string
+  body?: string
+  content?: string
+}
+
+/**
+ * Applies `replaceResidualMileageTagsInText` across structured agreement section snapshots.
+ */
+export function replaceResidualMileageTagsInSections<T extends MileageSectionLike>(
+  sections: T[],
+  mileageVars: Pick<MileageTemplateVariables, 'monthly_km_quota' | 'allowed_km_per_day' | 'extra_km_charge'>
+): T[] {
+  return sections.map((sec) => ({
+    ...sec,
+    ...(typeof sec.title === 'string'
+      ? { title: replaceResidualMileageTagsInText(sec.title, mileageVars) }
+      : {}),
+    ...(typeof sec.body === 'string'
+      ? { body: replaceResidualMileageTagsInText(sec.body, mileageVars) }
+      : {}),
+    ...(typeof sec.content === 'string'
+      ? { content: replaceResidualMileageTagsInText(sec.content, mileageVars) }
+      : {}),
+  }))
 }

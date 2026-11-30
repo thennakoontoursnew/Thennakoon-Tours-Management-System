@@ -142,8 +142,11 @@ export async function createAgreementFromBooking(bookingId: string) {
       monthly_rental: initialForm.rental?.monthly_rental_rate ? String(initialForm.rental.monthly_rental_rate) : '',
       total_rental: initialForm.rental?.daily_rental_rate ? String(initialForm.rental.daily_rental_rate * initialForm.rental_period_days) : '',
       deposit_amount: initialForm.rental?.security_deposit ? String(initialForm.rental.security_deposit) : '',
+      monthly_km_quota: Number(initialForm.rental?.monthly_km_quota ?? 3000).toLocaleString(),
+      allowed_km_per_day: Number(initialForm.rental?.allowed_km_per_day ?? 100).toLocaleString(),
+      extra_km_charge: Number(initialForm.rental?.extra_km_rate ?? 75).toLocaleString(),
       km_limit: initialForm.rental?.allowed_km_per_day ? String(initialForm.rental.allowed_km_per_day * initialForm.rental_period_days) : '',
-      excess_km_rate: initialForm.rental?.extra_km_rate ? String(initialForm.rental.extra_km_rate) : '',
+      excess_km_rate: String(initialForm.rental?.extra_km_rate ?? 75),
       company_rep_name: initialForm.lessor_representative?.name || userProfile?.full_name || 'Authorized Officer',
       company_rep_designation: initialForm.lessor_representative?.position || userProfile?.designation || defaultRoleTitle,
       special_notes: initialForm.special_notes || '',
@@ -174,6 +177,9 @@ export async function createAgreementFromBooking(bookingId: string) {
       special_notes: initialForm.special_notes || null,
       inventory_remarks: initialForm.inventory_remarks || null,
       terms_snapshot: `Standard User Agreement V1 terms applied for ${initialForm.agreement_number}`,
+      monthly_km_quota: Number(initialForm.rental?.monthly_km_quota ?? 3000),
+      allowed_km_per_day: Number(initialForm.rental?.allowed_km_per_day ?? 100),
+      extra_km_charge: Number(initialForm.rental?.extra_km_rate ?? 75),
       rendered_sections_snapshot: resolvedUserSections,
       rendered_content_snapshot: renderedUserSnapshot,
       status: 'generated',
@@ -253,6 +259,9 @@ export async function createOwnerAgreementAction(data: {
   per_booking_amount?: number
   security_deposit?: number
   advance_amount?: number
+  monthly_km_quota?: number
+  allowed_km_per_day?: number
+  extra_km_charge?: number
   maintenance_responsibility?: string
   insurance_responsibility?: string
   repair_responsibility?: string
@@ -327,6 +336,42 @@ export async function createOwnerAgreementAction(data: {
       : 'Authorized Officer'
 
     const agrData = data.agreement_data || {}
+    let linkedVehicle: {
+      monthly_km_quota?: number | null
+      allowed_km_per_day?: number | null
+      owner_excess_km_rate?: number | null
+      extra_km_charge?: number | null
+    } | null = null
+    if (data.vehicle_ids && data.vehicle_ids.length > 0) {
+      const { data: vRow } = await supabase
+        .from('vehicles')
+        .select('monthly_km_quota, allowed_km_per_day, owner_excess_km_rate, extra_km_charge')
+        .eq('id', data.vehicle_ids[0])
+        .maybeSingle()
+      linkedVehicle = vRow
+    }
+
+    const resolvedMonthlyKmQuota = Number(
+      data.monthly_km_quota ??
+        agrData.financials?.monthly_mileage_quota_km ??
+        linkedVehicle?.monthly_km_quota ??
+        3000
+    )
+    const resolvedAllowedKmPerDay = Number(
+      data.allowed_km_per_day ??
+        agrData.financials?.allowed_km_per_day ??
+        linkedVehicle?.allowed_km_per_day ??
+        100
+    )
+    const resolvedExtraKmCharge = Number(
+      data.extra_km_charge ??
+        agrData.financials?.extra_km_charge ??
+        agrData.financials?.excess_mileage_rate_per_km ??
+        linkedVehicle?.owner_excess_km_rate ??
+        linkedVehicle?.extra_km_charge ??
+        0
+    )
+
     const ownerPrimaryDate = agrData.execution_date || data.agreement_start_date || agrData.execution_date_formatted
     const ownerEndDate = data.agreement_end_date || agrData.end_date_formatted
     const ownerTemplateVariables: Record<string, any> = {
@@ -351,8 +396,10 @@ export async function createOwnerAgreementAction(data: {
       engine_no: agrData.vehicle?.engine_number || '',
       monthly_rental: (agrData.financials?.monthly_rental ?? data.fixed_monthly_amount ?? 350000).toLocaleString(),
       payment_day: agrData.financials?.payment_day_of_month || '30th',
-      monthly_km_quota: (agrData.financials?.monthly_mileage_quota_km ?? 3000).toLocaleString(),
-      excess_km_rate: agrData.financials?.excess_mileage_rate_per_km ?? 117,
+      monthly_km_quota: resolvedMonthlyKmQuota.toLocaleString(),
+      allowed_km_per_day: resolvedAllowedKmPerDay.toLocaleString(),
+      extra_km_charge: resolvedExtraKmCharge.toLocaleString(),
+      excess_km_rate: resolvedExtraKmCharge.toLocaleString(),
       service_km: (agrData.financials?.service_interval_km ?? 5000).toLocaleString(),
       renewal_charge: (agrData.financials?.renewal_charge ?? 3000).toLocaleString(),
       bank_account_name: agrData.bank_details?.account_holder_name || agrData.owner?.full_name || '',
@@ -395,6 +442,9 @@ export async function createOwnerAgreementAction(data: {
         termination_notice_days: data.termination_notice_days || 30,
         terms_and_conditions: data.terms_and_conditions || null,
         special_conditions: data.special_conditions || null,
+        monthly_km_quota: resolvedMonthlyKmQuota,
+        allowed_km_per_day: resolvedAllowedKmPerDay,
+        extra_km_charge: resolvedExtraKmCharge,
         agreement_data: data.agreement_data || {},
         rendered_sections_snapshot: resolvedOwnerSections,
         rendered_content_snapshot: renderedOwnerSnapshot,

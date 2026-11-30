@@ -297,25 +297,46 @@ export async function getExtensionLetterById(supabase: any, extensionId: string)
     .maybeSingle()
 
   let parentAgreement: any = null
+  let parentVehicle: any = null
   if (extension.agreement_type === 'user' && extension.user_agreement_id) {
     const { data } = await supabase
       .from('rental_agreements')
-      .select('id, agreement_number, agreement_date, rental_start_at, rental_end_at')
+      .select(
+        'id, agreement_number, agreement_date, rental_start_at, rental_end_at, booking_id, monthly_km_quota, allowed_km_per_day, extra_km_charge, rental_snapshot, agreement_variables_snapshot'
+      )
       .eq('id', extension.user_agreement_id)
       .maybeSingle()
     parentAgreement = data
+    if (data?.booking_id) {
+      const { data: bvRow } = await supabase
+        .from('booking_vehicles')
+        .select('vehicle:vehicles(monthly_km_quota, allowed_km_per_day, extra_km_charge, owner_excess_km_rate)')
+        .eq('booking_id', data.booking_id)
+        .limit(1)
+        .maybeSingle()
+      const rawV = bvRow?.vehicle
+      parentVehicle = Array.isArray(rawV) ? rawV[0] : rawV
+    }
   } else if (extension.agreement_type === 'owner' && extension.owner_agreement_id) {
     const { data } = await supabase
       .from('owner_agreements')
-      .select('id, agreement_number, agreement_start_date, agreement_end_date')
+      .select('id, agreement_number, agreement_start_date, agreement_end_date, monthly_km_quota, allowed_km_per_day, extra_km_charge, agreement_data')
       .eq('id', extension.owner_agreement_id)
       .maybeSingle()
     parentAgreement = data
+    const { data: ovRow } = await supabase
+      .from('owner_agreement_vehicles')
+      .select('vehicle:vehicles(monthly_km_quota, allowed_km_per_day, extra_km_charge, owner_excess_km_rate)')
+      .eq('owner_agreement_id', extension.owner_agreement_id)
+      .limit(1)
+      .maybeSingle()
+    const rawV = ovRow?.vehicle
+    parentVehicle = Array.isArray(rawV) ? rawV[0] : rawV
   }
 
   return {
     extension,
     companySettings,
-    parentAgreement,
+    parentAgreement: parentAgreement ? { ...parentAgreement, vehicle: parentVehicle } : null,
   }
 }

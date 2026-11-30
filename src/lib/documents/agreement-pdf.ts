@@ -4,6 +4,7 @@ import { formatDateOrdinal } from '@/lib/utils/formatters'
 import { setPdfBrandGoldText } from './pdf-theme'
 import type { AgreementSection } from '@/lib/agreements/section-template-renderer'
 import { parseRichContentToPdfBlocks } from '@/lib/agreements/rich-text-utils'
+import { buildMileageTemplateVariables } from '@/lib/agreements/template-renderer'
 import { drawRichPdfBlocks } from './pdf-rich-text'
 
 function formatDateSafe(val: unknown): string {
@@ -113,6 +114,11 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
   if (snapshotSections.length > 0) {
     const pageBottomY = 330
     const topMarginOnNewPage = 20
+    const mileageVars = buildMileageTemplateVariables({
+      agreement,
+      vehicle: agreement.vehicle || agreement.vehicle_snapshot,
+      isOwner: Boolean(agreement.vehicle_owner_id),
+    })
 
     for (const sec of snapshotSections) {
       if (currentY > pageBottomY - 12) {
@@ -131,7 +137,12 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
         currentY += 5.5
       }
 
-      const blocks = parseRichContentToPdfBlocks(sec.body)
+      const resolvedSecBody = String(sec.body || '')
+        .replace(/{{\s*monthly_km_quota\s*}}/gi, mileageVars.monthly_km_quota)
+        .replace(/{{\s*allowed_km_per_day\s*}}/gi, mileageVars.allowed_km_per_day)
+        .replace(/{{\s*(extra_km_charge|excess_km_rate)\s*}}/gi, mileageVars.extra_km_charge)
+
+      const blocks = parseRichContentToPdfBlocks(resolvedSecBody)
       if (blocks.length > 0) {
         currentY = drawRichPdfBlocks(doc, blocks, {
           x: LEGAL_MARGINS.left,

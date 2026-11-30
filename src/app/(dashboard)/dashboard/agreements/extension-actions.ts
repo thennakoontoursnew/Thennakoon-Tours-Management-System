@@ -9,6 +9,7 @@ import {
   resolveExtensionLetterSections,
 } from '@/lib/agreements/extension-template-renderer'
 import { AgreementSection } from '@/lib/agreements/section-template-renderer'
+import { buildMileageTemplateVariables } from '@/lib/agreements/template-renderer'
 
 const createExtensionSchema = z.object({
   agreement_type: z.enum(['user', 'owner']),
@@ -100,6 +101,49 @@ export async function createAgreementExtensionAction(values: CreateExtensionInpu
         ? [{ id: 'sec_ext_body', order: 1, title: 'Extension Letter', body: activeTemplate.body_content }]
         : getDefaultExtensionLetterSections(d.agreement_type)
 
+    // Resolve mileage & extra KM terms prioritizing parent Agreement overrides, falling back to linked Vehicle
+    let parentAgrRecord: any = null
+    let linkedVehRecord: any = null
+    if (d.agreement_type === 'user' && d.user_agreement_id) {
+      const { data: uAgr } = await dbClient
+        .from('rental_agreements')
+        .select('id, booking_id, monthly_km_quota, allowed_km_per_day, extra_km_charge, rental_snapshot, agreement_variables_snapshot')
+        .eq('id', d.user_agreement_id)
+        .maybeSingle()
+      parentAgrRecord = uAgr
+      if (uAgr?.booking_id) {
+        const { data: bvRow } = await dbClient
+          .from('booking_vehicles')
+          .select('vehicle:vehicles(monthly_km_quota, allowed_km_per_day, extra_km_charge, owner_excess_km_rate)')
+          .eq('booking_id', uAgr.booking_id)
+          .limit(1)
+          .maybeSingle()
+        const rawV = bvRow?.vehicle
+        linkedVehRecord = Array.isArray(rawV) ? rawV[0] : rawV
+      }
+    } else if (d.agreement_type === 'owner' && d.owner_agreement_id) {
+      const { data: oAgr } = await dbClient
+        .from('owner_agreements')
+        .select('id, monthly_km_quota, allowed_km_per_day, extra_km_charge, agreement_data')
+        .eq('id', d.owner_agreement_id)
+        .maybeSingle()
+      parentAgrRecord = oAgr
+      const { data: ovRow } = await dbClient
+        .from('owner_agreement_vehicles')
+        .select('vehicle:vehicles(monthly_km_quota, allowed_km_per_day, extra_km_charge, owner_excess_km_rate)')
+        .eq('owner_agreement_id', d.owner_agreement_id)
+        .limit(1)
+        .maybeSingle()
+      const rawV = ovRow?.vehicle
+      linkedVehRecord = Array.isArray(rawV) ? rawV[0] : rawV
+    }
+
+    const mileageVars = buildMileageTemplateVariables({
+      agreement: parentAgrRecord,
+      vehicle: linkedVehRecord,
+      isOwner: d.agreement_type === 'owner',
+    })
+
     const snapshotInput = {
       extension_number: extensionNumber,
       agreement_type: d.agreement_type,
@@ -114,6 +158,9 @@ export async function createAgreementExtensionAction(values: CreateExtensionInpu
           ? Number(d.renewal_amount)
           : null,
       currency: d.currency || 'LKR',
+      monthly_km_quota: mileageVars.monthlyKmQuotaNum,
+      allowed_km_per_day: mileageVars.allowedKmPerDayNum,
+      extra_km_charge: mileageVars.extraKmChargeNum,
       original_agreement_ref: d.original_agreement_ref?.trim() || null,
       custom_notes: d.custom_notes?.trim() || null,
     }

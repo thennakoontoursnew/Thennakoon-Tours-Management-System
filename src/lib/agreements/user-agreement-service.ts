@@ -58,6 +58,7 @@ export interface UserAgreementFormData {
     security_deposit: number
     advance_paid: number
     balance_due: number
+    monthly_km_quota: number
     allowed_km_per_day: number
     extra_km_rate: number
     delivery_fee?: number
@@ -197,6 +198,14 @@ export async function getInitialUserAgreementFormData(
   const identifierType = lesseeNic ? 'NIC' : 'Passport'
   const identifierNo = lesseeNic || lesseePassport || 'N/A'
 
+  const resolvedMonthlyKmQuota = Number(vehicleObj.monthly_km_quota ?? 3000)
+  const resolvedAllowedKmPerDay = Number(
+    firstBV?.allowed_km ?? vehicleObj.allowed_km_per_day ?? companySettings?.default_allowed_km_per_day ?? 100
+  )
+  const resolvedExtraKmRate = Number(
+    firstBV?.extra_km_charge ?? vehicleObj.extra_km_charge ?? companySettings?.default_extra_km_rate ?? 75
+  )
+
   return {
     agreement_number: agreementNumber,
     booking_id: booking.id,
@@ -246,8 +255,9 @@ export async function getInitialUserAgreementFormData(
       security_deposit: booking.refundable_deposit || vehicleObj.refundable_deposit || 50000,
       advance_paid: booking.advance_paid || 0,
       balance_due: booking.balance_due || 0,
-      allowed_km_per_day: vehicleObj.allowed_km_per_day || companySettings?.default_allowed_km_per_day || 100,
-      extra_km_rate: vehicleObj.extra_km_charge || companySettings?.default_extra_km_rate || 75,
+      monthly_km_quota: resolvedMonthlyKmQuota,
+      allowed_km_per_day: resolvedAllowedKmPerDay,
+      extra_km_rate: resolvedExtraKmRate,
       delivery_fee: booking.delivery_fee || 0,
       pickup_fee: booking.pickup_fee || 0,
     },
@@ -297,7 +307,7 @@ export async function getInitialUserAgreementFormData(
       additional_driver_fee: companySettings?.default_additional_driver_fee || 5000,
       security_deposit_hold_days: companySettings?.default_security_deposit_hold_days || 14,
       notice_period_days: companySettings?.default_notice_period_days || 30,
-      allowed_km_per_day: 100,
+      allowed_km_per_day: resolvedAllowedKmPerDay,
       third_party_insurance_cover: 500000,
       agreement_location: companySettings?.default_agreement_location || 'Kohuwala, Sri Lanka',
       company_hotline: companySettings?.default_company_hotline || '+94 112 823 723 / +94 760 080 155',

@@ -50,6 +50,24 @@ export const MERGE_TAGS_EXTENSION_LETTER: MergeTagDefinition[] = [
     description: 'Currency code (e.g. LKR, USD)',
   },
   {
+    tag: '{{monthly_km_quota}}',
+    label: 'Monthly KM Quota',
+    category: 'financial',
+    description: 'Monthly mileage quota from agreement or linked vehicle',
+  },
+  {
+    tag: '{{allowed_km_per_day}}',
+    label: 'Allowed KM / Day',
+    category: 'financial',
+    description: 'Daily allowed kilometers from agreement or linked vehicle',
+  },
+  {
+    tag: '{{extra_km_charge}}',
+    label: 'Extra KM Charge',
+    category: 'financial',
+    description: 'Extra KM charge rate from agreement or linked vehicle',
+  },
+  {
     tag: '{{original_agreement_ref}}',
     label: 'Original Agreement Ref',
     category: 'dates',
@@ -222,6 +240,22 @@ export function buildExtensionTemplateVariables(ext: Record<string, any>): Recor
       ? rawAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
       : '',
     currency: String(ext?.currency || 'LKR').toUpperCase(),
+    monthly_km_quota:
+      ext?.monthly_km_quota !== null && ext?.monthly_km_quota !== undefined && ext?.monthly_km_quota !== ''
+        ? Number(ext.monthly_km_quota).toLocaleString()
+        : '3,000',
+    allowed_km_per_day:
+      ext?.allowed_km_per_day !== null && ext?.allowed_km_per_day !== undefined && ext?.allowed_km_per_day !== ''
+        ? Number(ext.allowed_km_per_day).toLocaleString()
+        : '100',
+    extra_km_charge:
+      ext?.extra_km_charge !== null && ext?.extra_km_charge !== undefined && ext?.extra_km_charge !== ''
+        ? Number(ext.extra_km_charge).toLocaleString()
+        : '0',
+    excess_km_rate:
+      ext?.extra_km_charge !== null && ext?.extra_km_charge !== undefined && ext?.extra_km_charge !== ''
+        ? Number(ext.extra_km_charge).toLocaleString()
+        : '0',
     original_agreement_ref: String(ext?.original_agreement_ref || 'Original Agreement'),
     custom_notes: ext?.custom_notes ? String(ext.custom_notes).trim() : '',
   }

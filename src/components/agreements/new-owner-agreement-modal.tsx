@@ -149,6 +149,7 @@ export function NewOwnerAgreementModal({
   const [revenueSharePct, setRevenueSharePct] = useState('70')
   const [flatRatePerDay, setFlatRatePerDay] = useState('')
   const [monthlyMileageQuota, setMonthlyMileageQuota] = useState('3000')
+  const [allowedKmPerDay, setAllowedKmPerDay] = useState('100')
   const [excessMileageRate, setExcessMileageRate] = useState('117')
   const [serviceIntervalMileage, setServiceIntervalMileage] = useState('5000')
   const [paymentDayOfMonth, setPaymentDayOfMonth] = useState('30th')
@@ -251,8 +252,23 @@ export function NewOwnerAgreementModal({
       if (dRate > 0) {
         setFlatRatePerDay(String(dRate))
       }
-      if (v.monthly_km_quota) setMonthlyMileageQuota(String(v.monthly_km_quota))
-      if (v.owner_excess_km_rate) setExcessMileageRate(String(v.owner_excess_km_rate))
+      setMonthlyMileageQuota(
+        v.monthly_km_quota !== null && v.monthly_km_quota !== undefined
+          ? String(v.monthly_km_quota)
+          : '3000'
+      )
+      setAllowedKmPerDay(
+        v.allowed_km_per_day !== null && v.allowed_km_per_day !== undefined
+          ? String(v.allowed_km_per_day)
+          : '100'
+      )
+      setExcessMileageRate(
+        v.owner_excess_km_rate !== null && v.owner_excess_km_rate !== undefined
+          ? String(v.owner_excess_km_rate)
+          : v.extra_km_charge !== null && v.extra_km_charge !== undefined
+          ? String(v.extra_km_charge)
+          : '117'
+      )
       if (v.service_interval_km) setServiceIntervalMileage(String(v.service_interval_km))
     }
   }, [selectedVehicleIds, vehicles])
@@ -331,8 +347,12 @@ export function NewOwnerAgreementModal({
         financials: {
           settlement_rule: settlementRule,
           monthly_rental: monthlyRental ? Number(monthlyRental.replace(/[^0-9.]/g, '')) : 350000,
-          monthly_mileage_quota_km: Number(monthlyMileageQuota) || 3000,
-          excess_mileage_rate_per_km: Number(excessMileageRate) || 117,
+          monthly_mileage_quota_km:
+            monthlyMileageQuota !== '' ? Number(monthlyMileageQuota) : 3000,
+          allowed_km_per_day: allowedKmPerDay !== '' ? Number(allowedKmPerDay) : 100,
+          excess_mileage_rate_per_km:
+            excessMileageRate !== '' ? Number(excessMileageRate) : 0,
+          extra_km_charge: excessMileageRate !== '' ? Number(excessMileageRate) : 0,
           service_interval_km: Number(serviceIntervalMileage) || 5000,
           payment_day_of_month: paymentDayOfMonth || '30th',
           renewal_charge: Number(renewalCharge) || 3000,
@@ -376,6 +396,9 @@ export function NewOwnerAgreementModal({
         fixed_monthly_amount: monthlyRental ? Number(monthlyRental.replace(/[^0-9.]/g, '')) : undefined,
         revenue_share_pct: revenueSharePct ? Number(revenueSharePct) : undefined,
         flat_rate_per_day: flatRatePerDay ? Number(flatRatePerDay) : undefined,
+        monthly_km_quota: monthlyMileageQuota !== '' ? Number(monthlyMileageQuota) : 3000,
+        allowed_km_per_day: allowedKmPerDay !== '' ? Number(allowedKmPerDay) : 100,
+        extra_km_charge: excessMileageRate !== '' ? Number(excessMileageRate) : 0,
         termination_notice_days: Number(terminationNoticeDays) || 30,
         special_conditions: specialRemarks || undefined,
         agreement_data: agreementDataPayload,
@@ -838,35 +861,53 @@ export function NewOwnerAgreementModal({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
                   <div>
                     <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                      Monthly Mileage Quota (Km) *
+                      Monthly KM Quota *
                     </label>
                     <input
                       type="number"
+                      min={0}
                       required
                       value={monthlyMileageQuota}
                       onChange={(e) => setMonthlyMileageQuota(e.target.value)}
                       placeholder="e.g. 3000"
                       className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-bold"
                     />
-                    <span className="text-[10px] text-slate-400 mt-0.5 block">Standard: 3,000 Km per month</span>
+                    <span className="text-[10px] text-slate-400 mt-0.5 block">Pre-filled from Vehicle • Overridable</span>
                   </div>
 
                   <div>
                     <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                      Excess Mileage Rate (Rs./Km) *
+                      Allowed KM / Day *
                     </label>
                     <input
                       type="number"
+                      min={0}
+                      required
+                      value={allowedKmPerDay}
+                      onChange={(e) => setAllowedKmPerDay(e.target.value)}
+                      placeholder="e.g. 100"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-bold"
+                    />
+                    <span className="text-[10px] text-slate-400 mt-0.5 block">Agreement-only (Vehicle unchanged)</span>
+                  </div>
+
+                  <div>
+                    <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                      Extra KM Charge (Rs./Km) *
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
                       required
                       value={excessMileageRate}
                       onChange={(e) => setExcessMileageRate(e.target.value)}
                       placeholder="e.g. 117"
                       className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-bold"
                     />
-                    <span className="text-[10px] text-slate-400 mt-0.5 block">Rate per Km over quota</span>
+                    <span className="text-[10px] text-slate-400 mt-0.5 block">Default from Owner Excess Rate</span>
                   </div>
 
                   <div>

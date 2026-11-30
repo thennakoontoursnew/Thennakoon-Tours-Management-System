@@ -1,5 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
 import { getOwnerAgreementById } from '@/lib/agreements/agreement-service'
+import { buildMileageTemplateVariables } from '@/lib/agreements/template-renderer'
 import { notFound } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -53,10 +54,16 @@ export default async function OwnerAgreementDetailPage({
   const startDate = agreementData.start_date_formatted || agreement.agreement_start_date
   const endDate = agreementData.end_date_formatted || agreement.agreement_end_date || 'Open-ended'
 
+  const mileageVars = buildMileageTemplateVariables({
+    agreement,
+    vehicle: vehicles?.[0]?.vehicle,
+    isOwner: true,
+  })
   const rawRental = agreementData.financials?.monthly_rental ?? agreement.fixed_monthly_amount ?? 350000
   const monthlyRentalNum = typeof rawRental === 'number' ? rawRental : Number(String(rawRental).replace(/[^0-9.]/g, '')) || 350000
-  const monthlyQuotaKm = agreementData.financials?.monthly_mileage_quota_km || 3000
-  const excessMileageRate = agreementData.financials?.excess_mileage_rate_per_km || 117
+  const monthlyQuotaKm = mileageVars.monthlyKmQuotaNum
+  const allowedKmPerDay = mileageVars.allowedKmPerDayNum
+  const excessMileageRate = mileageVars.extraKmChargeNum
   const serviceIntervalKm = agreementData.financials?.service_interval_km || 5000
   const paymentDay = agreementData.financials?.payment_day_of_month || '30th'
   const renewalCharge = agreementData.financials?.renewal_charge || 3000
@@ -162,7 +169,8 @@ export default async function OwnerAgreementDetailPage({
           </div>
           <div className="text-xs text-slate-600 dark:text-slate-300 font-semibold space-y-0.5">
             <div>Monthly Quota: <span className="text-slate-900 dark:text-white font-bold">{monthlyQuotaKm.toLocaleString()} Km</span></div>
-            <div>Excess Rate: <span className="text-slate-900 dark:text-white font-bold">Rs. {excessMileageRate}/= per Km</span></div>
+            <div>Allowed / Day: <span className="text-slate-900 dark:text-white font-bold">{allowedKmPerDay.toLocaleString()} Km</span></div>
+            <div>Excess Rate: <span className="text-slate-900 dark:text-white font-bold">Rs. {excessMileageRate.toLocaleString()}/= per Km</span></div>
             <div>Payout Day: <span className="text-slate-900 dark:text-white font-bold">{paymentDay} of month</span></div>
           </div>
         </div>

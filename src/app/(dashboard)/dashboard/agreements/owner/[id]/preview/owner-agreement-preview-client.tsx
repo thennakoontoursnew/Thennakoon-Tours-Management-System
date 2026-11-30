@@ -4,6 +4,12 @@ import { useEffect } from 'react'
 import Link from 'next/link'
 import { ArrowLeft, Printer, ShieldCheck, FileText, Lock } from 'lucide-react'
 import { LegalDocumentViewer } from '@/lib/agreements/legal-document-viewer'
+import type { AgreementSection } from '@/lib/agreements/section-template-renderer'
+import {
+  buildMileageTemplateVariables,
+  replaceResidualMileageTagsInSections,
+  replaceResidualMileageTagsInText,
+} from '@/lib/agreements/template-renderer'
 import {
   AgreementExtensionsPanel,
   ExtendAgreementButton,
@@ -100,15 +106,31 @@ export function OwnerAgreementPreviewClient({
   const vehicleEngine = data.vehicle?.engine_number || firstCovered?.engine_number || 'N/A'
 
   // 4. Financials
+  const mileageVars = buildMileageTemplateVariables({
+    agreement,
+    vehicle: firstCovered,
+    isOwner: true,
+  })
   const rawRental = data.financials?.monthly_rental ?? agreement.fixed_monthly_amount ?? 350000
   const monthlyRentalNum = typeof rawRental === 'number' ? rawRental : Number(String(rawRental).replace(/[^0-9.]/g, '')) || 350000
   const monthlyRentalFormatted = monthlyRentalNum.toLocaleString()
-  const monthlyQuotaKm = (data.financials?.monthly_mileage_quota_km || 3000).toLocaleString()
-  const excessRate = data.financials?.excess_mileage_rate_per_km || 117
-  const serviceInterval = (data.financials?.service_interval_km || 5000).toLocaleString()
+  const monthlyQuotaKm = mileageVars.monthly_km_quota
+  const excessRate = mileageVars.extra_km_charge
+  const serviceInterval = (data.financials?.service_interval_km ?? 5000).toLocaleString()
   const paymentDay = data.financials?.payment_day_of_month || '30th'
-  const renewalFee = (data.financials?.renewal_charge || 3000).toLocaleString()
-  const noticeDays = data.financials?.termination_notice_days || agreement.termination_notice_days || 30
+  const renewalFee = (data.financials?.renewal_charge ?? 3000).toLocaleString()
+  const noticeDays = data.financials?.termination_notice_days ?? agreement.termination_notice_days ?? 30
+
+  const resolvedSections: AgreementSection[] | null =
+    agreement.rendered_sections_snapshot && Array.isArray(agreement.rendered_sections_snapshot)
+      ? replaceResidualMileageTagsInSections(
+          agreement.rendered_sections_snapshot as AgreementSection[],
+          mileageVars
+        )
+      : null
+  const resolvedContent = agreement.rendered_content_snapshot
+    ? replaceResidualMileageTagsInText(agreement.rendered_content_snapshot, mileageVars)
+    : null
 
   // 5. Bank Details
   const bankAccHolder = data.bank_details?.account_holder_name || owner?.full_name || ownerFullName
@@ -282,9 +304,9 @@ export function OwnerAgreementPreviewClient({
           </div>
         </div>
 
-        {agreement.rendered_sections_snapshot && Array.isArray(agreement.rendered_sections_snapshot) && agreement.rendered_sections_snapshot.length > 0 ? (
+        {resolvedSections && resolvedSections.length > 0 ? (
           <LegalDocumentViewer
-            sections={agreement.rendered_sections_snapshot}
+            sections={resolvedSections}
             companyRepSignatureUrl={companyRepSignatureUrl}
             companySealUrl={companySealUrl}
             recipientSignatureUrl={ownerSignatureUrl}
@@ -292,9 +314,9 @@ export function OwnerAgreementPreviewClient({
             recipientName={ownerFullName}
             recipientRoleLabel="Signed by the VEHICLE OWNER"
           />
-        ) : agreement.rendered_content_snapshot ? (
+        ) : resolvedContent ? (
           <LegalDocumentViewer
-            content={agreement.rendered_content_snapshot}
+            content={resolvedContent}
             companyRepSignatureUrl={companyRepSignatureUrl}
             companySealUrl={companySealUrl}
             recipientSignatureUrl={ownerSignatureUrl}

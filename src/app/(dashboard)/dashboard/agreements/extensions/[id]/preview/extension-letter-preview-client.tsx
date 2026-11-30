@@ -9,6 +9,7 @@ import {
   buildExtensionPdfFilename,
 } from '@/lib/documents/extension-letter-pdf'
 import { ExtensionLetterContentRenderer } from '@/components/agreements/extension-letter-content-renderer'
+import { buildMileageTemplateVariables } from '@/lib/agreements/template-renderer'
 
 interface ExtensionLetterPreviewClientProps {
   extension: any
@@ -19,6 +20,7 @@ interface ExtensionLetterPreviewClientProps {
 export function ExtensionLetterPreviewClient({
   extension,
   companySettings,
+  parentAgreement,
 }: ExtensionLetterPreviewClientProps) {
   const [downloading, setDownloading] = useState(false)
 
@@ -65,7 +67,7 @@ export function ExtensionLetterPreviewClient({
   const handleDownloadPdf = async () => {
     setDownloading(true)
     try {
-      const doc = await generateExtensionLetterPDF(extension, companySettings)
+      const doc = await generateExtensionLetterPDF(extension, companySettings, parentAgreement)
       doc.save(pdfFilename)
     } catch (err) {
       console.error('Failed to generate extension PDF:', err)
@@ -74,6 +76,19 @@ export function ExtensionLetterPreviewClient({
       setDownloading(false)
     }
   }
+
+  const mileageVars = buildMileageTemplateVariables({
+    agreement: parentAgreement || null,
+    vehicle: parentAgreement?.vehicle || null,
+    isOwner,
+  })
+  const resolveResidualMileage = (raw?: string | null) =>
+    raw
+      ? String(raw)
+          .replace(/{{\s*monthly_km_quota\s*}}/gi, mileageVars.monthly_km_quota)
+          .replace(/{{\s*allowed_km_per_day\s*}}/gi, mileageVars.allowed_km_per_day)
+          .replace(/{{\s*(extra_km_charge|excess_km_rate)\s*}}/gi, mileageVars.extra_km_charge)
+      : raw
 
   return (
     <div className="min-h-screen bg-slate-900 text-slate-100 py-8 px-4 flex flex-col items-center print:bg-white print:p-0">
@@ -193,8 +208,15 @@ export function ExtensionLetterPreviewClient({
           {/* Letter Body Section (Immutable Template Snapshot or Legacy Fallback) */}
           {hasLockedSnapshot ? (
             <ExtensionLetterContentRenderer
-              sections={extension?.rendered_sections_snapshot}
-              content={extension?.rendered_content_snapshot}
+              sections={
+                Array.isArray(extension?.rendered_sections_snapshot)
+                  ? extension.rendered_sections_snapshot.map((sec: any) => ({
+                      ...sec,
+                      body: resolveResidualMileage(sec?.body) || '',
+                    }))
+                  : extension?.rendered_sections_snapshot
+              }
+              content={resolveResidualMileage(extension?.rendered_content_snapshot)}
             />
           ) : (
             <div className="space-y-4 text-[13.5px] leading-[1.75] text-slate-800">

@@ -1,6 +1,7 @@
 import { jsPDF, A4_MARGINS, getLetterheadBase64, drawLetterheadOnPage } from './pdf-engine'
 import { formatCurrency, formatDateOrdinal } from '@/lib/utils/formatters'
 import { parseExtensionLetterBlocks } from '@/lib/agreements/extension-template-renderer'
+import { buildMileageTemplateVariables } from '@/lib/agreements/template-renderer'
 import {
   parseRichContentToPdfBlocks,
   stripHtmlToPlainText,
@@ -82,7 +83,8 @@ export function buildExtensionPdfFilename(extension: any): string {
 
 export async function generateExtensionLetterPDF(
   extension: any,
-  companySettings?: Record<string, any> | null
+  companySettings?: Record<string, any> | null,
+  parentAgreement?: Record<string, any> | null
 ): Promise<jsPDF> {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
   const letterheadB64 = await getLetterheadBase64(companySettings)
@@ -119,9 +121,27 @@ export async function generateExtensionLetterPDF(
     Boolean(extension?.rendered_content_snapshot)
 
   if (hasLockedSnapshot) {
+    const mileageVars = buildMileageTemplateVariables({
+      agreement: parentAgreement || null,
+      vehicle: parentAgreement?.vehicle || null,
+      isOwner,
+    })
+    const resolveResidualTags = (raw: string) =>
+      String(raw || '')
+        .replace(/{{\s*monthly_km_quota\s*}}/gi, mileageVars.monthly_km_quota)
+        .replace(/{{\s*allowed_km_per_day\s*}}/gi, mileageVars.allowed_km_per_day)
+        .replace(/{{\s*(extra_km_charge|excess_km_rate)\s*}}/gi, mileageVars.extra_km_charge)
+
     const blocks = parseExtensionLetterBlocks(
-      extension?.rendered_sections_snapshot,
-      extension?.rendered_content_snapshot
+      Array.isArray(extension?.rendered_sections_snapshot)
+        ? extension.rendered_sections_snapshot.map((sec: any) => ({
+            ...sec,
+            body: resolveResidualTags(sec?.body || ''),
+          }))
+        : extension?.rendered_sections_snapshot,
+      typeof extension?.rendered_content_snapshot === 'string'
+        ? resolveResidualTags(extension.rendered_content_snapshot)
+        : extension?.rendered_content_snapshot
     )
 
     for (const block of blocks) {
