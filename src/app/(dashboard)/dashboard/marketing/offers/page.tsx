@@ -16,8 +16,10 @@ export default async function OffersPage() {
   return (
     <div className="space-y-6 max-w-6xl mx-auto pb-12">
       <div>
-        <h1 className="text-2xl font-black text-slate-900 dark:text-white">Offers & Promotions</h1>
-        <p className="text-slate-500 text-xs mt-1">Promo codes, seasonal discount vouchers, and campaign special rates.</p>
+        <h1 className="text-2xl font-black text-slate-900 dark:text-white">Offers &amp; Promotions</h1>
+        <p className="text-slate-500 text-xs mt-1">
+          Manage seasonal rental promos, tourist packages, corporate rates, and vehicle-owner recruitment drives.
+        </p>
       </div>
 
       <OffersClientWrapper offers={offers || []} />
