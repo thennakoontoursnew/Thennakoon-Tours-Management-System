@@ -17,6 +17,7 @@ import {
   RemoveFormatting,
 } from 'lucide-react'
 import {
+  ORDERED_LIST_STYLE_CSS,
   normalizeOrderedListType,
   normalizePlainTextToHtml,
   sanitizeRichHtml,
@@ -72,26 +73,61 @@ const DEFAULT_ACTIVE_STATE: ActiveFormatState = {
   olType: '1',
 }
 
-function findAncestorOrderedList(node: Node | null, root: HTMLElement | null): HTMLOListElement | null {
+function findAncestorElement<T extends HTMLElement>(
+  node: Node | null,
+  root: HTMLElement | null,
+  tagName: 'OL' | 'UL' | 'LI'
+): T | null {
   if (!node || !root) return null
   let cur: Node | null = node
   while (cur && cur !== root) {
-    if (cur.nodeType === Node.ELEMENT_NODE && cur.nodeName === 'OL') {
-      return cur as HTMLOListElement
+    if (cur.nodeType === Node.ELEMENT_NODE && cur.nodeName === tagName) {
+      return cur as T
     }
     cur = cur.parentNode
   }
   return null
 }
 
+function findAncestorOrderedList(node: Node | null, root: HTMLElement | null): HTMLOListElement | null {
+  return findAncestorElement<HTMLOListElement>(node, root, 'OL')
+}
+
+function findAncestorUnorderedList(node: Node | null, root: HTMLElement | null): HTMLUListElement | null {
+  return findAncestorElement<HTMLUListElement>(node, root, 'UL')
+}
+
 function findAncestorListItem(node: Node | null, root: HTMLElement | null): HTMLLIElement | null {
-  if (!node || !root) return null
-  let cur: Node | null = node
-  while (cur && cur !== root) {
-    if (cur.nodeType === Node.ELEMENT_NODE && cur.nodeName === 'LI') {
-      return cur as HTMLLIElement
+  return findAncestorElement<HTMLLIElement>(node, root, 'LI')
+}
+
+function detectOrderedListElementType(ol: HTMLOListElement): OrderedListStyleType {
+  const rawAttr = ol.getAttribute('type')
+  if (rawAttr === 'A' || rawAttr === 'a' || rawAttr === 'i' || rawAttr === '1') {
+    return rawAttr
+  }
+  if (ol.style?.listStyleType) {
+    return normalizeOrderedListType(ol.style.listStyleType)
+  }
+  return '1'
+}
+
+function findOrderedListAtSelection(root: HTMLElement, sel: Selection | null): HTMLOListElement | null {
+  if (!sel) return null
+  const fromAnchor = findAncestorOrderedList(sel.anchorNode, root)
+  if (fromAnchor) return fromAnchor
+  const fromFocus = findAncestorOrderedList(sel.focusNode, root)
+  if (fromFocus) return fromFocus
+  if (sel.rangeCount > 0) {
+    const r = sel.getRangeAt(0)
+    const fromCommon = findAncestorOrderedList(r.commonAncestorContainer, root)
+    if (fromCommon) return fromCommon
+    if (r.startContainer === root) {
+      const candidateAfter = root.childNodes[r.startOffset] || null
+      if (candidateAfter?.nodeName === 'OL') return candidateAfter as HTMLOListElement
+      const candidateBefore = root.childNodes[Math.max(0, r.startOffset - 1)] || null
+      if (candidateBefore?.nodeName === 'OL') return candidateBefore as HTMLOListElement
     }
-    cur = cur.parentNode
   }
   return null
 }
@@ -131,7 +167,7 @@ function computeNextOrderedStartForCursor(
       continue
     }
 
-    if (normalizeOrderedListType(existingOl.getAttribute('type')) !== targetType) {
+    if (detectOrderedListElementType(existingOl) !== targetType) {
       continue
     }
 
@@ -187,10 +223,18 @@ export const RichClauseEditor = forwardRef<RichClauseEditorHandle, RichClauseEdi
     const editorRef = useRef<HTMLDivElement | null>(null)
     const savedRangeRef = useRef<Range | null>(null)
     const lastEmittedValueRef = useRef<string | null>(null)
-    const [preferredOlType, setPreferredOlType] = useState<OrderedListStyleType>('1')
+    const [selectedOrderedType, setSelectedOrderedType] = useState<OrderedListStyleType>('1')
+    const selectedOrderedTypeRef = useRef<OrderedListStyleType>('1')
     const [activeFormats, setActiveFormats] = useState<ActiveFormatState>(DEFAULT_ACTIVE_STATE)
     const [startInputText, setStartInputText] = useState<string>('1')
-    const [isEmpty, setIsEmpty] = useState(() => stripHtmlToPlainText(value).length === 0)
+    const [isEmpty, setIsEmpty] = useState(
+      () => stripHtmlToPlainText(value).length === 0 && !/<(?:ul|ol)\b/i.test(value || '')
+    )
+
+    const updateSelectedOrderedType = useCallback((nextType: OrderedListStyleType) => {
+      selectedOrderedTypeRef.current = nextType
+      setSelectedOrderedType(nextType)
+    }, [])
 
     const getFallbackStartForType = useCallback(
       (listType: OrderedListStyleType): number =>
@@ -217,44 +261,48 @@ export const RichClauseEditor = forwardRef<RichClauseEditorHandle, RichClauseEdi
       }
     }, [])
 
-    const refreshActiveFormats = useCallback(() => {
-      const el = editorRef.current
-      if (!el || !isSelectionInsideEditor() || typeof document === 'undefined' || typeof window === 'undefined') {
-        return
-      }
-      saveSelectionRange()
-      try {
-        const sel = window.getSelection()
-        const ol =
-          sel && sel.rangeCount > 0
-            ? findAncestorOrderedList(sel.getRangeAt(0).commonAncestorContainer, el)
-            : null
-        const orderedActive = Boolean(ol) || Boolean(document.queryCommandState('insertOrderedList'))
-        const detectedStart = ol
-          ? Math.max(1, Number(ol.getAttribute('start') || '1') || 1)
-          : orderedActive
-          ? 1
-          : null
-        const detectedType = ol
-          ? normalizeOrderedListType(ol.getAttribute('type'))
-          : preferredOlType
-
-        setActiveFormats({
-          bold: Boolean(document.queryCommandState('bold')),
-          italic: Boolean(document.queryCommandState('italic')),
-          underline: Boolean(document.queryCommandState('underline')),
-          unorderedList: Boolean(document.queryCommandState('insertUnorderedList')),
-          orderedList: orderedActive,
-          olStart: detectedStart,
-          olType: detectedType,
-        })
-        if (detectedStart !== null) {
-          setStartInputText(String(detectedStart))
+    const refreshActiveFormats = useCallback(
+      (explicitType?: OrderedListStyleType) => {
+        const el = editorRef.current
+        if (!el || !isSelectionInsideEditor() || typeof document === 'undefined' || typeof window === 'undefined') {
+          return
         }
-      } catch {
-        // Ignore browser selection edge cases
-      }
-    }, [isSelectionInsideEditor, preferredOlType, saveSelectionRange])
+        saveSelectionRange()
+        try {
+          const sel = window.getSelection()
+          const ol = findOrderedListAtSelection(el, sel)
+          const orderedActive = Boolean(ol) || Boolean(document.queryCommandState('insertOrderedList'))
+          const detectedStart = ol
+            ? Math.max(1, Number(ol.getAttribute('start') || '1') || 1)
+            : orderedActive
+            ? 1
+            : null
+          const detectedType =
+            explicitType ?? (ol ? detectOrderedListElementType(ol) : selectedOrderedTypeRef.current)
+
+          if (ol && !explicitType && detectedType !== selectedOrderedTypeRef.current) {
+            selectedOrderedTypeRef.current = detectedType
+            setSelectedOrderedType(detectedType)
+          }
+
+          setActiveFormats({
+            bold: Boolean(document.queryCommandState('bold')),
+            italic: Boolean(document.queryCommandState('italic')),
+            underline: Boolean(document.queryCommandState('underline')),
+            unorderedList: Boolean(document.queryCommandState('insertUnorderedList')),
+            orderedList: orderedActive,
+            olStart: detectedStart,
+            olType: detectedType,
+          })
+          if (detectedStart !== null) {
+            setStartInputText(String(detectedStart))
+          }
+        } catch {
+          // Ignore browser selection edge cases
+        }
+      },
+      [isSelectionInsideEditor, saveSelectionRange]
+    )
 
     // Sync initial or externally reset/duplicated content into contentEditable DOM
     useEffect(() => {
@@ -269,7 +317,9 @@ export const RichClauseEditor = forwardRef<RichClauseEditorHandle, RichClauseEdi
       lastEmittedValueRef.current = value
       savedRangeRef.current = null
       queueMicrotask(() => {
-        setIsEmpty(stripHtmlToPlainText(htmlToRender).length === 0)
+        setIsEmpty(
+          stripHtmlToPlainText(htmlToRender).length === 0 && !/<(?:ul|ol)\b/i.test(htmlToRender)
+        )
       })
     }, [value])
 
@@ -292,7 +342,8 @@ export const RichClauseEditor = forwardRef<RichClauseEditorHandle, RichClauseEdi
       if (!el) return
       const clean = sanitizeRichHtml(el.innerHTML)
       const plainLen = stripHtmlToPlainText(clean).length
-      setIsEmpty(plainLen === 0)
+      const hasList = Boolean(el.querySelector('ul, ol'))
+      setIsEmpty(plainLen === 0 && !hasList)
       const output = plainLen === 0 ? '' : clean
       lastEmittedValueRef.current = output
       onChange(output)
@@ -345,6 +396,7 @@ export const RichClauseEditor = forwardRef<RichClauseEditorHandle, RichClauseEdi
       startNum: number
     ) => {
       ol.setAttribute('type', listType)
+      ol.style.listStyleType = ORDERED_LIST_STYLE_CSS[listType]
       if (startNum > 1) {
         ol.setAttribute('start', String(startNum))
       } else {
@@ -352,56 +404,14 @@ export const RichClauseEditor = forwardRef<RichClauseEditorHandle, RichClauseEdi
       }
     }
 
-    const handleToggleOrderedList = () => {
+    const applyOrderedStyleAtSelection = (nextType: OrderedListStyleType, range: Range | null) => {
       const el = editorRef.current
       if (!el || typeof document === 'undefined' || typeof window === 'undefined') return
-
-      const range = restoreOrCreateEndRange()
-      const existingOl = range
-        ? findAncestorOrderedList(range.commonAncestorContainer, el)
-        : null
-      const wasInsideOl = Boolean(existingOl)
-      const targetType = preferredOlType
-      const nextSeqStart = !wasInsideOl
-        ? computeNextOrderedStartForCursor(
-            el,
-            range,
-            getFallbackStartForType(targetType),
-            targetType,
-            null
-          )
-        : 1
-
-      try {
-        document.execCommand('insertOrderedList', false)
-      } catch {
-        // Ignore browser fallback
-      }
 
       const sel = window.getSelection()
-      const activeOl =
-        sel && sel.rangeCount > 0
-          ? findAncestorOrderedList(sel.getRangeAt(0).commonAncestorContainer, el)
-          : null
-
-      if (!wasInsideOl && activeOl) {
-        applyOlAttributes(activeOl, targetType, nextSeqStart)
-      }
-
-      saveSelectionRange()
-      refreshActiveFormats()
-      emitNormalizedHtml()
-    }
-
-    const handleSelectOrderedStyle = (nextType: OrderedListStyleType) => {
-      const el = editorRef.current
-      setPreferredOlType(nextType)
-      if (!el || typeof document === 'undefined' || typeof window === 'undefined') return
-
-      const range = restoreOrCreateEndRange()
-      const existingOl = range
-        ? findAncestorOrderedList(range.commonAncestorContainer, el)
-        : null
+      const existingOl =
+        (range && findAncestorOrderedList(range.commonAncestorContainer, el)) ||
+        findOrderedListAtSelection(el, sel)
 
       if (existingOl) {
         const nextSeqStart = computeNextOrderedStartForCursor(
@@ -412,37 +422,137 @@ export const RichClauseEditor = forwardRef<RichClauseEditorHandle, RichClauseEdi
           existingOl
         )
         applyOlAttributes(existingOl, nextType, nextSeqStart)
-        setActiveFormats((prev) => ({
-          ...prev,
-          olType: nextType,
-          olStart: nextSeqStart,
-        }))
         setStartInputText(String(nextSeqStart))
-      } else {
+        return
+      }
+
+      const existingUl =
+        (range && findAncestorUnorderedList(range.commonAncestorContainer, el)) ||
+        findAncestorUnorderedList(sel?.anchorNode || null, el)
+
+      if (existingUl) {
+        const activeRange =
+          sel && sel.rangeCount > 0 ? sel.getRangeAt(0).cloneRange() : range?.cloneRange() || null
+        const ol = document.createElement('ol')
+        while (existingUl.firstChild) {
+          ol.appendChild(existingUl.firstChild)
+        }
+        existingUl.parentNode?.replaceChild(ol, existingUl)
+
+        if (sel && activeRange) {
+          try {
+            sel.removeAllRanges()
+            sel.addRange(activeRange)
+          } catch {
+            // Caret fallback below
+          }
+        }
+        if (sel && (!sel.rangeCount || !ol.contains(sel.anchorNode))) {
+          const firstLi = ol.querySelector('li')
+          if (firstLi) {
+            const fallbackRange = document.createRange()
+            fallbackRange.selectNodeContents(firstLi)
+            fallbackRange.collapse(false)
+            sel.removeAllRanges()
+            sel.addRange(fallbackRange)
+          }
+        }
+
         const nextSeqStart = computeNextOrderedStartForCursor(
           el,
-          range,
+          sel && sel.rangeCount > 0 ? sel.getRangeAt(0) : null,
           getFallbackStartForType(nextType),
           nextType,
-          null
+          ol
         )
+        applyOlAttributes(ol, nextType, nextSeqStart)
+        setStartInputText(String(nextSeqStart))
+        return
+      }
+
+      const nextSeqStart = computeNextOrderedStartForCursor(
+        el,
+        range,
+        getFallbackStartForType(nextType),
+        nextType,
+        null
+      )
+      const olsBefore = new Set(Array.from(el.querySelectorAll('ol')))
+
+      try {
+        document.execCommand('insertOrderedList', false)
+      } catch {
+        // Ignore browser fallback
+      }
+
+      const selAfter = window.getSelection()
+      let createdOl =
+        findOrderedListAtSelection(el, selAfter) ||
+        Array.from(el.querySelectorAll('ol')).find((node) => !olsBefore.has(node)) ||
+        null
+
+      if (!createdOl) {
+        const fallbackOl = document.createElement('ol')
+        const li = document.createElement('li')
+        li.appendChild(document.createElement('br'))
+        fallbackOl.appendChild(li)
+        if (range) {
+          range.deleteContents()
+          range.insertNode(fallbackOl)
+        } else {
+          el.appendChild(fallbackOl)
+        }
+        if (selAfter) {
+          const insideRange = document.createRange()
+          insideRange.setStart(li, 0)
+          insideRange.collapse(true)
+          selAfter.removeAllRanges()
+          selAfter.addRange(insideRange)
+        }
+        createdOl = fallbackOl
+      }
+
+      applyOlAttributes(createdOl, nextType, nextSeqStart)
+      setStartInputText(String(nextSeqStart))
+    }
+
+    const handleToggleOrderedList = () => {
+      const el = editorRef.current
+      if (!el || typeof document === 'undefined' || typeof window === 'undefined') return
+
+      const range = restoreOrCreateEndRange()
+      const existingOl =
+        (range && findAncestorOrderedList(range.commonAncestorContainer, el)) ||
+        findOrderedListAtSelection(el, window.getSelection())
+
+      if (existingOl) {
         try {
           document.execCommand('insertOrderedList', false)
         } catch {
           // Ignore browser fallback
         }
-        const sel = window.getSelection()
-        const createdOl =
-          sel && sel.rangeCount > 0
-            ? findAncestorOrderedList(sel.getRangeAt(0).commonAncestorContainer, el)
-            : null
-        if (createdOl) {
-          applyOlAttributes(createdOl, nextType, nextSeqStart)
-        }
+        saveSelectionRange()
+        refreshActiveFormats()
+        emitNormalizedHtml()
+        return
       }
 
+      const targetType = selectedOrderedTypeRef.current
+      applyOrderedStyleAtSelection(targetType, range)
       saveSelectionRange()
-      refreshActiveFormats()
+      refreshActiveFormats(targetType)
+      emitNormalizedHtml()
+    }
+
+    const handleSelectOrderedStyle = (nextType: OrderedListStyleType) => {
+      updateSelectedOrderedType(nextType)
+      const el = editorRef.current
+      if (!el || typeof document === 'undefined' || typeof window === 'undefined') return
+
+      const range = restoreOrCreateEndRange()
+      applyOrderedStyleAtSelection(nextType, range)
+      saveSelectionRange()
+      refreshActiveFormats(nextType)
       emitNormalizedHtml()
     }
 
@@ -589,8 +699,13 @@ export const RichClauseEditor = forwardRef<RichClauseEditorHandle, RichClauseEdi
           <div className="flex flex-wrap items-center gap-1">
             <button
               type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => runFormatCommand('bold')}
+              onMouseDown={(e) => {
+                e.preventDefault()
+                runFormatCommand('bold')
+              }}
+              onClick={(e) => {
+                if (e.detail === 0) runFormatCommand('bold')
+              }}
               title="Bold (Ctrl+B)"
               className={toolbarBtnClass(activeFormats.bold)}
             >
@@ -598,8 +713,13 @@ export const RichClauseEditor = forwardRef<RichClauseEditorHandle, RichClauseEdi
             </button>
             <button
               type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => runFormatCommand('italic')}
+              onMouseDown={(e) => {
+                e.preventDefault()
+                runFormatCommand('italic')
+              }}
+              onClick={(e) => {
+                if (e.detail === 0) runFormatCommand('italic')
+              }}
               title="Italic (Ctrl+I)"
               className={toolbarBtnClass(activeFormats.italic)}
             >
@@ -607,8 +727,13 @@ export const RichClauseEditor = forwardRef<RichClauseEditorHandle, RichClauseEdi
             </button>
             <button
               type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => runFormatCommand('underline')}
+              onMouseDown={(e) => {
+                e.preventDefault()
+                runFormatCommand('underline')
+              }}
+              onClick={(e) => {
+                if (e.detail === 0) runFormatCommand('underline')
+              }}
               title="Underline (Ctrl+U)"
               className={toolbarBtnClass(activeFormats.underline)}
             >
@@ -619,8 +744,13 @@ export const RichClauseEditor = forwardRef<RichClauseEditorHandle, RichClauseEdi
 
             <button
               type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => runFormatCommand('insertUnorderedList')}
+              onMouseDown={(e) => {
+                e.preventDefault()
+                runFormatCommand('insertUnorderedList')
+              }}
+              onClick={(e) => {
+                if (e.detail === 0) runFormatCommand('insertUnorderedList')
+              }}
               title="Bullet List"
               className={toolbarBtnClass(activeFormats.unorderedList)}
             >
@@ -628,8 +758,13 @@ export const RichClauseEditor = forwardRef<RichClauseEditorHandle, RichClauseEdi
             </button>
             <button
               type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={handleToggleOrderedList}
+              onMouseDown={(e) => {
+                e.preventDefault()
+                handleToggleOrderedList()
+              }}
+              onClick={(e) => {
+                if (e.detail === 0) handleToggleOrderedList()
+              }}
               title="Numbered List (Auto-continues matching style)"
               className={toolbarBtnClass(activeFormats.orderedList)}
             >
@@ -644,14 +779,19 @@ export const RichClauseEditor = forwardRef<RichClauseEditorHandle, RichClauseEdi
               {ORDERED_LIST_STYLES.map((styleOpt) => {
                 const activeStyle = activeFormats.orderedList
                   ? activeFormats.olType
-                  : preferredOlType
+                  : selectedOrderedType
                 const isSelected = activeStyle === styleOpt.type
                 return (
                   <button
                     key={styleOpt.type}
                     type="button"
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => handleSelectOrderedStyle(styleOpt.type)}
+                    onMouseDown={(e) => {
+                      e.preventDefault()
+                      handleSelectOrderedStyle(styleOpt.type)
+                    }}
+                    onClick={(e) => {
+                      if (e.detail === 0) handleSelectOrderedStyle(styleOpt.type)
+                    }}
                     title={styleOpt.title}
                     aria-pressed={isSelected}
                     className={`px-1.5 py-0.5 rounded-md text-[11px] font-mono leading-tight transition-all cursor-pointer ${
@@ -698,8 +838,13 @@ export const RichClauseEditor = forwardRef<RichClauseEditorHandle, RichClauseEdi
 
             <button
               type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => runFormatCommand('removeFormat')}
+              onMouseDown={(e) => {
+                e.preventDefault()
+                runFormatCommand('removeFormat')
+              }}
+              onClick={(e) => {
+                if (e.detail === 0) runFormatCommand('removeFormat')
+              }}
               title="Clear Inline Formatting"
               className={toolbarBtnClass(false)}
             >
@@ -735,8 +880,8 @@ export const RichClauseEditor = forwardRef<RichClauseEditorHandle, RichClauseEdi
               emitNormalizedHtml()
             }}
             onKeyDown={handleKeyDown}
-            onKeyUp={refreshActiveFormats}
-            onMouseUp={refreshActiveFormats}
+            onKeyUp={() => refreshActiveFormats()}
+            onMouseUp={() => refreshActiveFormats()}
             onBlur={() => {
               saveSelectionRange()
               emitNormalizedHtml()

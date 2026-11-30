@@ -106,16 +106,16 @@ export function ExtensionLetterPreviewClient({
           margin-left: 1.5rem;
         }
         .rich-legal-content ol[type="1"] {
-          list-style-type: decimal;
+          list-style-type: decimal !important;
         }
         .rich-legal-content ol[type="A" s] {
-          list-style-type: upper-alpha;
+          list-style-type: upper-alpha !important;
         }
         .rich-legal-content ol[type="a" s] {
-          list-style-type: lower-alpha;
+          list-style-type: lower-alpha !important;
         }
         .rich-legal-content ol[type="i" s] {
-          list-style-type: lower-roman;
+          list-style-type: lower-roman !important;
         }
         @media print {
           html,

@@ -9,8 +9,20 @@ const ALLOWED_HTML_TAG_REGEX =
 
 export type OrderedListStyleType = '1' | 'A' | 'a' | 'i'
 
+export const ORDERED_LIST_STYLE_CSS: Record<OrderedListStyleType, string> = {
+  '1': 'decimal',
+  A: 'upper-alpha',
+  a: 'lower-alpha',
+  i: 'lower-roman',
+}
+
 export function normalizeOrderedListType(rawType?: string | null): OrderedListStyleType {
+  if (!rawType) return '1'
   if (rawType === 'A' || rawType === 'a' || rawType === 'i') return rawType
+  const lower = rawType.trim().toLowerCase()
+  if (lower === 'upper-alpha' || lower === 'upper-latin') return 'A'
+  if (lower === 'lower-alpha' || lower === 'lower-latin') return 'a'
+  if (lower === 'lower-roman') return 'i'
   return '1'
 }
 
@@ -70,6 +82,7 @@ export function formatOrderedListLabel(
 function extractOlAttributes(attrs: string): {
   listType: OrderedListStyleType
   hasExplicitType: boolean
+  hasStyle: boolean
   start: number
 } {
   const startMatch = attrs.match(/\bstart\s*=\s*(?:"(\d+)"|'(\d+)'|(\d+))/i)
@@ -78,23 +91,28 @@ function extractOlAttributes(attrs: string): {
 
   const typeMatch = attrs.match(/\btype\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i)
   const explicitTypeRaw = typeMatch ? (typeMatch[1] ?? typeMatch[2] ?? typeMatch[3] ?? '').trim() : ''
-  if (explicitTypeRaw === '1' || explicitTypeRaw === 'A' || explicitTypeRaw === 'a' || explicitTypeRaw === 'i') {
-    return { listType: explicitTypeRaw, hasExplicitType: true, start }
-  }
-
   const styleMatch = attrs.match(/style\s*=\s*["']([^"']*)["']/i)
   const styleVal = (styleMatch?.[1] || '').toLowerCase()
-  if (/list-style-type\s*:\s*(?:upper-alpha|upper-latin)/.test(styleVal)) {
-    return { listType: 'A', hasExplicitType: true, start }
-  }
-  if (/list-style-type\s*:\s*(?:lower-alpha|lower-latin)/.test(styleVal)) {
-    return { listType: 'a', hasExplicitType: true, start }
-  }
-  if (/list-style-type\s*:\s*lower-roman/.test(styleVal)) {
-    return { listType: 'i', hasExplicitType: true, start }
+  const hasListStyleProp = /list-style-type\s*:/.test(styleVal)
+
+  if (explicitTypeRaw === '1' || explicitTypeRaw === 'A' || explicitTypeRaw === 'a' || explicitTypeRaw === 'i') {
+    return { listType: explicitTypeRaw, hasExplicitType: true, hasStyle: hasListStyleProp, start }
   }
 
-  return { listType: '1', hasExplicitType: false, start }
+  if (/list-style-type\s*:\s*(?:upper-alpha|upper-latin)/.test(styleVal)) {
+    return { listType: 'A', hasExplicitType: true, hasStyle: true, start }
+  }
+  if (/list-style-type\s*:\s*(?:lower-alpha|lower-latin)/.test(styleVal)) {
+    return { listType: 'a', hasExplicitType: true, hasStyle: true, start }
+  }
+  if (/list-style-type\s*:\s*lower-roman/.test(styleVal)) {
+    return { listType: 'i', hasExplicitType: true, hasStyle: true, start }
+  }
+  if (/list-style-type\s*:\s*decimal/.test(styleVal)) {
+    return { listType: '1', hasExplicitType: true, hasStyle: true, start }
+  }
+
+  return { listType: '1', hasExplicitType: false, hasStyle: false, start }
 }
 
 function parseOlOpenTag(olHtmlOrOpenTag: string): {
@@ -248,13 +266,16 @@ export function sanitizeRichHtml(rawHtml?: string | null): string {
     }
 
     if (tag === 'ol' && !isClosing) {
-      const { listType, hasExplicitType, start } = extractOlAttributes(attrs)
+      const { listType, hasExplicitType, hasStyle, start } = extractOlAttributes(attrs)
       const attrParts: string[] = []
-      if (hasExplicitType || listType !== '1') {
+      if (hasExplicitType || hasStyle || listType !== '1') {
         attrParts.push(`type="${listType}"`)
       }
       if (start > 1) {
         attrParts.push(`start="${start}"`)
+      }
+      if (hasExplicitType || hasStyle || listType !== '1') {
+        attrParts.push(`style="list-style-type: ${ORDERED_LIST_STYLE_CSS[listType]};"`)
       }
       return attrParts.length > 0 ? `<ol ${attrParts.join(' ')}>` : '<ol>'
     }

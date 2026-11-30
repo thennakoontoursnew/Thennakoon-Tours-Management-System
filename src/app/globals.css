@@ -119,20 +119,20 @@ body {
 
 .rich-legal-content ol[type="1"],
 .rich-clause-editor ol[type="1"] {
-  list-style-type: decimal;
+  list-style-type: decimal !important;
 }
 
 .rich-legal-content ol[type="A" s],
 .rich-clause-editor ol[type="A" s] {
-  list-style-type: upper-alpha;
+  list-style-type: upper-alpha !important;
 }
 
 .rich-legal-content ol[type="a" s],
 .rich-clause-editor ol[type="a" s] {
-  list-style-type: lower-alpha;
+  list-style-type: lower-alpha !important;
 }
 
 .rich-legal-content ol[type="i" s],
 .rich-clause-editor ol[type="i" s] {
-  list-style-type: lower-roman;
+  list-style-type: lower-roman !important;
 }
