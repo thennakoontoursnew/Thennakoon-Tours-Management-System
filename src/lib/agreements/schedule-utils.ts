@@ -429,7 +429,7 @@ export function buildUserScheduleTemplateVariables({
   const advancePaidStr = formatLkrAmount(advancePaidNum ?? 0, { allowZero: true })
   const deliveryFeeStr = formatLkrAmount(deliveryFeeNum ?? 0, { allowZero: true })
   const pickupFeeStr = formatLkrAmount(pickupFeeNum ?? 0, { allowZero: true })
-  const extraKmStr = formatLkrAmount(extraKmNum, { allowZero: false, suffix: ' / km' })
+  const extraKmStr = formatLkrAmount(extraKmNum, { allowZero: false })
 
   return {
     lessee_name: lesseeName,
@@ -517,85 +517,169 @@ function normalizeLabelKey(label: string): string {
     .trim()
 }
 
-function lookupFallbackForLabel(
-  normLabel: string,
-  fallbackVars?: Record<string, string>
-): string | undefined {
-  if (!fallbackVars) return undefined
+interface CanonicalFieldSpec {
+  order: number
+  label: string
+  fallbackKey?: string
+  allowZeroCurrency?: boolean
+  isCurrency?: boolean
+  isDl?: boolean
+  isOdometer?: boolean
+  isLicense?: boolean
+  isDeliverFee?: boolean
+  isDeliverTo?: boolean
+  isPickupFee?: boolean
+  isInventoryRemarks?: boolean
+}
 
-  if (normLabel.includes('lessee name') || normLabel === 'hirer') return fallbackVars.lessee_name
-  if (normLabel.includes('nic') || normLabel.includes('passport')) return fallbackVars.lessee_nic
-  if (
-    normLabel.includes('d/l') ||
-    normLabel.includes('dl number') ||
-    normLabel.includes('driving licen')
-  ) {
-    return fallbackVars.lessee_dl_number
-  }
-  if (normLabel.includes('mobile') || normLabel === 'phone' || normLabel === 'contact number') {
-    return fallbackVars.lessee_phone
-  }
-  if (
-    normLabel.includes('fixed line') ||
-    normLabel.includes('relative') ||
-    normLabel.includes('alt phone')
-  ) {
-    return fallbackVars.lessee_alt_phone
-  }
-  if (normLabel.includes('e mail') || normLabel.includes('email')) return fallbackVars.lessee_email
-  if (normLabel.includes('address')) return fallbackVars.lessee_address
-  if (normLabel.includes('make') && normLabel.includes('model')) {
-    return fallbackVars.vehicle_make_model || fallbackVars.vehicle_model
-  }
-  if (normLabel.includes('registration')) return fallbackVars.vehicle_reg_no
-  if (normLabel === 'color' || normLabel === 'colour' || normLabel.includes('vehicle color')) {
-    return fallbackVars.vehicle_color
-  }
-  if (normLabel.includes('fuel')) return fallbackVars.vehicle_fuel_type
-  if (normLabel.includes('odometer')) return fallbackVars.odometer_reading
-  if (normLabel.includes('monthly rental') || normLabel.includes('monthly rate')) {
-    return fallbackVars.monthly_rate || fallbackVars.monthly_rental
-  }
-  if (normLabel.includes('payment due')) return fallbackVars.payment_due_date
-  if (normLabel.includes('daily rental') || normLabel.includes('daily rate')) {
-    return fallbackVars.daily_rate
-  }
-  if (normLabel.includes('security deposit') || normLabel === 'deposit') {
-    return fallbackVars.security_deposit || fallbackVars.deposit_amount
-  }
-  if (normLabel === 'period' || normLabel.includes('rental period')) {
-    return fallbackVars.rental_period
-  }
-  if (
-    normLabel.includes('extra mileage') ||
-    normLabel.includes('extra km') ||
-    normLabel.includes('excess km')
-  ) {
-    return fallbackVars.extra_km_charge || fallbackVars.excess_km_rate
-  }
-  if (normLabel.includes('deliver fee') || normLabel.includes('delivery fee')) {
-    return fallbackVars.delivery_fee
-  }
-  if (normLabel === 'to' || normLabel.includes('delivery location')) {
-    return fallbackVars.delivery_location
-  }
-  if (normLabel.includes('pick up fee') || normLabel.includes('pickup fee')) {
-    return fallbackVars.pickup_fee
-  }
-  if (normLabel === 'advance' || normLabel.includes('advance paid')) {
-    return fallbackVars.advance_paid
-  }
-  if (normLabel.includes('return date') || normLabel.includes('end date')) {
-    return fallbackVars.end_date || fallbackVars.rental_end
-  }
-  if (normLabel.includes('inventory remarks') || normLabel.includes('remarks')) {
-    return fallbackVars.inventory_remarks
+const CANONICAL_SCHEDULE_SPECS: Array<{
+  matches: (norm: string) => boolean
+  spec: CanonicalFieldSpec
+}> = [
+  {
+    matches: (n) => n === 'lessee name' || n.includes('lessee name') || n === 'hirer',
+    spec: { order: 1, label: 'Lessee Name', fallbackKey: 'lessee_name' },
+  },
+  {
+    matches: (n) => n === 'nic number' || n === 'i d number' || n === 'id number' || n.includes('nic') || n.includes('passport'),
+    spec: { order: 2, label: 'NIC Number', fallbackKey: 'lessee_nic' },
+  },
+  {
+    matches: (n) => n === 'd/l number' || n === 'd l number' || n === 'dl number' || n.includes('driving licen'),
+    spec: { order: 3, label: 'D/L Number', fallbackKey: 'lessee_dl_number', isDl: true },
+  },
+  {
+    matches: (n) => n.includes('mobile') || n === 'phone' || n === 'contact number',
+    spec: { order: 4, label: 'Mobile number', fallbackKey: 'lessee_phone' },
+  },
+  {
+    matches: (n) => n.includes('fixed line') || n.includes('relative') || n.includes('alt phone'),
+    spec: { order: 5, label: 'Fixed Line/Relative', fallbackKey: 'lessee_alt_phone' },
+  },
+  {
+    matches: (n) => n.includes('e mail') || n.includes('email'),
+    spec: { order: 6, label: 'E-mail address', fallbackKey: 'lessee_email' },
+  },
+  {
+    matches: (n) => n.includes('registered post address') || n.includes('address'),
+    spec: { order: 7, label: 'Registered post address', fallbackKey: 'lessee_address' },
+  },
+  {
+    matches: (n) => n.includes('license') && n.includes('insurance'),
+    spec: { order: 8, label: 'License & Insurance of vehicle', isLicense: true },
+  },
+  {
+    matches: (n) => n.includes('make') && n.includes('model'),
+    spec: { order: 9, label: 'Make & Model', fallbackKey: 'vehicle_make_model' },
+  },
+  {
+    matches: (n) => n.includes('registration'),
+    spec: { order: 10, label: 'Registration No', fallbackKey: 'vehicle_reg_no' },
+  },
+  {
+    matches: (n) => n === 'color' || n === 'colour' || n.includes('vehicle color'),
+    spec: { order: 11, label: 'Color', fallbackKey: 'vehicle_color' },
+  },
+  {
+    matches: (n) => n.includes('fuel'),
+    spec: { order: 12, label: 'Fuel Type', fallbackKey: 'vehicle_fuel_type' },
+  },
+  {
+    matches: (n) => n.includes('odometer'),
+    spec: { order: 13, label: 'Odometer Reading', fallbackKey: 'odometer_reading', isOdometer: true },
+  },
+  {
+    matches: (n) => n.includes('monthly rental') || n.includes('monthly rate'),
+    spec: { order: 14, label: 'Monthly Rental', fallbackKey: 'monthly_rate', isCurrency: true, allowZeroCurrency: false },
+  },
+  {
+    matches: (n) => n.includes('payment due'),
+    spec: { order: 15, label: 'Payment Due Date', fallbackKey: 'payment_due_date' },
+  },
+  {
+    matches: (n) => n.includes('daily rental') || n.includes('daily rate'),
+    spec: { order: 16, label: 'Daily Rental Fee', fallbackKey: 'daily_rate', isCurrency: true, allowZeroCurrency: false },
+  },
+  {
+    matches: (n) => n.includes('security deposit') || n === 'deposit',
+    spec: { order: 17, label: 'Security Deposit', fallbackKey: 'security_deposit', isCurrency: true, allowZeroCurrency: true },
+  },
+  {
+    matches: (n) => n === 'period' || n.includes('rental period'),
+    spec: { order: 18, label: 'Period', fallbackKey: 'rental_period' },
+  },
+  {
+    matches: (n) => n.includes('extra mileage') || n.includes('extra km') || n.includes('excess km'),
+    spec: { order: 19, label: 'Extra Mileage Fee', fallbackKey: 'extra_km_charge', isCurrency: true, allowZeroCurrency: false },
+  },
+  {
+    matches: (n) => n.includes('deliver fee') || n.includes('delivery fee'),
+    spec: { order: 20, label: 'Deliver Fee', fallbackKey: 'delivery_fee', isCurrency: true, allowZeroCurrency: true, isDeliverFee: true },
+  },
+  {
+    matches: (n) => n === 'deliver to' || n === 'to' || n.includes('delivery location'),
+    spec: { order: 21, label: 'Deliver To', fallbackKey: 'delivery_location', isDeliverTo: true },
+  },
+  {
+    matches: (n) => n.includes('pick up fee') || n.includes('pickup fee'),
+    spec: { order: 22, label: 'Pick up fee', fallbackKey: 'pickup_fee', isCurrency: true, allowZeroCurrency: true, isPickupFee: true },
+  },
+  {
+    matches: (n) => n === 'advance' || n.includes('advance paid'),
+    spec: { order: 23, label: 'Advance', fallbackKey: 'advance_paid', isCurrency: true, allowZeroCurrency: true },
+  },
+  {
+    matches: (n) => n.includes('return date') || n.includes('end date'),
+    spec: { order: 24, label: 'Return Date', fallbackKey: 'end_date' },
+  },
+  {
+    matches: (n) => n.includes('inventory remarks') || n.includes('remarks'),
+    spec: { order: 25, label: 'Inventory Remarks', fallbackKey: 'inventory_remarks', isInventoryRemarks: true },
+  },
+]
+
+function matchCanonicalSpec(normLabel: string): CanonicalFieldSpec | undefined {
+  for (const entry of CANONICAL_SCHEDULE_SPECS) {
+    if (entry.matches(normLabel)) return entry.spec
   }
   return undefined
 }
 
+function lookupFallbackByKey(
+  fallbackKey: string | undefined,
+  fallbackVars?: Record<string, string>
+): string | undefined {
+  if (!fallbackKey || !fallbackVars) return undefined
+  if (fallbackKey === 'vehicle_make_model') {
+    return fallbackVars.vehicle_make_model || fallbackVars.vehicle_model
+  }
+  if (fallbackKey === 'monthly_rate') {
+    return fallbackVars.monthly_rate || fallbackVars.monthly_rental
+  }
+  if (fallbackKey === 'security_deposit') {
+    return fallbackVars.security_deposit || fallbackVars.deposit_amount
+  }
+  if (fallbackKey === 'extra_km_charge') {
+    return fallbackVars.extra_km_charge || fallbackVars.excess_km_rate
+  }
+  if (fallbackKey === 'end_date') {
+    return fallbackVars.end_date || fallbackVars.rental_end
+  }
+  return fallbackVars[fallbackKey]
+}
+
 function cleanOdometerValue(value: string): string {
   return value.replace(/\b(KM|km)\s+\1\b/gi, '$1').replace(/(KM)\s*KM/gi, '$1').trim()
+}
+
+function normalizeCurrencyText(value: string, allowZero: boolean): string {
+  const trimmed = value.trim()
+  const pureCurrencyRegex =
+    /^(?:LKR|Rs\.?)?\s*[\d,]+(?:\.\d+)?(?:\s*(?:\/=?\s*(?:per\s+)?km|per\s+km|\/\s*km))?$/i
+  if (pureCurrencyRegex.test(trimmed)) {
+    return formatLkrAmount(trimmed, { allowZero })
+  }
+  return trimmed
 }
 
 function extractRawLines(body: string): Array<{ label: string; value: string } | string> {
@@ -621,70 +705,105 @@ function extractRawLines(body: string): Array<{ label: string; value: string } |
     if (results.length > 0) return results
   }
 
-  // Otherwise extract explicit <li>...</li> items first (preserving nested elements cleanly)
-  const liTagMatches = Array.from(body.matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/gi))
-  if (liTagMatches.length > 0) {
-    for (const m of liTagMatches) {
-      const text = stripTags(m[1].replace(/<\s*br\s*\/?>/gi, ' '))
-      if (text) results.push(text)
+  // When HTML tags are present, collapse raw HTML source newlines FIRST so wrapped text inside
+  // <p>Fuel\nType</p> or <p>Pick\nup fee</p> never splits mid-label; then break strictly on tags.
+  const hasHtmlTags = /<[a-z!/][\s\S]*>/i.test(body)
+  if (hasHtmlTags) {
+    const lineBrokenHtml = body
+      .replace(/\r?\n/g, ' ')
+      .replace(/<\s*br\s*\/?>/gi, '\n')
+      .replace(/<\/?(?:p|div|li|tr|h[1-6]|ul|ol)\b[^>]*>/gi, '\n')
+
+    const lines = lineBrokenHtml
+      .split('\n')
+      .map((chunk) => stripTags(chunk))
+      .filter(Boolean)
+
+    for (const line of lines) {
+      results.push(line)
     }
     return results
   }
 
-  // Fallback for paragraph/line-break separated content or unclosed <li>
-  const normalizedHtml = body
-    .replace(/<\s*br\s*\/?>/gi, '\n')
-    .replace(/<\/(?:li|p|div|h[1-6])>/gi, '\n')
-    .replace(/<li\b[^>]*>/gi, '\n')
-
-  const lines = stripTags(normalizedHtml.replace(/\n/g, '|||NEWLINE|||'))
-    .split('|||NEWLINE|||')
-    .map((line) => line.trim())
+  // Plain-text / markdown content: split directly on real line breaks
+  const plainLines = decodeBasicEntities(body)
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^\s*[-•*]\s+/, '').replace(/\s+/g, ' ').trim())
     .filter(Boolean)
 
-  for (const line of lines) {
+  for (const line of plainLines) {
     results.push(line)
   }
   return results
 }
 
 function applyRowValueCleanup(
-  label: string,
+  spec: CanonicalFieldSpec | undefined,
   rawValue: string,
   fallbackVars?: Record<string, string>
 ): string {
   let val = resolveInlineTokens(rawValue, fallbackVars).trim()
-  const norm = normalizeLabelKey(label)
 
-  if (norm.includes('odometer')) {
+  if (spec?.isLicense) {
+    if (isEmptyOrPlaceholder(val) || /received at delivery/i.test(val)) {
+      return 'Received at delivery, Signature ………………'
+    }
+    return val
+  }
+
+  if (spec?.isInventoryRemarks) {
+    const fb = lookupFallbackByKey(spec.fallbackKey, fallbackVars)
+    if (isEmptyOrPlaceholder(val)) {
+      return fb?.trim() || 'Refer delivery and return note'
+    }
+    if (
+      /^refer delivery and return note$/i.test(val) &&
+      fb &&
+      fb.trim() &&
+      !/^refer delivery and return note$/i.test(fb.trim())
+    ) {
+      return fb.trim()
+    }
+    return val
+  }
+
+  if (spec?.isOdometer) {
     val = cleanOdometerValue(val)
   }
 
-  // Keep signature placeholder on License & Insurance of vehicle
-  if (norm.includes('license') && norm.includes('insurance')) {
-    return isEmptyOrPlaceholder(val) ? 'Received at delivery, Signature ………………' : val
-  }
-
   if (isEmptyOrPlaceholder(val)) {
-    const fb = lookupFallbackForLabel(norm, fallbackVars)
+    const fb = lookupFallbackByKey(spec?.fallbackKey, fallbackVars)
     if (fb && fb.trim()) {
-      return norm.includes('odometer') ? cleanOdometerValue(fb) : fb.trim()
+      const candidate = spec?.isOdometer ? cleanOdometerValue(fb) : fb.trim()
+      return spec?.isCurrency
+        ? normalizeCurrencyText(candidate, Boolean(spec.allowZeroCurrency))
+        : candidate
     }
     return '—'
   }
 
-  // Normalize bare numbers in legacy Odometer cells
-  if (norm.includes('odometer') && /^\d[\d,]*$/.test(val)) {
-    return `${val} KM`
+  if (spec?.isOdometer) {
+    if (/^\d[\d,]*$/.test(val)) {
+      return `${val} KM`
+    }
+    return cleanOdometerValue(val)
+  }
+
+  if (spec?.isCurrency) {
+    return normalizeCurrencyText(val, Boolean(spec.allowZeroCurrency))
   }
 
   return val
 }
 
 /**
- * Parses a Schedule section's HTML or plain-text body into clean, structured
- * rows with duplicate-label consolidation, KM collapse, paired Delivery/Pickup
- * formatting, and fallback variable hydration for empty colons.
+ * Parses a Schedule section's HTML or plain-text body into clean, ordered rows
+ * following the canonical 25-row User Agreement Schedule specification:
+ * - Splits `<br>`, `<p>`, `<div>`, `<li>`, `<tr>` tags without breaking source-wrapped labels
+ * - Consolidates `D/L Number` and skips blank duplicate `Driving license Number` rows
+ * - Outputs separate `Deliver Fee` and `Deliver To` rows
+ * - Preserves full `Pick up fee` + `☑/☐ From (8.am to 6.P.M)` checkbox label
+ * - Normalizes currency (`LKR X,XXX.XX`) and odometer (`XX,XXX KM`) formatting
  */
 export function extractScheduleTableRows(
   body: string,
@@ -693,8 +812,9 @@ export function extractScheduleTableRows(
   if (!body || !body.trim()) return []
 
   const rawItems = extractRawLines(body)
-  const rows: ScheduleTableRow[] = []
-  let dlRowIndex: number | null = null
+  const collected: Array<{ row: ScheduleTableRow; order: number; sourceIndex: number }> = []
+  let dlCollectedIdx: number | null = null
+  let sequence = 0
 
   for (let i = 0; i < rawItems.length; i++) {
     const item = rawItems[i]
@@ -705,17 +825,14 @@ export function extractScheduleTableRows(
       const resolvedLine = resolveInlineTokens(item, fallbackVars).trim()
       if (!resolvedLine) continue
 
-      // Check paired delivery or pickup inline format first
       const colonIdx = resolvedLine.indexOf(':')
       if (colonIdx === -1) {
-        // Standalone checkbox or note line belonging to previous Pick up fee row
         if (
-          rows.length > 0 &&
+          collected.length > 0 &&
           /from\s*\(?\s*8\.?\s*am/i.test(resolvedLine) &&
-          normalizeLabelKey(rows[rows.length - 1].label).includes('pick up')
+          collected[collected.length - 1].row.label === 'Pick up fee'
         ) {
-          rows[rows.length - 1].secondaryValue = resolvedLine
-          continue
+          collected[collected.length - 1].row.secondaryValue = resolvedLine
         }
         continue
       }
@@ -726,118 +843,146 @@ export function extractScheduleTableRows(
       rawValue = resolveInlineTokens(item.value, fallbackVars).trim()
     }
 
-    const label = rawLabel.replace(/[:：]+$/, '').trim()
-    if (!label) continue
-    const norm = normalizeLabelKey(label)
+    const cleanedInputLabel = rawLabel.replace(/[:：]+$/, '').trim()
+    if (!cleanedInputLabel) continue
+    const norm = normalizeLabelKey(cleanedInputLabel)
+    const spec = matchCanonicalSpec(norm)
 
-    // Handle Deliver Fee paired row: "Deliver Fee: ... | To: ..." or consecutive "To:" line
-    if (norm.includes('deliver fee') || norm.includes('delivery fee')) {
+    // Handle Deliver Fee: if legacy body combined "| To: ...", split into two separate rows
+    if (spec?.isDeliverFee) {
       let feePart = rawValue
       let toValue = ''
-      const toSplit = rawValue.match(/^([\s\S]*?)\|\s*To:\s*\|?\s*([\s\S]*)$/i)
+      const toSplit = rawValue.match(/^([\s\S]*?)\|\s*(?:Deliver\s+)?To:\s*\|?\s*([\s\S]*)$/i)
       if (toSplit) {
         feePart = toSplit[1].trim()
         toValue = toSplit[2].trim()
       } else if (rawValue.includes('|')) {
         const parts = rawValue.split('|')
         feePart = (parts[0] || '').trim()
-        toValue = parts.slice(1).join('|').replace(/^(?:To:\s*\|?\s*)/i, '').trim()
+        toValue = parts.slice(1).join('|').replace(/^(?:Deliver\s+)?To:\s*\|?\s*/i, '').trim()
       }
 
-      const feeCleaned = applyRowValueCleanup(label, feePart, fallbackVars)
-      let toCleaned = resolveInlineTokens(toValue, fallbackVars).trim()
-      if (isEmptyOrPlaceholder(toCleaned) && fallbackVars?.delivery_location) {
-        toCleaned = fallbackVars.delivery_location
-      }
-
-      // Check if next item is standalone "To:" row
-      const nextItem = rawItems[i + 1]
-      if (typeof nextItem === 'string') {
-        const nextLine = resolveInlineTokens(nextItem, fallbackVars).trim()
-        const nextToMatch = /^To:\s*([\s\S]*)$/i.exec(nextLine)
-        if (nextToMatch) {
-          const nextToVal = nextToMatch[1].trim()
-          if (!isEmptyOrPlaceholder(nextToVal)) toCleaned = nextToVal
-          i += 1
-        }
-      }
-
-      rows.push({
-        label: 'Deliver Fee',
-        value: feeCleaned,
-        secondaryLabel: 'To',
-        secondaryValue: toCleaned || '—',
+      const feeCleaned = applyRowValueCleanup(spec, feePart, fallbackVars)
+      collected.push({
+        row: { label: 'Deliver Fee', value: feeCleaned },
+        order: 20,
+        sourceIndex: sequence++,
       })
+
+      if (toValue && !collected.some((c) => c.row.label === 'Deliver To')) {
+        const deliverToSpec = matchCanonicalSpec('deliver to')
+        const toCleaned = applyRowValueCleanup(deliverToSpec, toValue, fallbackVars)
+        collected.push({
+          row: { label: 'Deliver To', value: toCleaned },
+          order: 21,
+          sourceIndex: sequence++,
+        })
+      }
       continue
     }
 
-    // Skip orphaned "To:" only if directly after Deliver Fee (handled above), otherwise keep cleanly
-    if (norm.includes('pick up fee') || norm.includes('pickup fee')) {
+    // Handle Pick up fee + full checkbox label "☑ From (8.am to 6.P.M)" / "☐ From (8.am to 6.P.M)"
+    if (spec?.isPickupFee) {
       let feePart = rawValue
       let windowPart = ''
+
       if (rawValue.includes('|')) {
         const parts = rawValue.split('|')
         feePart = (parts[0] || '').trim()
         windowPart = parts.slice(1).join('|').trim()
+      } else {
+        const inlineWindowMatch = rawValue.match(
+          /^([\s\S]*?)\s*([☑☐✓□]?\s*From\s*\(?\s*8\.?\s*am[\s\S]*)$/i
+        )
+        if (inlineWindowMatch) {
+          feePart = inlineWindowMatch[1].trim()
+          windowPart = inlineWindowMatch[2].trim()
+        }
       }
 
-      const feeCleaned = applyRowValueCleanup(label, feePart, fallbackVars)
+      const feeCleaned = applyRowValueCleanup(spec, feePart, fallbackVars)
       let windowCleaned = resolveInlineTokens(windowPart, fallbackVars).trim()
 
       const nextItem = rawItems[i + 1]
       if (typeof nextItem === 'string') {
         const nextLine = resolveInlineTokens(nextItem, fallbackVars).trim()
-        if (/^(?:From\s*\(?\s*8\.?\s*am|[☑☐✓□])/i.test(nextLine)) {
+        if (/^(?:From\s*\(?\s*8\.?\s*am|[☑☐✓□]\s*From)/i.test(nextLine)) {
           if (!windowCleaned) windowCleaned = nextLine
           i += 1
         }
       }
 
+      const fallbackWindow = fallbackVars?.pickup_window?.trim()
       if (isEmptyOrPlaceholder(windowCleaned)) {
-        windowCleaned = fallbackVars?.pickup_window || '☑ From (8.am to 6.P.M)'
-      } else if (/^From\s*\(/i.test(windowCleaned)) {
-        windowCleaned = `☑ ${windowCleaned}`
+        windowCleaned = fallbackWindow || '☑ From (8.am to 6.P.M)'
+      } else {
+        // Normalize static checkbox text to full canonical label while respecting fallback boolean state
+        const cleanedWindowLabel = windowCleaned.replace(/\s+/g, ' ').trim()
+        if (fallbackWindow && /^☐\s*From\b/i.test(cleanedWindowLabel)) {
+          windowCleaned = fallbackWindow
+        } else if (/^From\s*\(/i.test(cleanedWindowLabel)) {
+          windowCleaned = fallbackWindow || `☑ ${cleanedWindowLabel}`
+        } else {
+          windowCleaned = cleanedWindowLabel
+        }
       }
 
-      rows.push({
-        label: 'Pick up fee',
-        value: feeCleaned,
-        secondaryValue: windowCleaned,
+      collected.push({
+        row: {
+          label: 'Pick up fee',
+          value: feeCleaned,
+          secondaryValue: windowCleaned,
+        },
+        order: 22,
+        sourceIndex: sequence++,
       })
       continue
     }
 
-    // Deduplicate redundant Driving license Number when D/L Number already exists
-    const isDlRow =
-      norm === 'd l number' ||
-      norm === 'd/l number' ||
-      norm === 'dl number' ||
-      norm.includes('driving licen')
-
-    const cleanedValue = applyRowValueCleanup(label, rawValue, fallbackVars)
-
-    if (isDlRow) {
-      if (dlRowIndex !== null) {
-        if (isEmptyOrPlaceholder(rows[dlRowIndex].value) && !isEmptyOrPlaceholder(cleanedValue)) {
-          rows[dlRowIndex].value = cleanedValue
+    // Deduplicate Driving license Number when D/L Number already exists
+    if (spec?.isDl) {
+      const cleanedDl = applyRowValueCleanup(spec, rawValue, fallbackVars)
+      if (dlCollectedIdx !== null) {
+        if (
+          isEmptyOrPlaceholder(collected[dlCollectedIdx].row.value) &&
+          !isEmptyOrPlaceholder(cleanedDl)
+        ) {
+          collected[dlCollectedIdx].row.value = cleanedDl
         }
         continue
       }
-      dlRowIndex = rows.length
-      rows.push({
-        label: 'D/L Number',
-        value: cleanedValue,
+      dlCollectedIdx = collected.length
+      collected.push({
+        row: { label: 'D/L Number', value: cleanedDl },
+        order: 3,
+        sourceIndex: sequence++,
       })
       continue
     }
 
-    rows.push({
-      label,
-      value: cleanedValue,
+    const displayLabel = spec ? spec.label : cleanedInputLabel
+    const cleanedValue = applyRowValueCleanup(spec, rawValue, fallbackVars)
+
+    // Avoid duplicate Deliver To if both inline '| To:' and separate 'Deliver To:' were present
+    if (spec?.isDeliverTo) {
+      const existingTo = collected.find((c) => c.row.label === 'Deliver To')
+      if (existingTo) {
+        if (isEmptyOrPlaceholder(existingTo.row.value) && !isEmptyOrPlaceholder(cleanedValue)) {
+          existingTo.row.value = cleanedValue
+        }
+        continue
+      }
+    }
+
+    collected.push({
+      row: { label: displayLabel, value: cleanedValue },
+      order: spec ? spec.order : 1000 + sequence,
+      sourceIndex: sequence++,
     })
   }
 
-  return rows
+  collected.sort((a, b) => (a.order !== b.order ? a.order - b.order : a.sourceIndex - b.sourceIndex))
+  return collected.map((c) => c.row)
 }
 
 /**

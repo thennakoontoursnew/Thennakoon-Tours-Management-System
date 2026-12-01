@@ -105,7 +105,7 @@ export function getSampleTemplateVariables(
     monthly_km_quota: '3,000',
     km_limit: '3,000',
     allowed_km_per_day: '100',
-    extra_km_charge: 'LKR 120.00 / km',
+    extra_km_charge: 'LKR 120.00',
     excess_km_rate: '120',
     service_km: '5,000',
     renewal_charge: '3,000',

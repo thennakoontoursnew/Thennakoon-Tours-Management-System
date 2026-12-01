@@ -600,7 +600,7 @@ function V1UserAgreementContent({ agreement, customer, vehicle, companySettings 
         </h2>
         <div className="grid grid-cols-2 gap-x-6 gap-y-2 border border-slate-950 p-4 text-xs">
           <div className="flex justify-between border-b border-slate-200 pb-1">
-            <span className="font-bold text-slate-950">Lessee Name & Surname:</span>
+            <span className="font-bold text-slate-950">Lessee Name:</span>
             <span className="font-bold text-right">{lesseeName}</span>
           </div>
           <div className="flex justify-between border-b border-slate-200 pb-1">
@@ -616,7 +616,7 @@ function V1UserAgreementContent({ agreement, customer, vehicle, companySettings 
             <span className="text-right">{lessee.mobile || customer?.mobile || '—'}</span>
           </div>
           <div className="flex justify-between border-b border-slate-200 pb-1">
-            <span className="font-bold text-slate-950">Fixed Line / Relative:</span>
+            <span className="font-bold text-slate-950">Fixed Line/Relative:</span>
             <span className="text-right">{agreement.lessee_alt_phone || lessee.fixed_line || lessee.relative_contact || '—'}</span>
           </div>
           <div className="flex justify-between border-b border-slate-200 pb-1">
@@ -688,12 +688,17 @@ function V1UserAgreementContent({ agreement, customer, vehicle, companySettings 
           </div>
           <div className="flex justify-between border-b border-slate-200 pb-1">
             <span className="font-bold text-slate-950">Extra Mileage Fee:</span>
-            <span className="font-mono text-right">LKR {mileageVars.extra_km_charge} / km</span>
+            <span className="font-mono text-right">LKR {formatNumberSafe(mileageVars.extra_km_charge)}</span>
           </div>
           <div className="flex justify-between border-b border-slate-200 pb-1">
             <span className="font-bold text-slate-950">Deliver Fee:</span>
+            <span className="font-mono text-right">
+              LKR {formatNumberSafe(agreement.delivery_fee ?? rental.delivery_fee ?? 0)}
+            </span>
+          </div>
+          <div className="flex justify-between border-b border-slate-200 pb-1">
+            <span className="font-bold text-slate-950">Deliver To:</span>
             <span className="text-right">
-              LKR {formatNumberSafe(agreement.delivery_fee ?? rental.delivery_fee ?? 0)} | To:{' '}
               {agreement.delivery_location || agreement.pickup_delivery_snapshot?.delivery_fee_to || '—'}
             </span>
           </div>

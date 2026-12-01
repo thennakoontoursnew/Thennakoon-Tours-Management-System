@@ -420,6 +420,7 @@ export function TemplatePreviewModal({
               companyRepName={sampleVars.company_rep_name}
               recipientName={sampleVars.recipient_name}
               recipientRoleLabel={isOwner ? 'Signed by the VEHICLE OWNER' : 'Signed by THE LESSEE'}
+              scheduleFallbackVars={!isOwner ? sampleVars : undefined}
             />
           </div>
         )}
