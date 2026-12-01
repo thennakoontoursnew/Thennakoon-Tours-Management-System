@@ -209,6 +209,10 @@ export async function updateStaffProfileDetailsAction(formData: FormData): Promi
 
     const targetUserId = formData.get('target_user_id')?.toString() || caller.id
     const designation = formData.get('designation')?.toString()?.trim() || null
+    const nicRaw = formData.get('nic')
+    const addressRaw = formData.get('address')
+    const nic = nicRaw !== null ? nicRaw.toString().trim() || null : undefined
+    const address = addressRaw !== null ? addressRaw.toString().trim() || null : undefined
     const fullName = formData.get('full_name')?.toString()?.trim()
     const phone = formData.get('phone')?.toString()?.trim()
     const removeSignature = formData.get('remove_signature')?.toString() === 'true'
@@ -230,6 +234,12 @@ export async function updateStaffProfileDetailsAction(formData: FormData): Promi
     const updatePayload: Record<string, any> = {
       designation,
       updated_at: new Date().toISOString(),
+    }
+    if (nic !== undefined) {
+      updatePayload.nic = nic
+    }
+    if (address !== undefined) {
+      updatePayload.address = address
     }
     if (fullName && fullName.length >= 2) {
       updatePayload.full_name = fullName

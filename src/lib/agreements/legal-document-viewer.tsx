@@ -6,6 +6,7 @@ import { containsHtmlFormatting, sanitizeRichHtml } from './rich-text-utils'
 import {
   ScheduleTableRow,
   PermittedDriver,
+  UserAgreementExecutionBlock,
   isScheduleSectionTitle,
   extractScheduleTableRows,
   isPermittedDriversSection,
@@ -23,6 +24,98 @@ interface LegalDocumentViewerProps {
   recipientRoleLabel?: string
   scheduleFallbackVars?: Record<string, string>
   permittedDrivers?: PermittedDriver[]
+  executionBlock?: UserAgreementExecutionBlock | null
+}
+
+/**
+ * Renders the formal Sri Lankan User Agreement execution block:
+ * - Left-aligned Lessor / Officer execution block with toggleable signature & aligned metadata
+ * - Side-by-side 2-column Lessee 01 & Lessee 02 dotted signature strip (wet-ink default / optional upload)
+ */
+export function UserExecutionSignatoryStrip({
+  execution,
+  companySealUrl,
+}: {
+  execution: UserAgreementExecutionBlock
+  companySealUrl?: string | null
+}) {
+  const showLessorSig = Boolean(execution.includeLessorSignature && execution.lessorSignatureUrl)
+
+  return (
+    <div className="mt-5 pt-2 space-y-8 font-sans text-[12.5px] leading-snug text-slate-950 avoid-break [break-inside:avoid] [page-break-inside:avoid]">
+      {/* Top Left-Aligned Lessor Execution Block */}
+      <div className="max-w-lg">
+        <div className="h-[52px] flex items-end pb-1">
+          {showLessorSig && execution.lessorSignatureUrl && (
+            <img
+              src={execution.lessorSignatureUrl}
+              alt="Lessor Authorized Officer Signature"
+              className="h-[44px] max-w-[175px] object-contain object-left"
+            />
+          )}
+          {showLessorSig && companySealUrl && (
+            <img
+              src={companySealUrl}
+              alt="Official Company Seal"
+              className="h-[50px] w-[50px] object-contain opacity-90 pointer-events-none select-none -ml-3"
+            />
+          )}
+        </div>
+        <div className="w-64 border-t border-dotted border-slate-700 pt-1.5" />
+        <p className="font-bold text-slate-950 mb-1.5">The Lessor/ on behalf of the Lessor</p>
+        <div className="grid grid-cols-[105px_12px_1fr] gap-y-1 text-[12px]">
+          <span className="font-semibold text-slate-900">NIC</span>
+          <span className="font-semibold text-slate-900">:</span>
+          <span className="font-mono text-slate-950">{execution.lessorOfficerNic || '........................'}</span>
+
+          <span className="font-semibold text-slate-900">Designation</span>
+          <span className="font-semibold text-slate-900">:</span>
+          <span className="text-slate-950">{execution.lessorOfficerDesignation || 'Authorized Officer'}</span>
+
+          <span className="font-semibold text-slate-900">Name</span>
+          <span className="font-semibold text-slate-900">:</span>
+          <span className="font-semibold text-slate-950">{execution.lessorOfficerName || 'Authorized Officer'}</span>
+
+          <span className="font-semibold text-slate-900">Address</span>
+          <span className="font-semibold text-slate-900">:</span>
+          <span className="text-slate-900">{execution.lessorOfficerAddress}</span>
+        </div>
+      </div>
+
+      {/* Bottom Side-by-Side 2-Column Lessee Strip */}
+      <div className="grid grid-cols-2 gap-12 pt-2">
+        <div>
+          <div className="h-[52px] flex items-end pb-1">
+            {execution.lessee1SignatureUrl && (
+              <img
+                src={execution.lessee1SignatureUrl}
+                alt="The Lessee 01 Signature"
+                className="h-[44px] max-w-[175px] object-contain object-left"
+              />
+            )}
+          </div>
+          <div className="border-t border-dotted border-slate-700 pt-1.5">
+            <span className="font-bold text-slate-950">The Lessee----01</span>
+          </div>
+        </div>
+
+        <div>
+          <div className="h-[52px] flex items-end pb-1">
+            {execution.lessee2SignatureUrl && (
+              <img
+                src={execution.lessee2SignatureUrl}
+                alt="The Lessee 02 Signature"
+                className="h-[44px] max-w-[175px] object-contain object-left"
+              />
+            )}
+          </div>
+          <div className="border-t border-dotted border-slate-700 pt-1.5">
+            <span className="font-bold text-slate-950">The Lessee----02</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
 }
 
 /**
@@ -40,6 +133,7 @@ export function LegalDocumentViewer({
   recipientRoleLabel = 'Authorized Signatory',
   scheduleFallbackVars,
   permittedDrivers,
+  executionBlock,
 }: LegalDocumentViewerProps) {
   const renderSignatoriesVisualStrip = () => (
     <div className="mt-4 pt-3 grid grid-cols-2 gap-10 font-sans text-[12px] text-slate-900 avoid-break [break-inside:avoid] [page-break-inside:avoid]">
@@ -88,14 +182,18 @@ export function LegalDocumentViewer({
     </div>
   )
 
+  const isSignatoriesHeader = (title?: string | null, flag?: boolean) =>
+    Boolean(flag) ||
+    Boolean(title && (title.toUpperCase().includes('SIGNATOR') || title.toUpperCase().includes('WITNESS')))
+
   if (sections && Array.isArray(sections) && sections.length > 0) {
     const sorted = [...sections].sort((a, b) => (a.order || 0) - (b.order || 0))
+    const hasExplicitSignatories = sorted.some((s) => isSignatoriesHeader(s.title, s.is_signatories))
+
     return (
       <div className="space-y-5 text-justify leading-[1.6] font-serif text-[14.5px] text-slate-900">
         {sorted.map((sec, sIdx) => {
-          const isSignatories =
-            sec.is_signatories ||
-            (sec.title && (sec.title.toUpperCase().includes('SIGNATOR') || sec.title.toUpperCase().includes('WITNESS')))
+          const isSignatories = isSignatoriesHeader(sec.title, sec.is_signatories)
           const isSchedule = isScheduleSectionTitle(sec.title, sec.is_schedule)
           const isDrivers = !isSchedule && isPermittedDriversSection(sec.title, sec.body)
 
@@ -115,17 +213,38 @@ export function LegalDocumentViewer({
                   {sec.title}
                 </h2>
               )}
-              {isSignatories && renderSignatoriesVisualStrip()}
-              {renderSectionBody(
-                sec.body,
-                Boolean(isSchedule),
-                scheduleFallbackVars,
-                isDrivers,
-                permittedDrivers
+              {isSignatories && executionBlock ? (
+                <UserExecutionSignatoryStrip
+                  execution={executionBlock}
+                  companySealUrl={companySealUrl}
+                />
+              ) : (
+                <>
+                  {isSignatories && renderSignatoriesVisualStrip()}
+                  {renderSectionBody(
+                    sec.body,
+                    Boolean(isSchedule),
+                    scheduleFallbackVars,
+                    isDrivers,
+                    permittedDrivers
+                  )}
+                </>
               )}
             </div>
           )
         })}
+
+        {executionBlock && !hasExplicitSignatories && (
+          <div className="pt-3 avoid-break [break-inside:avoid] [page-break-inside:avoid]">
+            <h2 className="font-sans font-bold text-slate-900 uppercase tracking-wide text-[13px] border-b border-slate-300 pb-1 mt-4 [break-after:avoid] [page-break-after:avoid]">
+              SIGNATORIES
+            </h2>
+            <UserExecutionSignatoryStrip
+              execution={executionBlock}
+              companySealUrl={companySealUrl}
+            />
+          </div>
+        )}
       </div>
     )
   }
@@ -134,6 +253,13 @@ export function LegalDocumentViewer({
 
   // Split content into major sections by "### "
   const rawSections = content.split(/\n(?=###\s+)/)
+  const hasContentSignatories = rawSections.some((section) => {
+    const t = section.trim()
+    if (!t.startsWith('### ')) return false
+    const nl = t.indexOf('\n')
+    const h = nl !== -1 ? t.slice(4, nl).trim() : t.slice(4).trim()
+    return isSignatoriesHeader(h, false)
+  })
 
   return (
     <div className="space-y-5 text-justify leading-[1.6] font-serif text-[14.5px] text-slate-900">
@@ -147,7 +273,7 @@ export function LegalDocumentViewer({
           const heading = firstLineEnd !== -1 ? trimmed.slice(4, firstLineEnd).trim() : trimmed.slice(4).trim()
           const body = firstLineEnd !== -1 ? trimmed.slice(firstLineEnd).trim() : ''
 
-          const isSignatories = heading.toUpperCase().includes('SIGNATOR') || heading.toUpperCase().includes('WITNESS')
+          const isSignatories = isSignatoriesHeader(heading, false)
           const isSchedule = isScheduleSectionTitle(heading)
           const isDrivers = !isSchedule && isPermittedDriversSection(heading, body)
 
@@ -165,8 +291,17 @@ export function LegalDocumentViewer({
               <h2 className="font-sans font-bold text-slate-900 uppercase tracking-wide text-[13px] border-b border-slate-300 pb-1 mt-4 [break-after:avoid] [page-break-after:avoid]">
                 {heading}
               </h2>
-              {isSignatories && renderSignatoriesVisualStrip()}
-              {renderSectionBody(body, isSchedule, scheduleFallbackVars, isDrivers, permittedDrivers)}
+              {isSignatories && executionBlock ? (
+                <UserExecutionSignatoryStrip
+                  execution={executionBlock}
+                  companySealUrl={companySealUrl}
+                />
+              ) : (
+                <>
+                  {isSignatories && renderSignatoriesVisualStrip()}
+                  {renderSectionBody(body, isSchedule, scheduleFallbackVars, isDrivers, permittedDrivers)}
+                </>
+              )}
             </div>
           )
         }
@@ -178,6 +313,18 @@ export function LegalDocumentViewer({
           </div>
         )
       })}
+
+      {executionBlock && !hasContentSignatories && (
+        <div className="pt-3 avoid-break [break-inside:avoid] [page-break-inside:avoid]">
+          <h2 className="font-sans font-bold text-slate-900 uppercase tracking-wide text-[13px] border-b border-slate-300 pb-1 mt-4 [break-after:avoid] [page-break-after:avoid]">
+            SIGNATORIES
+          </h2>
+          <UserExecutionSignatoryStrip
+            execution={executionBlock}
+            companySealUrl={companySealUrl}
+          />
+        </div>
+      )}
     </div>
   )
 }

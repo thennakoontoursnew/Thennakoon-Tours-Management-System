@@ -20,6 +20,7 @@ import {
   formatYearOnly,
 } from '@/lib/utils/formatters'
 import {
+  DEFAULT_LESSOR_BRANCH_ADDRESS,
   buildUserScheduleTemplateVariables,
   formatPermittedDriversBlockHtml,
   normalizePermittedDrivers,
@@ -31,17 +32,27 @@ async function resolveUserAgreementSnapshots(
 ) {
   let masterUserTemplateBody = DEFAULT_USER_AGREEMENT_TEMPLATE_BODY
   let masterUserSections: AgreementSection[] = DEFAULT_USER_AGREEMENT_SECTIONS
+  let companySettings: { address?: string | null; default_agreement_location?: string | null } | null = null
 
   try {
-    const { data: tmpl } = await supabase
-      .from('document_templates')
-      .select('body_content, sections_json')
-      .eq('document_type', 'user_agreement')
-      .maybeSingle()
+    const [tmplRes, csRes] = await Promise.all([
+      supabase
+        .from('document_templates')
+        .select('body_content, sections_json')
+        .eq('document_type', 'user_agreement')
+        .maybeSingle(),
+      supabase
+        .from('company_settings')
+        .select('address, default_agreement_location')
+        .limit(1)
+        .maybeSingle(),
+    ])
+    const tmpl = tmplRes.data
     if (tmpl?.body_content) masterUserTemplateBody = tmpl.body_content
     if (tmpl?.sections_json && Array.isArray(tmpl.sections_json) && tmpl.sections_json.length > 0) {
       masterUserSections = tmpl.sections_json
     }
+    companySettings = csRes.data || null
   } catch {
     // Fallback to default sections
   }
@@ -56,8 +67,21 @@ async function resolveUserAgreementSnapshots(
     ...formData,
     nominated_drivers: cleanDrivers,
   }
-  const scheduleVars = buildUserScheduleTemplateVariables({ formData: normalizedFormData })
+  const scheduleVars = buildUserScheduleTemplateVariables({
+    formData: normalizedFormData,
+    companySettings,
+  })
   const driversBlockHtml = formatPermittedDriversBlockHtml(cleanDrivers)
+  const resolvedLessorOfficerName =
+    formData.lessor_representative?.name?.trim() || 'Authorized Officer'
+  const resolvedLessorOfficerDesignation =
+    formData.lessor_representative?.position?.trim() || 'Authorized Officer'
+  const resolvedLessorOfficerNic = formData.lessor_representative?.nic?.trim() || ''
+  const resolvedLessorOfficerAddress =
+    formData.lessor_representative?.address?.trim() ||
+    companySettings?.address ||
+    companySettings?.default_agreement_location ||
+    DEFAULT_LESSOR_BRANCH_ADDRESS
 
   const userVariables: Record<string, string> = {
     ...scheduleVars,
@@ -90,8 +114,13 @@ async function resolveUserAgreementSnapshots(
     allowed_km_per_day: allowedKmPerDay.toLocaleString(),
     excess_km_rate: extraKmCharge.toLocaleString(),
     km_limit: String(allowedKmPerDay * totalDays),
-    company_rep_name: formData.lessor_representative?.name || 'Authorized Officer',
-    company_rep_designation: formData.lessor_representative?.position || 'Authorized Officer',
+    lessor_officer_nic: resolvedLessorOfficerNic || '........................',
+    lessor_officer_designation: resolvedLessorOfficerDesignation,
+    lessor_officer_name: resolvedLessorOfficerName,
+    lessor_officer_address: resolvedLessorOfficerAddress,
+    company_rep_name: resolvedLessorOfficerName,
+    company_rep_designation: resolvedLessorOfficerDesignation,
+    company_rep_nic: resolvedLessorOfficerNic || '........................',
     special_notes: formData.special_notes || '',
   }
 
@@ -107,6 +136,10 @@ async function resolveUserAgreementSnapshots(
     extraKmCharge,
     paymentDueDate: scheduleVars.payment_due_date,
     cleanDrivers,
+    resolvedLessorOfficerName,
+    resolvedLessorOfficerDesignation,
+    resolvedLessorOfficerNic,
+    resolvedLessorOfficerAddress,
   }
 }
 
@@ -125,6 +158,29 @@ export async function createOrUpdateUserAgreementDraft(formData: UserAgreementFo
       .maybeSingle()
 
     const snapshotRes = await resolveUserAgreementSnapshots(supabase, formData)
+    const includeLessorSig = formData.lessor_representative?.include_signature !== false
+    const resolvedLessorSigUrl = formData.lessor_representative?.signature_url || null
+    const resolvedLessee1SigUrl =
+      formData.lessee?.lessee_1_signature_url ||
+      (formData.lessee?.include_signature ? formData.lessee?.saved_signature_url : null) ||
+      null
+    const resolvedLessee2SigUrl = formData.lessee?.lessee_2_signature_url || null
+
+    const normalizedLesseeSnapshot = {
+      ...formData.lessee,
+      lessee_1_signature_url: resolvedLessee1SigUrl,
+      lessee_2_signature_url: resolvedLessee2SigUrl,
+    }
+    const normalizedLessorRepSnapshot = {
+      ...formData.lessor_representative,
+      id: formData.lessor_representative?.id || user.id || null,
+      name: snapshotRes.resolvedLessorOfficerName,
+      position: snapshotRes.resolvedLessorOfficerDesignation,
+      nic: snapshotRes.resolvedLessorOfficerNic,
+      address: snapshotRes.resolvedLessorOfficerAddress,
+      signature_url: resolvedLessorSigUrl,
+      include_signature: includeLessorSig,
+    }
 
     const payload: any = {
       booking_id: formData.booking_id,
@@ -133,7 +189,7 @@ export async function createOrUpdateUserAgreementDraft(formData: UserAgreementFo
       rental_start_at: formData.rental_start_at,
       rental_end_at: formData.rental_end_at,
       template_version: formData.template_version || USER_AGREEMENT_VERSION,
-      lessee_snapshot: formData.lessee,
+      lessee_snapshot: normalizedLesseeSnapshot,
       vehicle_snapshot: formData.vehicle,
       rental_snapshot: formData.rental,
       agreement_variables_snapshot: {
@@ -145,12 +201,19 @@ export async function createOrUpdateUserAgreementDraft(formData: UserAgreementFo
       nominated_drivers: snapshotRes.cleanDrivers,
       nominated_drivers_snapshot: snapshotRes.cleanDrivers,
       witnesses_snapshot: formData.witnesses,
-      lessor_representative_snapshot: formData.lessor_representative,
+      lessor_representative_snapshot: normalizedLessorRepSnapshot,
       pickup_delivery_snapshot: formData.pickup_delivery,
-      customer_signature_path: formData.lessee?.include_signature
-        ? formData.lessee?.saved_signature_url || null
-        : null,
-      company_signature_path: formData.lessor_representative?.signature_url || null,
+      customer_signature_path: resolvedLessee1SigUrl,
+      company_signature_path: includeLessorSig ? resolvedLessorSigUrl : null,
+      lessor_officer_id: formData.lessor_representative?.id || user.id || null,
+      lessor_officer_name: snapshotRes.resolvedLessorOfficerName,
+      lessor_officer_nic: snapshotRes.resolvedLessorOfficerNic || null,
+      lessor_officer_designation: snapshotRes.resolvedLessorOfficerDesignation,
+      lessor_officer_address: snapshotRes.resolvedLessorOfficerAddress,
+      lessor_signature_url: resolvedLessorSigUrl,
+      include_lessor_signature: includeLessorSig,
+      lessee_1_signature_url: resolvedLessee1SigUrl,
+      lessee_2_signature_url: resolvedLessee2SigUrl,
       special_notes: formData.special_notes || null,
       inventory_remarks: formData.inventory_remarks || 'Refer delivery and return note',
       lessee_alt_phone: formData.lessee?.fixed_line || null,
@@ -273,6 +336,15 @@ export async function generateAndLockUserAgreement(formData: UserAgreementFormDa
         witnesses_snapshot: locked.witnesses_snapshot,
         lessor_representative_snapshot: locked.lessor_representative_snapshot,
         pickup_delivery_snapshot: locked.pickup_delivery_snapshot,
+        lessor_officer_id: locked.lessor_officer_id,
+        lessor_officer_name: locked.lessor_officer_name,
+        lessor_officer_nic: locked.lessor_officer_nic,
+        lessor_officer_designation: locked.lessor_officer_designation,
+        lessor_officer_address: locked.lessor_officer_address,
+        lessor_signature_url: locked.lessor_signature_url,
+        include_lessor_signature: locked.include_lessor_signature ?? true,
+        lessee_1_signature_url: locked.lessee_1_signature_url,
+        lessee_2_signature_url: locked.lessee_2_signature_url,
         special_notes: locked.special_notes,
         inventory_remarks: locked.inventory_remarks,
         amendment_reason: 'Initial Agreement Generated (Revision 1)',
@@ -350,6 +422,15 @@ export async function amendUserAgreementAction(
         witnesses_snapshot: currentAgr.witnesses_snapshot,
         lessor_representative_snapshot: currentAgr.lessor_representative_snapshot,
         pickup_delivery_snapshot: currentAgr.pickup_delivery_snapshot,
+        lessor_officer_id: currentAgr.lessor_officer_id,
+        lessor_officer_name: currentAgr.lessor_officer_name,
+        lessor_officer_nic: currentAgr.lessor_officer_nic,
+        lessor_officer_designation: currentAgr.lessor_officer_designation,
+        lessor_officer_address: currentAgr.lessor_officer_address,
+        lessor_signature_url: currentAgr.lessor_signature_url,
+        include_lessor_signature: currentAgr.include_lessor_signature ?? true,
+        lessee_1_signature_url: currentAgr.lessee_1_signature_url,
+        lessee_2_signature_url: currentAgr.lessee_2_signature_url,
         special_notes: currentAgr.special_notes,
         inventory_remarks: currentAgr.inventory_remarks,
         amendment_reason: currentAgr.amendment_reason || `Baseline Revision ${currentVersionNum}`,
@@ -367,10 +448,34 @@ export async function amendUserAgreementAction(
       rental_end_at: currentAgr.rental_end_at,
     })
 
+    const includeLessorSig = formData.lessor_representative?.include_signature !== false
+    const resolvedLessorSigUrl = formData.lessor_representative?.signature_url || null
+    const resolvedLessee1SigUrl =
+      formData.lessee?.lessee_1_signature_url ||
+      (formData.lessee?.include_signature ? formData.lessee?.saved_signature_url : null) ||
+      null
+    const resolvedLessee2SigUrl = formData.lessee?.lessee_2_signature_url || null
+
+    const normalizedLesseeSnapshot = {
+      ...formData.lessee,
+      lessee_1_signature_url: resolvedLessee1SigUrl,
+      lessee_2_signature_url: resolvedLessee2SigUrl,
+    }
+    const normalizedLessorRepSnapshot = {
+      ...formData.lessor_representative,
+      id: formData.lessor_representative?.id || currentAgr.lessor_officer_id || user.id || null,
+      name: snapshotRes.resolvedLessorOfficerName,
+      position: snapshotRes.resolvedLessorOfficerDesignation,
+      nic: snapshotRes.resolvedLessorOfficerNic,
+      address: snapshotRes.resolvedLessorOfficerAddress,
+      signature_url: resolvedLessorSigUrl,
+      include_signature: includeLessorSig,
+    }
+
     const updatedPayload = {
       version_number: nextVersionNum,
       template_version: USER_AGREEMENT_VERSION,
-      lessee_snapshot: formData.lessee,
+      lessee_snapshot: normalizedLesseeSnapshot,
       vehicle_snapshot: formData.vehicle,
       rental_snapshot: formData.rental,
       agreement_variables_snapshot: {
@@ -382,12 +487,19 @@ export async function amendUserAgreementAction(
       nominated_drivers: snapshotRes.cleanDrivers,
       nominated_drivers_snapshot: snapshotRes.cleanDrivers,
       witnesses_snapshot: formData.witnesses,
-      lessor_representative_snapshot: formData.lessor_representative,
+      lessor_representative_snapshot: normalizedLessorRepSnapshot,
       pickup_delivery_snapshot: formData.pickup_delivery,
-      customer_signature_path: formData.lessee?.include_signature
-        ? formData.lessee?.saved_signature_url || null
-        : null,
-      company_signature_path: formData.lessor_representative?.signature_url || null,
+      customer_signature_path: resolvedLessee1SigUrl,
+      company_signature_path: includeLessorSig ? resolvedLessorSigUrl : null,
+      lessor_officer_id: normalizedLessorRepSnapshot.id,
+      lessor_officer_name: snapshotRes.resolvedLessorOfficerName,
+      lessor_officer_nic: snapshotRes.resolvedLessorOfficerNic || null,
+      lessor_officer_designation: snapshotRes.resolvedLessorOfficerDesignation,
+      lessor_officer_address: snapshotRes.resolvedLessorOfficerAddress,
+      lessor_signature_url: resolvedLessorSigUrl,
+      include_lessor_signature: includeLessorSig,
+      lessee_1_signature_url: resolvedLessee1SigUrl,
+      lessee_2_signature_url: resolvedLessee2SigUrl,
       special_notes: formData.special_notes || null,
       inventory_remarks: formData.inventory_remarks || 'Refer delivery and return note',
       lessee_alt_phone: formData.lessee?.fixed_line || null,
@@ -431,7 +543,7 @@ export async function amendUserAgreementAction(
       agreement_id: agreementId,
       version_number: nextVersionNum,
       template_version: USER_AGREEMENT_VERSION,
-      lessee_snapshot: formData.lessee,
+      lessee_snapshot: normalizedLesseeSnapshot,
       vehicle_snapshot: formData.vehicle,
       rental_snapshot: formData.rental,
       agreement_variables_snapshot: {
@@ -443,8 +555,17 @@ export async function amendUserAgreementAction(
       nominated_drivers: snapshotRes.cleanDrivers,
       nominated_drivers_snapshot: snapshotRes.cleanDrivers,
       witnesses_snapshot: formData.witnesses,
-      lessor_representative_snapshot: formData.lessor_representative,
+      lessor_representative_snapshot: normalizedLessorRepSnapshot,
       pickup_delivery_snapshot: formData.pickup_delivery,
+      lessor_officer_id: normalizedLessorRepSnapshot.id,
+      lessor_officer_name: snapshotRes.resolvedLessorOfficerName,
+      lessor_officer_nic: snapshotRes.resolvedLessorOfficerNic || null,
+      lessor_officer_designation: snapshotRes.resolvedLessorOfficerDesignation,
+      lessor_officer_address: snapshotRes.resolvedLessorOfficerAddress,
+      lessor_signature_url: resolvedLessorSigUrl,
+      include_lessor_signature: includeLessorSig,
+      lessee_1_signature_url: resolvedLessee1SigUrl,
+      lessee_2_signature_url: resolvedLessee2SigUrl,
       special_notes: formData.special_notes || null,
       inventory_remarks: formData.inventory_remarks || null,
       amendment_reason: amendmentReason.trim(),

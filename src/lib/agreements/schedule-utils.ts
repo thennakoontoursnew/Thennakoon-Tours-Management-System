@@ -142,12 +142,107 @@ export function formatPickupWindow(
   return `${checked ? '☑' : '☐'} From (8.am to 6.P.M)`
 }
 
+export const DEFAULT_LESSOR_BRANCH_ADDRESS =
+  '146/5A, Dutugamunu Street, Caldera Gardens, Kohuwala, Sri Lanka'
+
+export interface UserAgreementExecutionBlock {
+  lessorOfficerId: string | null
+  lessorOfficerNic: string
+  lessorOfficerDesignation: string
+  lessorOfficerName: string
+  lessorOfficerAddress: string
+  lessorSignatureUrl: string | null
+  includeLessorSignature: boolean
+  lessee1SignatureUrl: string | null
+  lessee2SignatureUrl: string | null
+}
+
+/**
+ * Resolves the Formal Execution & Signatories block data for a User Agreement
+ * with deterministic precedence:
+ * Dedicated columns -> lessor_representative/lessee snapshots -> prepared_by profile -> company_settings branch address.
+ */
+export function resolveUserAgreementExecutionBlock(
+  agreement?: unknown,
+  companySettings?: unknown
+): UserAgreementExecutionBlock {
+  const ag = asRecord(agreement)
+  const rep = asRecord(ag.lessor_representative_snapshot)
+  const agLessee = asRecord(ag.lessee_snapshot)
+  const prof = asRecord(ag.prepared_by_profile)
+  const cs = asRecord(companySettings)
+
+  const lessorOfficerId =
+    firstString(ag.lessor_officer_id, rep.id, ag.prepared_by) || null
+  const lessorOfficerNic = firstString(
+    ag.lessor_officer_nic,
+    rep.nic,
+    prof.nic
+  )
+  const lessorOfficerDesignation =
+    firstString(
+      ag.lessor_officer_designation,
+      rep.position,
+      rep.designation,
+      prof.designation
+    ) || 'Authorized Officer'
+  const lessorOfficerName =
+    firstString(ag.lessor_officer_name, rep.name, prof.full_name) ||
+    'Authorized Officer'
+  const lessorOfficerAddress =
+    firstString(
+      ag.lessor_officer_address,
+      rep.address,
+      prof.address,
+      cs.address,
+      cs.default_agreement_location,
+      DEFAULT_LESSOR_BRANCH_ADDRESS
+    ) || DEFAULT_LESSOR_BRANCH_ADDRESS
+  const lessorSignatureUrl =
+    firstString(
+      ag.lessor_signature_url,
+      ag.company_signature_path,
+      rep.signature_url,
+      prof.signature_url
+    ) || null
+
+  let includeLessorSignature = true
+  if (typeof ag.include_lessor_signature === 'boolean') {
+    includeLessorSignature = ag.include_lessor_signature
+  } else if (typeof rep.include_signature === 'boolean') {
+    includeLessorSignature = rep.include_signature
+  }
+
+  const lessee1SignatureUrl =
+    firstString(
+      ag.lessee_1_signature_url,
+      ag.customer_signature_path,
+      agLessee.include_signature ? agLessee.saved_signature_url : ''
+    ) || null
+  const lessee2SignatureUrl =
+    firstString(ag.lessee_2_signature_url, agLessee.lessee_2_signature_url) ||
+    null
+
+  return {
+    lessorOfficerId,
+    lessorOfficerNic,
+    lessorOfficerDesignation,
+    lessorOfficerName,
+    lessorOfficerAddress,
+    lessorSignatureUrl,
+    includeLessorSignature,
+    lessee1SignatureUrl,
+    lessee2SignatureUrl,
+  }
+}
+
 export interface BuildScheduleVariablesParams {
   formData?: unknown
   agreement?: unknown
   customer?: unknown
   vehicle?: unknown
   booking?: unknown
+  companySettings?: unknown
 }
 
 /**
@@ -160,18 +255,22 @@ export function buildUserScheduleTemplateVariables({
   customer,
   vehicle,
   booking,
+  companySettings,
 }: BuildScheduleVariablesParams): Record<string, string> {
   const fd = asRecord(formData)
   const fdLessee = asRecord(fd.lessee)
   const fdVehicle = asRecord(fd.vehicle)
   const fdRental = asRecord(fd.rental)
   const fdPickup = asRecord(fd.pickup_delivery)
+  const fdRep = asRecord(fd.lessor_representative)
 
   const ag = asRecord(agreement)
   const agLessee = asRecord(ag.lessee_snapshot)
   const agVehicle = asRecord(ag.vehicle_snapshot)
   const agRental = asRecord(ag.rental_snapshot)
   const agPickup = asRecord(ag.pickup_delivery_snapshot)
+  const agRep = asRecord(ag.lessor_representative_snapshot)
+  const cs = asRecord(companySettings)
   const cust = asRecord(customer ?? ag.customer)
   const veh = asRecord(vehicle ?? ag.vehicle)
   const bkg = asRecord(booking ?? ag.booking)
@@ -454,6 +553,34 @@ export function buildUserScheduleTemplateVariables({
   const pickupFeeStr = formatLkrAmount(pickupFeeNum ?? 0, { allowZero: true })
   const extraKmStr = formatLkrAmount(extraKmNum, { allowZero: false })
 
+  const lessorOfficerNic = firstString(
+    ag.lessor_officer_nic,
+    fdRep.nic,
+    agRep.nic
+  )
+  const lessorOfficerDesignation =
+    firstString(
+      ag.lessor_officer_designation,
+      fdRep.position,
+      agRep.position,
+      agRep.designation
+    ) || 'Authorized Officer'
+  const lessorOfficerName =
+    firstString(
+      ag.lessor_officer_name,
+      fdRep.name,
+      agRep.name
+    ) || 'Authorized Officer'
+  const lessorOfficerAddress =
+    firstString(
+      ag.lessor_officer_address,
+      fdRep.address,
+      agRep.address,
+      cs.address,
+      cs.default_agreement_location,
+      DEFAULT_LESSOR_BRANCH_ADDRESS
+    ) || DEFAULT_LESSOR_BRANCH_ADDRESS
+
   return {
     lessee_name: lesseeName,
     lessee_nic: lesseeNic,
@@ -494,6 +621,13 @@ export function buildUserScheduleTemplateVariables({
     inventory_remarks: inventoryRemarks,
     nominated_drivers_block: permittedDriversBlock,
     permitted_drivers: permittedDriversBlock,
+    lessor_officer_nic: lessorOfficerNic || '—',
+    lessor_officer_designation: lessorOfficerDesignation,
+    lessor_officer_name: lessorOfficerName,
+    lessor_officer_address: lessorOfficerAddress,
+    company_rep_name: lessorOfficerName,
+    company_rep_designation: lessorOfficerDesignation,
+    company_rep_nic: lessorOfficerNic || '—',
   }
 }
 

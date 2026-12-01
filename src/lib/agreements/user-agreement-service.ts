@@ -1,5 +1,9 @@
 import { getColomboTodayString } from '@/lib/utils/colombo-date-utils'
-import { formatScheduleOrdinalDay, formatPickupWindow } from './schedule-utils'
+import {
+  DEFAULT_LESSOR_BRANCH_ADDRESS,
+  formatPickupWindow,
+  formatScheduleOrdinalDay,
+} from './schedule-utils'
 import {
   USER_AGREEMENT_VERSION,
   REQUIRED_USER_AGREEMENT_TOKENS,
@@ -38,6 +42,8 @@ export interface UserAgreementFormData {
     driving_license_expiry?: string
     saved_signature_url?: string | null
     include_signature?: boolean
+    lessee_1_signature_url?: string | null
+    lessee_2_signature_url?: string | null
   }
 
   // Section C: Vehicle Info
@@ -96,7 +102,9 @@ export interface UserAgreementFormData {
     name: string
     position: string
     nic?: string
+    address?: string
     signature_url?: string | null
+    include_signature?: boolean
     signature_date: string
   }
 
@@ -170,15 +178,17 @@ export async function getInitialUserAgreementFormData(
   ])
 
   let currentStaff: any = null
-  const currentUserId = authRes?.data?.user?.id || null
+  const authUser = authRes?.data?.user || null
+  const currentUserId = authUser?.id || null
   if (currentUserId) {
     const { data: prof } = await supabase
       .from('profiles')
-      .select('id, full_name, role, designation, signature_url')
+      .select('id, full_name, role, designation, nic, address, signature_url')
       .eq('id', currentUserId)
       .maybeSingle()
     currentStaff = prof
   }
+  const authMeta = (authUser?.user_metadata || {}) as Record<string, any>
 
   const formattedRole = currentStaff?.role
     ? currentStaff.role.replace(/_/g, ' ').replace(/\b\w/g, (l: string) => l.toUpperCase())
@@ -238,7 +248,9 @@ export async function getInitialUserAgreementFormData(
       driving_license_number: customer.driving_license_number || '',
       driving_license_expiry: customer.driving_license_expiry || '',
       saved_signature_url: customer.signature_url || null,
-      include_signature: Boolean(customer.signature_url),
+      include_signature: false,
+      lessee_1_signature_url: null,
+      lessee_2_signature_url: null,
     },
 
     vehicle: {
@@ -286,11 +298,18 @@ export async function getInitialUserAgreementFormData(
     inventory_remarks: 'Refer delivery and return note',
 
     lessor_representative: {
-      id: currentStaff?.id || null,
-      name: currentStaff?.full_name || 'Authorized Officer',
-      position: currentStaff?.designation || formattedRole,
-      nic: '',
+      id: currentStaff?.id || currentUserId || null,
+      name: currentStaff?.full_name || authMeta?.full_name || 'Authorized Officer',
+      position: currentStaff?.designation || authMeta?.designation || formattedRole,
+      nic: currentStaff?.nic || authMeta?.nic || '',
+      address:
+        currentStaff?.address ||
+        authMeta?.address ||
+        companySettings?.address ||
+        companySettings?.default_agreement_location ||
+        DEFAULT_LESSOR_BRANCH_ADDRESS,
       signature_url: currentStaff?.signature_url || null,
+      include_signature: true,
       signature_date: todayStr,
     },
 

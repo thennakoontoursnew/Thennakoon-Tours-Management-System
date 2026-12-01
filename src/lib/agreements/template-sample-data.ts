@@ -15,6 +15,8 @@ export const SAMPLE_PERMITTED_DRIVERS: PermittedDriver[] = [
 export interface SampleTemplateBranding {
   officerName?: string
   officerDesignation?: string
+  officerNic?: string | null
+  officerAddress?: string | null
   officerSignatureUrl?: string | null
   companySealUrl?: string | null
   letterheadUrl?: string | null
@@ -23,6 +25,7 @@ export interface SampleTemplateBranding {
 
 export interface CompanySettingsPreview {
   company_name?: string | null
+  address?: string | null
   company_seal_url?: string | null
   letterhead_url?: string | null
   signature_url?: string | null
@@ -129,9 +132,15 @@ export function getSampleTemplateVariables(
     bank_account_no: '800492018402',
 
     // Signatories & witnesses
-    company_rep_name: branding?.officerName || 'Authorized Officer',
-    company_rep_designation: branding?.officerDesignation || 'Operations Manager',
-    company_rep_nic: '198812345678',
+    lessor_officer_nic: branding?.officerNic || '881843935V',
+    lessor_officer_designation: branding?.officerDesignation || 'Technical Officer',
+    lessor_officer_name: branding?.officerName || 'H B N K Dissanayaka',
+    lessor_officer_address:
+      branding?.officerAddress ||
+      '146/5A, Dutugamunu Street, Caldera Gardens, Kohuwala, Sri Lanka',
+    company_rep_name: branding?.officerName || 'H B N K Dissanayaka',
+    company_rep_designation: branding?.officerDesignation || 'Technical Officer',
+    company_rep_nic: branding?.officerNic || '881843935V',
     company_witness_name: 'Kavindu Senanayake',
     company_witness_nic: '199610294820',
     owner_witness_name: 'Dinesh Perera',

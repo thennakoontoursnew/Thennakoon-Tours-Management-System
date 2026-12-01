@@ -121,7 +121,36 @@ export async function downloadSampleTemplatePdf({
     inventory_remarks: 'Refer delivery and return note',
     nominated_drivers: isOwner ? [] : SAMPLE_PERMITTED_DRIVERS,
     nominated_drivers_snapshot: isOwner ? [] : SAMPLE_PERMITTED_DRIVERS,
+    lessor_officer_name: branding?.officerName || 'H B N K Dissanayaka',
+    lessor_officer_nic: branding?.officerNic || '881843935V',
+    lessor_officer_designation: branding?.officerDesignation || 'Technical Officer',
+    lessor_officer_address:
+      branding?.officerAddress ||
+      companySettings?.address ||
+      '146/5A, Dutugamunu Street, Caldera Gardens, Kohuwala, Sri Lanka',
+    lessor_signature_url: branding?.officerSignatureUrl || null,
+    include_lessor_signature: Boolean(branding?.officerSignatureUrl),
+    lessee_1_signature_url: null,
+    lessee_2_signature_url: null,
+    lessor_representative_snapshot: {
+      name: branding?.officerName || 'H B N K Dissanayaka',
+      position: branding?.officerDesignation || 'Technical Officer',
+      nic: branding?.officerNic || '881843935V',
+      address:
+        branding?.officerAddress ||
+        companySettings?.address ||
+        '146/5A, Dutugamunu Street, Caldera Gardens, Kohuwala, Sri Lanka',
+      signature_url: branding?.officerSignatureUrl || null,
+      include_signature: Boolean(branding?.officerSignatureUrl),
+    },
     prepared_by_profile: {
+      full_name: branding?.officerName || 'H B N K Dissanayaka',
+      designation: branding?.officerDesignation || 'Technical Officer',
+      nic: branding?.officerNic || '881843935V',
+      address:
+        branding?.officerAddress ||
+        companySettings?.address ||
+        '146/5A, Dutugamunu Street, Caldera Gardens, Kohuwala, Sri Lanka',
       signature_url: branding?.officerSignatureUrl || null,
     },
     lessee_snapshot: isOwner

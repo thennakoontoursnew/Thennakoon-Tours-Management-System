@@ -21,6 +21,7 @@ import {
   isPermittedDriversSection,
   extractPermittedDriversContent,
   resolveAgreementPermittedDrivers,
+  resolveUserAgreementExecutionBlock,
 } from '@/lib/agreements/schedule-utils'
 import { drawRichPdfBlocks } from './pdf-rich-text'
 
@@ -79,24 +80,33 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
   const isOwner = Boolean(agreement?.vehicle_owner_id)
   const lesseeSnap = agreement?.lessee_snapshot || agreement?.customer || {}
   const lessorRep = agreement?.lessor_representative_snapshot || {}
+  const userExecution = !isOwner
+    ? resolveUserAgreementExecutionBlock(agreement, companySettings)
+    : null
 
-  const officerSigUrl =
-    agreement?.company_signature_path ||
-    lessorRep?.signature_url ||
-    agreement?.prepared_by_profile?.signature_url ||
-    companySettings?.signature_url ||
-    null
+  const officerSigUrl = !isOwner && userExecution
+    ? userExecution.includeLessorSignature
+      ? userExecution.lessorSignatureUrl
+      : null
+    : agreement?.company_signature_path ||
+      lessorRep?.signature_url ||
+      agreement?.prepared_by_profile?.signature_url ||
+      companySettings?.signature_url ||
+      null
   const sealUrl = companySettings?.company_seal_url || null
-  const recipientSigUrl =
-    agreement?.customer_signature_path ||
-    agreement?.owner_signature_path ||
-    (lesseeSnap?.include_signature ? lesseeSnap?.saved_signature_url : null) ||
-    null
+  const recipientSigUrl = isOwner
+    ? agreement?.customer_signature_path ||
+      agreement?.owner_signature_path ||
+      (lesseeSnap?.include_signature ? lesseeSnap?.saved_signature_url : null) ||
+      null
+    : null
 
-  const [officerSigImg, sealImg, recipientSigImg] = await Promise.all([
+  const [officerSigImg, sealImg, recipientSigImg, lessee1SigImg, lessee2SigImg] = await Promise.all([
     loadPdfImageAsset(officerSigUrl),
     loadPdfImageAsset(sealUrl),
     loadPdfImageAsset(recipientSigUrl),
+    loadPdfImageAsset(userExecution?.lessee1SignatureUrl || null),
+    loadPdfImageAsset(userExecution?.lessee2SignatureUrl || null),
   ])
 
   let currentY = 17
@@ -403,71 +413,167 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
 
   // STEP 3: Signatories Block (never splits across pages)
   currentY += 4
-  if (currentY + 40 > pageBottomY) {
-    doc.addPage()
-    currentY = topMarginOnNewPage
+  if (!isOwner && userExecution) {
+    if (currentY + 68 > pageBottomY) {
+      doc.addPage()
+      currentY = topMarginOnNewPage
+    }
+
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(9.8)
+    doc.setTextColor(15, 23, 42)
+    doc.text('SIGNATORIES', marginLeft, currentY)
+    doc.setDrawColor(203, 213, 225)
+    doc.setLineWidth(0.25)
+    doc.line(marginLeft, currentY + 1.6, rightX, currentY + 1.6)
+    currentY += 8
+
+    // Top Left-Aligned Lessor Execution Block
+    const lessorLineY = currentY + 14
+    let sealOffsetX = marginLeft
+    if (userExecution.includeLessorSignature && officerSigImg) {
+      const drawW = embedScaledImageAboveLine(doc, officerSigImg, marginLeft, lessorLineY, 44, 12.5)
+      sealOffsetX = Math.max(marginLeft + drawW - 3, marginLeft + 34)
+    }
+    if (userExecution.includeLessorSignature && sealImg) {
+      embedScaledImageAboveLine(doc, sealImg, sealOffsetX, lessorLineY, 15, 15, 0.5)
+    }
+
+    doc.setDrawColor(100, 116, 139)
+    doc.setLineWidth(0.3)
+    doc.setLineDashPattern([1, 1], 0)
+    doc.line(marginLeft, lessorLineY, marginLeft + 62, lessorLineY)
+    doc.setLineDashPattern([], 0)
+
+    let metaY = lessorLineY + 5
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(9.2)
+    doc.setTextColor(15, 23, 42)
+    doc.text('The Lessor/ on behalf of the Lessor', marginLeft, metaY)
+    metaY += 5.2
+
+    const metaRows: Array<[string, string]> = [
+      ['NIC', userExecution.lessorOfficerNic || '........................'],
+      ['Designation', userExecution.lessorOfficerDesignation || 'Authorized Officer'],
+      ['Name', userExecution.lessorOfficerName || 'Authorized Officer'],
+      ['Address', userExecution.lessorOfficerAddress],
+    ]
+    const labelX = marginLeft
+    const colonX = marginLeft + 24
+    const valueX = marginLeft + 27.5
+    const maxValueWidth = contentWidth - 28
+
+    doc.setFontSize(8.8)
+    for (const [label, rawValue] of metaRows) {
+      const safeVal = sanitizePdfScheduleCell(String(rawValue || ''))
+      const wrappedLines = doc.splitTextToSize(safeVal, maxValueWidth)
+      doc.setFont('helvetica', 'bold')
+      doc.setTextColor(30, 41, 59)
+      doc.text(label, labelX, metaY)
+      doc.text(':', colonX, metaY)
+      doc.setFont('helvetica', label === 'Name' ? 'bold' : 'normal')
+      doc.setTextColor(15, 23, 42)
+      doc.text(wrappedLines, valueX, metaY)
+      metaY += Math.max(4.6, wrappedLines.length * 4.4)
+    }
+
+    // Bottom Side-by-Side 2-Column Lessee Strip
+    currentY = metaY + 8
+    if (currentY + 24 > pageBottomY) {
+      doc.addPage()
+      currentY = topMarginOnNewPage
+    }
+
+    const leftColX = marginLeft
+    const rightColX = pageWidth / 2 + 6
+    const lesseeSigLineY = currentY + 14
+
+    if (lessee1SigImg) {
+      embedScaledImageAboveLine(doc, lessee1SigImg, leftColX, lesseeSigLineY, 44, 12.5)
+    }
+    if (lessee2SigImg) {
+      embedScaledImageAboveLine(doc, lessee2SigImg, rightColX, lesseeSigLineY, 44, 12.5)
+    }
+
+    doc.setDrawColor(100, 116, 139)
+    doc.setLineWidth(0.3)
+    doc.setLineDashPattern([1, 1], 0)
+    doc.line(leftColX, lesseeSigLineY, leftColX + 62, lesseeSigLineY)
+    doc.line(rightColX, lesseeSigLineY, rightColX + 62, lesseeSigLineY)
+    doc.setLineDashPattern([], 0)
+
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(9)
+    doc.setTextColor(15, 23, 42)
+    doc.text('The Lessee----01', leftColX, lesseeSigLineY + 4.8)
+    doc.text('The Lessee----02', rightColX, lesseeSigLineY + 4.8)
+  } else {
+    if (currentY + 40 > pageBottomY) {
+      doc.addPage()
+      currentY = topMarginOnNewPage
+    }
+
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(9.8)
+    doc.setTextColor(15, 23, 42)
+    doc.text('SIGNATORIES', marginLeft, currentY)
+    doc.setDrawColor(203, 213, 225)
+    doc.setLineWidth(0.25)
+    doc.line(marginLeft, currentY + 1.6, rightX, currentY + 1.6)
+    currentY += 7
+
+    const leftColX = marginLeft
+    const rightColX = pageWidth / 2 + 6
+    const sigLineY = currentY + 18
+
+    doc.setFont('helvetica', 'normal')
+    doc.setFontSize(8.2)
+    doc.setTextColor(71, 85, 105)
+    doc.text('For & On Behalf of Thennakoon Tours (Pvt) Ltd', leftColX, currentY)
+    doc.text(isOwner ? 'Signed by the VEHICLE OWNER' : 'Signed by THE LESSEE', rightColX, currentY)
+
+    let sealOffsetX = leftColX
+    if (officerSigImg) {
+      const drawW = embedScaledImageAboveLine(doc, officerSigImg, leftColX, sigLineY, 44, 12.5)
+      sealOffsetX = Math.max(leftColX + drawW - 3, leftColX + 34)
+    }
+    if (sealImg) {
+      embedScaledImageAboveLine(doc, sealImg, sealOffsetX, sigLineY, 15, 15, 0.5)
+    }
+    if (recipientSigImg) {
+      embedScaledImageAboveLine(doc, recipientSigImg, rightColX, sigLineY, 44, 12.5)
+    }
+
+    doc.setDrawColor(100, 116, 139)
+    doc.setLineWidth(0.3)
+    doc.setLineDashPattern([1, 1], 0)
+    doc.line(leftColX, sigLineY, leftColX + 74, sigLineY)
+    doc.line(rightColX, sigLineY, rightColX + 74, sigLineY)
+    doc.setLineDashPattern([], 0)
+
+    const repDisplayName =
+      lessorRep?.name ||
+      companySettings?.prepared_by_name ||
+      'Authorized Officer'
+    const recipientDisplayName =
+      lesseeSnap?.company_name ||
+      lesseeSnap?.full_name ||
+      agreement?.owner?.full_name ||
+      (isOwner ? 'Vehicle Owner' : 'Lessee')
+    const recipientId = lesseeSnap?.identifier_no || lesseeSnap?.nic || ''
+
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(9)
+    doc.setTextColor(15, 23, 42)
+    doc.text(repDisplayName, leftColX, sigLineY + 4.5)
+    doc.text(recipientDisplayName, rightColX, sigLineY + 4.5)
+
+    doc.setFont('helvetica', 'normal')
+    doc.setFontSize(7.8)
+    doc.setTextColor(100, 116, 139)
+    doc.text('Authorized Signatory', leftColX, sigLineY + 8.5)
+    doc.text(recipientId ? `NIC / ID: ${recipientId}` : 'Signature', rightColX, sigLineY + 8.5)
   }
-
-  doc.setFont('helvetica', 'bold')
-  doc.setFontSize(9.8)
-  doc.setTextColor(15, 23, 42)
-  doc.text('SIGNATORIES', marginLeft, currentY)
-  doc.setDrawColor(203, 213, 225)
-  doc.setLineWidth(0.25)
-  doc.line(marginLeft, currentY + 1.6, rightX, currentY + 1.6)
-  currentY += 7
-
-  const leftColX = marginLeft
-  const rightColX = pageWidth / 2 + 6
-  const sigLineY = currentY + 18
-
-  doc.setFont('helvetica', 'normal')
-  doc.setFontSize(8.2)
-  doc.setTextColor(71, 85, 105)
-  doc.text('For & On Behalf of Thennakoon Tours (Pvt) Ltd', leftColX, currentY)
-  doc.text(isOwner ? 'Signed by the VEHICLE OWNER' : 'Signed by THE LESSEE', rightColX, currentY)
-
-  let sealOffsetX = leftColX
-  if (officerSigImg) {
-    const drawW = embedScaledImageAboveLine(doc, officerSigImg, leftColX, sigLineY, 44, 12.5)
-    sealOffsetX = Math.max(leftColX + drawW - 3, leftColX + 34)
-  }
-  if (sealImg) {
-    embedScaledImageAboveLine(doc, sealImg, sealOffsetX, sigLineY, 15, 15, 0.5)
-  }
-  if (recipientSigImg) {
-    embedScaledImageAboveLine(doc, recipientSigImg, rightColX, sigLineY, 44, 12.5)
-  }
-
-  doc.setDrawColor(100, 116, 139)
-  doc.setLineWidth(0.3)
-  doc.setLineDashPattern([1, 1], 0)
-  doc.line(leftColX, sigLineY, leftColX + 74, sigLineY)
-  doc.line(rightColX, sigLineY, rightColX + 74, sigLineY)
-  doc.setLineDashPattern([], 0)
-
-  const repDisplayName =
-    lessorRep?.name ||
-    companySettings?.prepared_by_name ||
-    (isOwner ? 'Authorized Officer' : 'Authorized Officer')
-  const recipientDisplayName =
-    lesseeSnap?.company_name ||
-    lesseeSnap?.full_name ||
-    agreement?.owner?.full_name ||
-    (isOwner ? 'Vehicle Owner' : 'Lessee')
-  const recipientId = lesseeSnap?.identifier_no || lesseeSnap?.nic || ''
-
-  doc.setFont('helvetica', 'bold')
-  doc.setFontSize(9)
-  doc.setTextColor(15, 23, 42)
-  doc.text(repDisplayName, leftColX, sigLineY + 4.5)
-  doc.text(recipientDisplayName, rightColX, sigLineY + 4.5)
-
-  doc.setFont('helvetica', 'normal')
-  doc.setFontSize(7.8)
-  doc.setTextColor(100, 116, 139)
-  doc.text('Authorized Signatory', leftColX, sigLineY + 8.5)
-  doc.text(recipientId ? `NIC / ID: ${recipientId}` : 'Signature', rightColX, sigLineY + 8.5)
 
   // Add subtle footer page numbers on every Legal page
   const totalPages = doc.getNumberOfPages()

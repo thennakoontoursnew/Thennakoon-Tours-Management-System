@@ -290,12 +290,9 @@ Now it is hereby agreed between The Lessor and The Lessee as follows:`,
     order: 10,
     title: 'SIGNATORIES',
     is_signatories: true,
-    body: `For and on behalf of THENNAKOON TOURS (PVT) LTD:
-- Representative: {{company_rep_name}} ({{company_rep_designation}})
-
-Signed by THE LESSEE:
-- Lessee Name: {{lessee_name}}
-- NIC/Passport: {{lessee_nic}}`,
+    body: `<p><strong>The Lessor/ on behalf of the Lessor</strong></p>
+<p>NIC : {{lessor_officer_nic}}<br />Designation : {{lessor_officer_designation}}<br />Name : {{lessor_officer_name}}<br />Address : {{lessor_officer_address}}</p>
+<p><strong>The Lessee----01</strong> &nbsp;|&nbsp; <strong>The Lessee----02</strong></p>`,
   },
 ]
 

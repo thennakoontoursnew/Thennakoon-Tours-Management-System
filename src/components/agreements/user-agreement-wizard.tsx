@@ -19,7 +19,9 @@ import {
   Trash2,
 } from 'lucide-react'
 import { UserAgreementFormData, validateUserAgreementData } from '@/lib/agreements/user-agreement-service'
+import { DEFAULT_LESSOR_BRANCH_ADDRESS } from '@/lib/agreements/schedule-utils'
 import { USER_AGREEMENT_VERSION } from '@/lib/agreements/templates/user-agreement-v1'
+import { SignatureUploadField } from '@/components/ui/signature-upload-field'
 import { generateAndLockUserAgreement, createOrUpdateUserAgreementDraft } from '@/app/(dashboard)/dashboard/agreements/user-agreement-actions'
 
 interface UserAgreementWizardProps {
@@ -745,73 +747,200 @@ export function UserAgreementWizard({ initialData }: UserAgreementWizardProps) {
         </div>
       )}
 
-      {/* SECTION I: LESSOR REPRESENTATIVE */}
+      {/* SECTION I: EXECUTION & SIGNATORIES */}
       {activeSection === 'I' && (
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-4 shadow-xs">
-          <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-            <h2 className="font-bold text-slate-900 dark:text-white text-sm">I. Lessor Representative (Thennakoon Tours)</h2>
-            <span className="text-[10px] font-bold bg-emerald-500/10 text-emerald-600 px-2.5 py-0.5 rounded">AUTO-FILLED FROM LOGGED-IN USER</span>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
-            <div>
-              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Authorized Officer Name</label>
-              <input
-                value={form.lessor_representative.name}
-                onChange={(e) =>
-                  setForm({
-                    ...form,
-                    lessor_representative: { ...form.lessor_representative, name: e.target.value },
-                  })
-                }
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white font-bold"
-              />
-            </div>
-            <div>
-              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Designation / Role</label>
-              <input
-                value={form.lessor_representative.position}
-                onChange={(e) =>
-                  setForm({
-                    ...form,
-                    lessor_representative: { ...form.lessor_representative, position: e.target.value },
-                  })
-                }
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
-              />
-            </div>
-            <div>
-              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">NIC Number (Optional)</label>
-              <input
-                value={form.lessor_representative.nic || ''}
-                onChange={(e) =>
-                  setForm({
-                    ...form,
-                    lessor_representative: { ...form.lessor_representative, nic: e.target.value },
-                  })
-                }
-                placeholder="Representative NIC"
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white font-mono"
-              />
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3 pt-1">
-            <div className="w-36 h-12 rounded-lg bg-slate-50 dark:bg-slate-850 border border-dashed border-slate-200 dark:border-slate-700 flex items-center justify-center p-1 overflow-hidden">
-              {form.lessor_representative.signature_url ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={form.lessor_representative.signature_url}
-                  alt="Lessor officer signature"
-                  className="max-h-full max-w-full object-contain"
-                />
-              ) : (
-                <span className="text-[10px] text-slate-400">No profile signature</span>
-              )}
-            </div>
-            <span className="text-[11px] text-slate-500">
-              Loaded from the currently logged-in officer’s profile. Manage signatures under Users / My Profile.
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-5 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
+            <h2 className="font-bold text-slate-900 dark:text-white text-sm">
+              I. Execution &amp; Signatures (The Lessor &amp; The Lessee 01 / 02)
+            </h2>
+            <span className="text-[10px] font-bold bg-emerald-500/10 text-emerald-600 px-2.5 py-0.5 rounded">
+              AUTO-FILLED FROM LOGGED-IN OFFICER
             </span>
+          </div>
+
+          <div className="space-y-4">
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+              1. The Lessor / on behalf of the Lessor
+            </h3>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+              <div>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">NIC Number</label>
+                <input
+                  value={form.lessor_representative.nic || ''}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      lessor_representative: { ...form.lessor_representative, nic: e.target.value },
+                    })
+                  }
+                  placeholder="e.g. 881843935V"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white font-mono"
+                />
+              </div>
+              <div>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Designation</label>
+                <input
+                  value={form.lessor_representative.position}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      lessor_representative: { ...form.lessor_representative, position: e.target.value },
+                    })
+                  }
+                  placeholder="e.g. Technical Officer"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Authorized Officer Name</label>
+                <input
+                  value={form.lessor_representative.name}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      lessor_representative: { ...form.lessor_representative, name: e.target.value },
+                    })
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white font-bold"
+                />
+              </div>
+              <div>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                  Address (Defaults to Company Branch Address if blank)
+                </label>
+                <input
+                  value={form.lessor_representative.address || ''}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      lessor_representative: { ...form.lessor_representative, address: e.target.value },
+                    })
+                  }
+                  placeholder={DEFAULT_LESSOR_BRANCH_ADDRESS}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-4 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-850 border border-slate-200 dark:border-slate-700">
+              <div className="flex items-center gap-3">
+                <div className="w-36 h-12 rounded-lg bg-white dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-700 flex items-center justify-center p-1 overflow-hidden">
+                  {form.lessor_representative.signature_url && form.lessor_representative.include_signature !== false ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={form.lessor_representative.signature_url}
+                      alt="Lessor officer signature"
+                      className="max-h-full max-w-full object-contain"
+                    />
+                  ) : (
+                    <span className="text-[10px] text-slate-400 text-center leading-tight px-1">
+                      {form.lessor_representative.signature_url ? 'Hidden (Wet-Ink Line)' : 'No profile signature'}
+                    </span>
+                  )}
+                </div>
+                <div className="text-[11px] text-slate-500 max-w-xs">
+                  Auto-loaded from the logged-in officer’s profile. Manage permanent details under <strong>My Profile</strong>.
+                </div>
+              </div>
+
+              <label className="flex items-center gap-2.5 text-xs font-bold text-slate-800 dark:text-slate-100 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={form.lessor_representative.include_signature !== false}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      lessor_representative: {
+                        ...form.lessor_representative,
+                        include_signature: e.target.checked,
+                      },
+                    })
+                  }
+                  className="rounded border-slate-300 text-amber-500 focus:ring-amber-400"
+                />
+                <span>Include Lessor Digital Signature</span>
+              </label>
+            </div>
+          </div>
+
+          <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-3">
+            <div>
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                2. The Lessee — 01 &amp; The Lessee — 02 (Optional Remote Signatures)
+              </h3>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Both slots default to blank dotted lines for physical wet-ink pen signing unless you optionally upload digital signatures.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <SignatureUploadField
+                  compact
+                  label="The Lessee — 01 Signature (Optional)"
+                  helperText="Upload remote lessee signature or leave blank for pen signing."
+                  value={
+                    form.lessee.lessee_1_signature_url ||
+                    (form.lessee.include_signature ? form.lessee.saved_signature_url : null) ||
+                    null
+                  }
+                  onChange={(url) =>
+                    setForm({
+                      ...form,
+                      lessee: {
+                        ...form.lessee,
+                        lessee_1_signature_url: url,
+                        include_signature: Boolean(url),
+                      },
+                    })
+                  }
+                  entityFolder="customers"
+                  entityId={`lessee1-${form.customer_id}`}
+                />
+                {form.lessee.saved_signature_url &&
+                  !form.lessee.lessee_1_signature_url &&
+                  !form.lessee.include_signature && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setForm({
+                          ...form,
+                          lessee: {
+                            ...form.lessee,
+                            lessee_1_signature_url: form.lessee.saved_signature_url || null,
+                            include_signature: true,
+                          },
+                        })
+                      }
+                      className="text-[11px] font-bold text-amber-600 dark:text-amber-400 hover:underline cursor-pointer"
+                    >
+                      + Use Customer Profile Saved E-Signature
+                    </button>
+                  )}
+              </div>
+
+              <div>
+                <SignatureUploadField
+                  compact
+                  label="The Lessee — 02 Signature (Optional)"
+                  helperText="Optional joint / second lessee signature or leave blank for pen signing."
+                  value={form.lessee.lessee_2_signature_url || null}
+                  onChange={(url) =>
+                    setForm({
+                      ...form,
+                      lessee: {
+                        ...form.lessee,
+                        lessee_2_signature_url: url,
+                      },
+                    })
+                  }
+                  entityFolder="customers"
+                  entityId={`lessee2-${form.customer_id}`}
+                />
+              </div>
+            </div>
           </div>
         </div>
       )}
@@ -826,27 +955,30 @@ export function UserAgreementWizard({ initialData }: UserAgreementWizardProps) {
             </span>
           </div>
 
-          {form.lessee.saved_signature_url && (
-            <label className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-850 border border-slate-200 dark:border-slate-700 text-xs cursor-pointer">
-              <div className="flex items-center gap-2.5">
-                <input
-                  type="checkbox"
-                  checked={Boolean(form.lessee.include_signature)}
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
-                      lessee: { ...form.lessee, include_signature: e.target.checked },
-                    })
-                  }
-                  className="rounded border-slate-300 text-amber-500 focus:ring-amber-400"
-                />
-                <span className="font-bold text-slate-800 dark:text-slate-100">
-                  Include saved Customer E-Signature on User Agreement PDF
-                </span>
-              </div>
-              <span className="text-[11px] text-emerald-600 font-semibold">Saved on profile</span>
-            </label>
-          )}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-850 border border-slate-200 dark:border-slate-700">
+              <span className="text-[10px] font-bold uppercase text-slate-400 block">Lessor Officer Signature</span>
+              <span className="font-bold text-slate-800 dark:text-slate-100">
+                {form.lessor_representative.include_signature !== false && form.lessor_representative.signature_url
+                  ? 'Digital Signature Included'
+                  : 'Wet-Ink Signing Line'}
+              </span>
+            </div>
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-850 border border-slate-200 dark:border-slate-700">
+              <span className="text-[10px] font-bold uppercase text-slate-400 block">The Lessee — 01</span>
+              <span className="font-bold text-slate-800 dark:text-slate-100">
+                {form.lessee.lessee_1_signature_url || (form.lessee.include_signature && form.lessee.saved_signature_url)
+                  ? 'Digital Signature Uploaded'
+                  : 'Wet-Ink Signing Line'}
+              </span>
+            </div>
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-850 border border-slate-200 dark:border-slate-700">
+              <span className="text-[10px] font-bold uppercase text-slate-400 block">The Lessee — 02</span>
+              <span className="font-bold text-slate-800 dark:text-slate-100">
+                {form.lessee.lessee_2_signature_url ? 'Digital Signature Uploaded' : 'Wet-Ink Signing Line'}
+              </span>
+            </div>
+          </div>
 
           {!validation.isValid && (
             <div className="p-4 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 rounded-xl text-rose-600 dark:text-rose-400 text-xs space-y-1">

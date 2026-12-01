@@ -10,6 +10,7 @@ import {
   formatYearOnly,
 } from '@/lib/utils/formatters'
 import {
+  DEFAULT_LESSOR_BRANCH_ADDRESS,
   buildUserScheduleTemplateVariables,
   formatPermittedDriversBlockHtml,
   normalizePermittedDrivers,
@@ -116,13 +117,18 @@ export async function createAgreementFromBooking(bookingId: string) {
 
     const { data: userProfile } = await supabase
       .from('profiles')
-      .select('id, full_name, role, designation, signature_url')
+      .select('id, full_name, role, designation, nic, address, signature_url')
       .eq('id', user.id)
       .maybeSingle()
 
     const defaultRoleTitle = userProfile?.role
       ? userProfile.role.replace(/_/g, ' ').replace(/\b\w/g, (l: string) => l.toUpperCase())
       : 'Authorized Officer'
+    const { data: companySettings } = await supabase
+      .from('company_settings')
+      .select('address, default_agreement_location')
+      .limit(1)
+      .maybeSingle()
 
     const userDateSource = initialForm.agreement_date || b.rental_start_at
     const cleanDrivers = normalizePermittedDrivers(initialForm.nominated_drivers)
@@ -131,7 +137,29 @@ export async function createAgreementFromBooking(bookingId: string) {
       formData: initialForm,
       customer: b.customer,
       booking: b,
+      companySettings,
     })
+    const resolvedOfficerName =
+      initialForm.lessor_representative?.name || userProfile?.full_name || 'Authorized Officer'
+    const resolvedOfficerDesignation =
+      initialForm.lessor_representative?.position || userProfile?.designation || defaultRoleTitle
+    const resolvedOfficerNic =
+      initialForm.lessor_representative?.nic || userProfile?.nic || ''
+    const resolvedOfficerAddress =
+      initialForm.lessor_representative?.address ||
+      userProfile?.address ||
+      companySettings?.address ||
+      companySettings?.default_agreement_location ||
+      DEFAULT_LESSOR_BRANCH_ADDRESS
+    const resolvedLessorSigUrl =
+      initialForm.lessor_representative?.signature_url || userProfile?.signature_url || null
+    const includeLessorSig = initialForm.lessor_representative?.include_signature !== false
+    const resolvedLessee1SigUrl =
+      initialForm.lessee?.lessee_1_signature_url ||
+      (initialForm.lessee?.include_signature ? initialForm.lessee?.saved_signature_url : null) ||
+      null
+    const resolvedLessee2SigUrl = initialForm.lessee?.lessee_2_signature_url || null
+
     const userVariables: Record<string, string> = {
       ...scheduleVars,
       nominated_drivers_block: driversBlockHtml,
@@ -158,8 +186,13 @@ export async function createAgreementFromBooking(bookingId: string) {
       allowed_km_per_day: Number(initialForm.rental?.allowed_km_per_day ?? 100).toLocaleString(),
       km_limit: initialForm.rental?.allowed_km_per_day ? String(initialForm.rental.allowed_km_per_day * initialForm.rental_period_days) : '',
       excess_km_rate: String(initialForm.rental?.extra_km_rate ?? 75),
-      company_rep_name: initialForm.lessor_representative?.name || userProfile?.full_name || 'Authorized Officer',
-      company_rep_designation: initialForm.lessor_representative?.position || userProfile?.designation || defaultRoleTitle,
+      lessor_officer_nic: resolvedOfficerNic || '........................',
+      lessor_officer_designation: resolvedOfficerDesignation,
+      lessor_officer_name: resolvedOfficerName,
+      lessor_officer_address: resolvedOfficerAddress,
+      company_rep_name: resolvedOfficerName,
+      company_rep_designation: resolvedOfficerDesignation,
+      company_rep_nic: resolvedOfficerNic || '........................',
       special_notes: initialForm.special_notes || '',
     }
 
@@ -174,7 +207,11 @@ export async function createAgreementFromBooking(bookingId: string) {
       rental_start_at: b.rental_start_at,
       rental_end_at: b.rental_end_at,
       template_version: USER_AGREEMENT_VERSION,
-      lessee_snapshot: initialForm.lessee,
+      lessee_snapshot: {
+        ...initialForm.lessee,
+        lessee_1_signature_url: resolvedLessee1SigUrl,
+        lessee_2_signature_url: resolvedLessee2SigUrl,
+      },
       vehicle_snapshot: initialForm.vehicle,
       rental_snapshot: initialForm.rental,
       agreement_variables_snapshot: {
@@ -185,10 +222,28 @@ export async function createAgreementFromBooking(bookingId: string) {
       nominated_drivers: cleanDrivers,
       nominated_drivers_snapshot: cleanDrivers,
       witnesses_snapshot: initialForm.witnesses,
-      lessor_representative_snapshot: initialForm.lessor_representative,
+      lessor_representative_snapshot: {
+        ...initialForm.lessor_representative,
+        id: initialForm.lessor_representative?.id || user.id,
+        name: resolvedOfficerName,
+        position: resolvedOfficerDesignation,
+        nic: resolvedOfficerNic,
+        address: resolvedOfficerAddress,
+        signature_url: resolvedLessorSigUrl,
+        include_signature: includeLessorSig,
+      },
       pickup_delivery_snapshot: initialForm.pickup_delivery,
-      customer_signature_path: initialForm.lessee?.include_signature ? initialForm.lessee?.saved_signature_url || null : null,
-      company_signature_path: initialForm.lessor_representative?.signature_url || userProfile?.signature_url || null,
+      customer_signature_path: resolvedLessee1SigUrl,
+      company_signature_path: includeLessorSig ? resolvedLessorSigUrl : null,
+      lessor_officer_id: initialForm.lessor_representative?.id || user.id,
+      lessor_officer_name: resolvedOfficerName,
+      lessor_officer_nic: resolvedOfficerNic || null,
+      lessor_officer_designation: resolvedOfficerDesignation,
+      lessor_officer_address: resolvedOfficerAddress,
+      lessor_signature_url: resolvedLessorSigUrl,
+      include_lessor_signature: includeLessorSig,
+      lessee_1_signature_url: resolvedLessee1SigUrl,
+      lessee_2_signature_url: resolvedLessee2SigUrl,
       special_notes: initialForm.special_notes || null,
       inventory_remarks: initialForm.inventory_remarks || 'Refer delivery and return note',
       lessee_alt_phone: initialForm.lessee?.fixed_line || null,

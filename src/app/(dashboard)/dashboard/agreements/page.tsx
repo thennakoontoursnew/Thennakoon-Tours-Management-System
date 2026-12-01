@@ -36,7 +36,7 @@ export default async function AgreementsPage({ searchParams }: PageProps) {
       .limit(50),
     supabase
       .from('profiles')
-      .select('id, full_name, role, designation, signature_url')
+      .select('id, full_name, role, designation, nic, address, signature_url')
       .eq('is_active', true)
       .order('full_name', { ascending: true }),
     supabase.auth.getUser(),
@@ -47,7 +47,7 @@ export default async function AgreementsPage({ searchParams }: PageProps) {
   if (loggedInUserId && !staffProfiles.some((p: any) => p.id === loggedInUserId)) {
     const { data: ownProf } = await supabase
       .from('profiles')
-      .select('id, full_name, role, designation, signature_url')
+      .select('id, full_name, role, designation, nic, address, signature_url')
       .eq('id', loggedInUserId)
       .maybeSingle()
     if (ownProf) staffProfiles.unshift(ownProf)

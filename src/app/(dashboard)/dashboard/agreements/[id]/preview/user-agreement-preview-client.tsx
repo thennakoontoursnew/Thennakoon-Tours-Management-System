@@ -29,7 +29,7 @@ import {
 } from '@/lib/agreements/templates/user-agreement-v1'
 import { UserAgreementFormData, validateUserAgreementData } from '@/lib/agreements/user-agreement-service'
 import { amendUserAgreementAction } from '@/app/(dashboard)/dashboard/agreements/user-agreement-actions'
-import { LegalDocumentViewer } from '@/lib/agreements/legal-document-viewer'
+import { LegalDocumentViewer, UserExecutionSignatoryStrip } from '@/lib/agreements/legal-document-viewer'
 import type { AgreementSection } from '@/lib/agreements/section-template-renderer'
 import {
   buildMileageTemplateVariables,
@@ -37,13 +37,16 @@ import {
   replaceResidualMileageTagsInText,
 } from '@/lib/agreements/template-renderer'
 import {
+  DEFAULT_LESSOR_BRANCH_ADDRESS,
   buildUserScheduleTemplateVariables,
   formatPickupWindow,
   formatScheduleOrdinalDay,
   normalizePermittedDrivers,
   resolveAgreementPermittedDrivers,
+  resolveUserAgreementExecutionBlock,
   type PermittedDriver,
 } from '@/lib/agreements/schedule-utils'
+import { SignatureUploadField } from '@/components/ui/signature-upload-field'
 import {
   formatMonthName,
   formatOrdinalDay,
@@ -136,6 +139,18 @@ export function UserAgreementPreviewClient({
         nominated_drivers_snapshot: selectedVersion.nominated_drivers_snapshot || agreement.nominated_drivers_snapshot,
         witnesses_snapshot: selectedVersion.witnesses_snapshot || agreement.witnesses_snapshot,
         lessor_representative_snapshot: selectedVersion.lessor_representative_snapshot || agreement.lessor_representative_snapshot,
+        lessor_officer_id: selectedVersion.lessor_officer_id ?? agreement.lessor_officer_id,
+        lessor_officer_name: selectedVersion.lessor_officer_name ?? agreement.lessor_officer_name,
+        lessor_officer_nic: selectedVersion.lessor_officer_nic ?? agreement.lessor_officer_nic,
+        lessor_officer_designation: selectedVersion.lessor_officer_designation ?? agreement.lessor_officer_designation,
+        lessor_officer_address: selectedVersion.lessor_officer_address ?? agreement.lessor_officer_address,
+        lessor_signature_url: selectedVersion.lessor_signature_url ?? agreement.lessor_signature_url,
+        include_lessor_signature:
+          typeof selectedVersion.include_lessor_signature === 'boolean'
+            ? selectedVersion.include_lessor_signature
+            : agreement.include_lessor_signature,
+        lessee_1_signature_url: selectedVersion.lessee_1_signature_url ?? agreement.lessee_1_signature_url,
+        lessee_2_signature_url: selectedVersion.lessee_2_signature_url ?? agreement.lessee_2_signature_url,
         special_notes: selectedVersion.special_notes ?? agreement.special_notes,
       }
     : agreement
@@ -292,6 +307,9 @@ export function UserAgreementPreviewClient({
       {showAmendModal && (
         <AmendAgreementModal
           agreement={agreement}
+          staffProfiles={staffProfiles}
+          currentUserId={currentUserId}
+          companySettings={companySettings}
           onClose={() => setShowAmendModal(false)}
           onSuccess={() => {
             setShowAmendModal(false)
@@ -348,7 +366,9 @@ export function UserAgreementDocument({
     customer,
     vehicle,
     booking,
+    companySettings,
   })
+  const executionBlock = resolveUserAgreementExecutionBlock(agreement, companySettings)
   const permittedDrivers = resolveAgreementPermittedDrivers(agreement)
   const resolvedSections: AgreementSection[] | null =
     agreement.rendered_sections_snapshot && Array.isArray(agreement.rendered_sections_snapshot)
@@ -387,6 +407,7 @@ export function UserAgreementDocument({
           recipientRoleLabel="Signed by THE LESSEE"
           scheduleFallbackVars={scheduleFallbackVars}
           permittedDrivers={permittedDrivers}
+          executionBlock={executionBlock}
         />
       ) : resolvedContent ? (
         <LegalDocumentViewer
@@ -399,6 +420,7 @@ export function UserAgreementDocument({
           recipientRoleLabel="Signed by THE LESSEE"
           scheduleFallbackVars={scheduleFallbackVars}
           permittedDrivers={permittedDrivers}
+          executionBlock={executionBlock}
         />
       ) : isV1 ? (
         <V1UserAgreementContent
@@ -433,12 +455,6 @@ function V1UserAgreementContent({ agreement, customer, vehicle, companySettings 
   const variables = agreement.agreement_variables_snapshot || {}
   const drivers = resolveAgreementPermittedDrivers(agreement)
   const witnesses = agreement.witnesses_snapshot || {}
-  const lessorRep = agreement.lessor_representative_snapshot || {}
-  const companyRepSignatureUrl = agreement?.company_signature_path || lessorRep?.signature_url || null
-  const customerSignatureUrl =
-    agreement?.customer_signature_path ||
-    (lessee?.include_signature ? lessee?.saved_signature_url : null) ||
-    null
   const companySealUrl = companySettings?.company_seal_url || null
 
   const lesseeName = lessee.company_name || lessee.full_name || 'Lessee'
@@ -741,56 +757,13 @@ function V1UserAgreementContent({ agreement, customer, vehicle, companySettings 
         </div>
       </div>
 
-      {/* LESSOR / LESSEE SIGNATURE SECTION */}
-      <div className="pt-8 grid grid-cols-2 gap-12 text-xs break-inside-avoid page-break-inside-avoid">
-        <div>
-          <div className="h-[54px] flex items-end mb-1">
-            {companyRepSignatureUrl && (
-              <img
-                src={companyRepSignatureUrl}
-                alt="Company Representative Signature"
-                className="h-[42px] max-w-[160px] object-contain object-left pb-0.5"
-              />
-            )}
-            {companySealUrl && (
-              <img
-                src={companySealUrl}
-                alt="Official Company Seal"
-                className={`h-[52px] w-[52px] object-contain opacity-90 pointer-events-none select-none ${
-                  companyRepSignatureUrl ? '-ml-3' : ''
-                }`}
-              />
-            )}
-          </div>
-          <div className="border-t border-dotted border-slate-950 pt-2 space-y-1">
-            <p className="font-bold text-slate-950 uppercase">The Lessor/ on behalf of the Lessor</p>
-            <p className="text-slate-800">NIC: {lessorRep.nic || '........................'}</p>
-            <p className="text-slate-800">Name: {lessorRep.name || '........................'}</p>
-            <p className="text-slate-800">Address: No. 146/5A, Dutugemunu Street, Caldera Gardens, Kohuwala.</p>
-          </div>
-        </div>
+      {/* LESSOR / LESSEE 01 & 02 EXECUTION SECTION */}
+      <UserExecutionSignatoryStrip
+        execution={resolveUserAgreementExecutionBlock(agreement, companySettings)}
+        companySealUrl={companySealUrl}
+      />
 
-        <div>
-          <div className="h-[54px] flex items-end mb-1">
-            {customerSignatureUrl && (
-              <img
-                src={customerSignatureUrl}
-                alt={`${lesseeName} Signature`}
-                className="h-[42px] max-w-[160px] object-contain object-left pb-0.5"
-              />
-            )}
-          </div>
-          <div className="border-t border-dotted border-slate-950 pt-2 space-y-1">
-            <div className="flex justify-between font-bold text-slate-950">
-              <span>The Lessee—Ol</span>
-              <span>The Lessee----02</span>
-            </div>
-            <p className="text-slate-800">Name: {lesseeName}</p>
-            <p className="text-slate-800">NIC/Passport: {lesseeId}</p>
-            <p className="text-slate-800">Address: {lesseeAddr}</p>
-          </div>
-        </div>
-      </div>
+
 
       {/* WITNESSES SECTION */}
       <div className="pt-8 border-t border-slate-950 space-y-4 text-xs break-inside-avoid page-break-inside-avoid">
@@ -918,16 +891,26 @@ function LegacyUserAgreementContent({ agreement, booking, customer, vehicle, com
 
 function AmendAgreementModal({
   agreement,
+  staffProfiles = [],
+  currentUserId = null,
+  companySettings,
   onClose,
   onSuccess,
 }: {
   agreement: any
+  staffProfiles?: any[]
+  currentUserId?: string | null
+  companySettings?: any
   onClose: () => void
   onSuccess: () => void
 }) {
   const isSignedOrActive = ['signed', 'active'].includes(agreement.status)
   const currentVersion = agreement.version_number || 1
   const nextVersion = currentVersion + 1
+
+  const initialExecution = resolveUserAgreementExecutionBlock(agreement, companySettings)
+  const currentOfficerProfile =
+    staffProfiles.find((p: any) => p.id === currentUserId) || null
 
   const [amendmentReason, setAmendmentReason] = useState('')
   const [saving, setSaving] = useState(false)
@@ -1004,6 +987,44 @@ function AmendAgreementModal({
   const [nominatedDrivers, setNominatedDrivers] = useState<PermittedDriver[]>(() =>
     resolveAgreementPermittedDrivers(agreement)
   )
+  const [lessorOfficerId, setLessorOfficerId] = useState<string | null>(
+    initialExecution.lessorOfficerId
+  )
+  const [lessorOfficerNic, setLessorOfficerNic] = useState(initialExecution.lessorOfficerNic)
+  const [lessorOfficerDesignation, setLessorOfficerDesignation] = useState(
+    initialExecution.lessorOfficerDesignation
+  )
+  const [lessorOfficerName, setLessorOfficerName] = useState(initialExecution.lessorOfficerName)
+  const [lessorOfficerAddress, setLessorOfficerAddress] = useState(
+    initialExecution.lessorOfficerAddress
+  )
+  const [lessorSignatureUrl, setLessorSignatureUrl] = useState<string | null>(
+    initialExecution.lessorSignatureUrl
+  )
+  const [includeLessorSignature, setIncludeLessorSignature] = useState<boolean>(
+    initialExecution.includeLessorSignature
+  )
+  const [lessee1SignatureUrl, setLessee1SignatureUrl] = useState<string | null>(
+    initialExecution.lessee1SignatureUrl
+  )
+  const [lessee2SignatureUrl, setLessee2SignatureUrl] = useState<string | null>(
+    initialExecution.lessee2SignatureUrl
+  )
+
+  const handleApplyStaffProfile = (prof: any) => {
+    if (!prof) return
+    const formattedRole = prof.role
+      ? prof.role.replace(/_/g, ' ').replace(/\b\w/g, (l: string) => l.toUpperCase())
+      : 'Authorized Officer'
+    setLessorOfficerId(prof.id || null)
+    setLessorOfficerName(prof.full_name || 'Authorized Officer')
+    setLessorOfficerDesignation(prof.designation || formattedRole)
+    setLessorOfficerNic(prof.nic || '')
+    setLessorOfficerAddress(
+      prof.address || companySettings?.address || DEFAULT_LESSOR_BRANCH_ADDRESS
+    )
+    setLessorSignatureUrl(prof.signature_url || null)
+  }
 
   const handleSaveAmendment = async () => {
     if (!amendmentReason.trim()) {
@@ -1033,6 +1054,9 @@ function AmendAgreementModal({
         fixed_line: lesseeAltPhone,
         email: lesseeEmail,
         address: lesseeAddress,
+        include_signature: Boolean(lessee1SignatureUrl),
+        lessee_1_signature_url: lessee1SignatureUrl,
+        lessee_2_signature_url: lessee2SignatureUrl,
       },
       vehicle: {
         ...agreement.vehicle_snapshot,
@@ -1064,7 +1088,20 @@ function AmendAgreementModal({
       },
       special_notes: specialNotes,
       inventory_remarks: inventoryRemarks || 'Refer delivery and return note',
-      lessor_representative: agreement.lessor_representative_snapshot || { name: 'Authorized Officer' },
+      lessor_representative: {
+        ...(agreement.lessor_representative_snapshot || {}),
+        id: lessorOfficerId,
+        name: lessorOfficerName || 'Authorized Officer',
+        position: lessorOfficerDesignation || 'Authorized Officer',
+        nic: lessorOfficerNic,
+        address: lessorOfficerAddress || DEFAULT_LESSOR_BRANCH_ADDRESS,
+        signature_url: lessorSignatureUrl,
+        include_signature: includeLessorSignature,
+        signature_date:
+          agreement.lessor_representative_snapshot?.signature_date ||
+          agreement.agreement_date ||
+          new Date().toISOString().slice(0, 10),
+      },
       witnesses: agreement.witnesses_snapshot || { witness_1: {}, witness_2: {} },
       variables: {
         ...(agreement.agreement_variables_snapshot || {
@@ -1469,6 +1506,139 @@ function AmendAgreementModal({
                   ))}
                 </div>
               )}
+            </div>
+
+            <div className="sm:col-span-2 pt-3 border-t border-slate-800 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <label className="font-bold text-slate-200 block">
+                    Execution &amp; Signatories (Lessor &amp; Lessee 01 / 02)
+                  </label>
+                  <span className="text-[10px] text-slate-400">
+                    Customize authorized Lessor officer details, toggle Lessor digital signature, or attach optional Lessee signatures.
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {staffProfiles.length > 0 && (
+                    <select
+                      value={lessorOfficerId || ''}
+                      onChange={(e) => {
+                        const selected = staffProfiles.find((p: any) => p.id === e.target.value)
+                        if (selected) handleApplyStaffProfile(selected)
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-slate-200 text-[11px] font-semibold"
+                    >
+                      <option value="">Select Staff Officer...</option>
+                      {staffProfiles.map((p: any) => (
+                        <option key={p.id} value={p.id}>
+                          {p.full_name} {p.designation ? `(${p.designation})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  {currentOfficerProfile && (
+                    <button
+                      type="button"
+                      onClick={() => handleApplyStaffProfile(currentOfficerProfile)}
+                      className="px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-[11px] font-bold cursor-pointer"
+                    >
+                      Auto-fill from My Profile
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="font-bold text-slate-400 block mb-1 text-[10px]">Lessor Officer NIC</label>
+                  <input
+                    value={lessorOfficerNic}
+                    onChange={(e) => setLessorOfficerNic(e.target.value)}
+                    placeholder="e.g. 881843935V"
+                    className="w-full px-3 py-1.5 rounded-xl bg-slate-800 border border-slate-700 text-white font-mono text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-400 block mb-1 text-[10px]">Lessor Designation</label>
+                  <input
+                    value={lessorOfficerDesignation}
+                    onChange={(e) => setLessorOfficerDesignation(e.target.value)}
+                    placeholder="e.g. Technical Officer"
+                    className="w-full px-3 py-1.5 rounded-xl bg-slate-800 border border-slate-700 text-white text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-400 block mb-1 text-[10px]">Lessor Officer Name</label>
+                  <input
+                    value={lessorOfficerName}
+                    onChange={(e) => setLessorOfficerName(e.target.value)}
+                    className="w-full px-3 py-1.5 rounded-xl bg-slate-800 border border-slate-700 text-white font-bold text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-400 block mb-1 text-[10px]">Lessor / Branch Address</label>
+                  <input
+                    value={lessorOfficerAddress}
+                    onChange={(e) => setLessorOfficerAddress(e.target.value)}
+                    placeholder={DEFAULT_LESSOR_BRANCH_ADDRESS}
+                    className="w-full px-3 py-1.5 rounded-xl bg-slate-800 border border-slate-700 text-white text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-slate-800/60 border border-slate-700">
+                <div className="flex items-center gap-3">
+                  <div className="w-28 h-10 rounded-lg bg-white flex items-center justify-center p-1 overflow-hidden">
+                    {lessorSignatureUrl && includeLessorSignature ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={lessorSignatureUrl}
+                        alt="Lessor officer signature"
+                        className="max-h-full max-w-full object-contain"
+                      />
+                    ) : (
+                      <span className="text-[10px] text-slate-500 text-center leading-tight">
+                        {lessorSignatureUrl ? 'Wet-Ink Line' : 'No Signature'}
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-[10px] text-slate-400">
+                    {includeLessorSignature && lessorSignatureUrl
+                      ? 'Officer digital signature prints above dotted line.'
+                      : 'Blank dotted line for physical wet-ink signing.'}
+                  </span>
+                </div>
+                <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={includeLessorSignature}
+                    onChange={(e) => setIncludeLessorSignature(e.target.checked)}
+                    className="rounded border-slate-600 text-amber-400"
+                  />
+                  <span>Include Lessor Digital Signature</span>
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <SignatureUploadField
+                  compact
+                  label="The Lessee — 01 Signature (Optional)"
+                  helperText="Optional remote signature. Clear for manual pen signing."
+                  value={lessee1SignatureUrl}
+                  onChange={(url) => setLessee1SignatureUrl(url)}
+                  entityFolder="customers"
+                  entityId={`lessee1-${agreement.customer_id}`}
+                />
+                <SignatureUploadField
+                  compact
+                  label="The Lessee — 02 Signature (Optional)"
+                  helperText="Optional joint lessee signature. Clear for manual signing."
+                  value={lessee2SignatureUrl}
+                  onChange={(url) => setLessee2SignatureUrl(url)}
+                  entityFolder="customers"
+                  entityId={`lessee2-${agreement.customer_id}`}
+                />
+              </div>
             </div>
           </div>
 

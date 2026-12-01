@@ -121,6 +121,10 @@ export const MERGE_TAGS_USER_AGREEMENT: MergeTagDefinition[] = [
   { tag: '{{excess_km_rate}}', label: 'Excess Rate (Rs./Km)', category: 'financial', description: 'Legacy alias for Extra KM Charge per Km' },
 
   // Signatories & Notes
+  { tag: '{{lessor_officer_nic}}', label: 'Lessor Officer NIC', category: 'signatories', description: 'Logged-in Lessor officer NIC number' },
+  { tag: '{{lessor_officer_designation}}', label: 'Lessor Officer Designation', category: 'signatories', description: 'Logged-in Lessor officer job designation' },
+  { tag: '{{lessor_officer_name}}', label: 'Lessor Officer Name', category: 'signatories', description: 'Authorized Lessor officer full name' },
+  { tag: '{{lessor_officer_address}}', label: 'Lessor / Branch Address', category: 'signatories', description: 'Officer personal or company branch address' },
   { tag: '{{company_rep_name}}', label: 'Company Rep Name', category: 'signatories', description: 'Thennakoon Tours officer' },
   { tag: '{{company_rep_designation}}', label: 'Rep Designation', category: 'signatories', description: 'Officer designation' },
   { tag: '{{inventory_remarks}}', label: 'Inventory Remarks', category: 'notes', description: 'Vehicle handover inventory remarks' },
@@ -367,6 +371,24 @@ export function renderAgreementTemplate(
   }
   if ((!normalizedMap.permitted_drivers || normalizedMap.permitted_drivers === '—') && normalizedMap.nominated_drivers_block && normalizedMap.nominated_drivers_block !== '—') {
     normalizedMap.permitted_drivers = normalizedMap.nominated_drivers_block
+  }
+  if ((!normalizedMap.lessor_officer_name || normalizedMap.lessor_officer_name === '—') && normalizedMap.company_rep_name && normalizedMap.company_rep_name !== '—') {
+    normalizedMap.lessor_officer_name = normalizedMap.company_rep_name
+  }
+  if ((!normalizedMap.company_rep_name || normalizedMap.company_rep_name === '—') && normalizedMap.lessor_officer_name && normalizedMap.lessor_officer_name !== '—') {
+    normalizedMap.company_rep_name = normalizedMap.lessor_officer_name
+  }
+  if ((!normalizedMap.lessor_officer_designation || normalizedMap.lessor_officer_designation === '—') && normalizedMap.company_rep_designation && normalizedMap.company_rep_designation !== '—') {
+    normalizedMap.lessor_officer_designation = normalizedMap.company_rep_designation
+  }
+  if ((!normalizedMap.company_rep_designation || normalizedMap.company_rep_designation === '—') && normalizedMap.lessor_officer_designation && normalizedMap.lessor_officer_designation !== '—') {
+    normalizedMap.company_rep_designation = normalizedMap.lessor_officer_designation
+  }
+  if ((!normalizedMap.lessor_officer_nic || normalizedMap.lessor_officer_nic === '—') && normalizedMap.company_rep_nic && normalizedMap.company_rep_nic !== '—') {
+    normalizedMap.lessor_officer_nic = normalizedMap.company_rep_nic
+  }
+  if ((!normalizedMap.company_rep_nic || normalizedMap.company_rep_nic === '—') && normalizedMap.lessor_officer_nic && normalizedMap.lessor_officer_nic !== '—') {
+    normalizedMap.company_rep_nic = normalizedMap.lessor_officer_nic
   }
 
   // Regex matches {{tag}} or {{ tag }}

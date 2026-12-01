@@ -30,7 +30,7 @@ export default async function DocumentTemplatesPage({ searchParams }: PageProps)
 
   const { data: profile } = await supabase
     .from('profiles')
-    .select('full_name, role, designation, signature_url, is_active')
+    .select('full_name, role, designation, signature_url, nic, address, is_active')
     .eq('id', user.id)
     .single()
 
@@ -60,7 +60,7 @@ export default async function DocumentTemplatesPage({ searchParams }: PageProps)
     getAgreementTemplatesOverview(),
     supabase
       .from('company_settings')
-      .select('company_seal_url, letterhead_url, company_name, signature_url')
+      .select('company_seal_url, letterhead_url, company_name, signature_url, address')
       .limit(1)
       .maybeSingle(),
   ])
@@ -69,6 +69,8 @@ export default async function DocumentTemplatesPage({ searchParams }: PageProps)
   const previewBranding = {
     officerName: profile?.full_name || 'Authorized Officer',
     officerDesignation: profile?.designation || profile?.role?.replace(/_/g, ' ') || 'Management',
+    officerNic: profile?.nic || null,
+    officerAddress: profile?.address || companySettings?.address || null,
     officerSignatureUrl: profile?.signature_url || null,
     companySealUrl: companySettings?.company_seal_url || null,
     letterheadUrl: companySettings?.letterhead_url || '/documents/thennakoon-tours-letterhead.png',

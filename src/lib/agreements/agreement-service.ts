@@ -192,13 +192,13 @@ export async function getUserAgreementById(supabase: any, id: string) {
       .order('created_at', { ascending: false }),
     supabase
       .from('profiles')
-      .select('id, full_name, role, designation, signature_url')
+      .select('id, full_name, role, designation, nic, address, signature_url')
       .eq('is_active', true)
       .order('full_name', { ascending: true }),
     user?.id
       ? supabase
           .from('profiles')
-          .select('id, full_name, role, designation, signature_url')
+          .select('id, full_name, role, designation, nic, address, signature_url')
           .eq('id', user.id)
           .maybeSingle()
       : Promise.resolve({ data: null }),
@@ -207,6 +207,21 @@ export async function getUserAgreementById(supabase: any, id: string) {
   const staffList = staffRes || []
   if (ownProf && !staffList.some((p: any) => p.id === ownProf.id)) {
     staffList.unshift(ownProf)
+  }
+
+  let preparedByProfile =
+    staffList.find((p: any) => p.id === (agreement.lessor_officer_id || agreement.prepared_by)) || null
+  if (!preparedByProfile && (agreement.lessor_officer_id || agreement.prepared_by)) {
+    const targetOfficerId = agreement.lessor_officer_id || agreement.prepared_by
+    const { data: prepProf } = await supabase
+      .from('profiles')
+      .select('id, full_name, role, designation, nic, address, signature_url')
+      .eq('id', targetOfficerId)
+      .maybeSingle()
+    preparedByProfile = prepProf || null
+  }
+  if (preparedByProfile && !agreement.prepared_by_profile) {
+    agreement.prepared_by_profile = preparedByProfile
   }
 
   return {

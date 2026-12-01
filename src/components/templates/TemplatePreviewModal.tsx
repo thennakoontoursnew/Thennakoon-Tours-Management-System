@@ -379,6 +379,21 @@ export function TemplatePreviewModal({
               recipientRoleLabel={isOwner ? 'Signed by the VEHICLE OWNER' : 'Signed by THE LESSEE'}
               scheduleFallbackVars={!isOwner ? sampleVars : undefined}
               permittedDrivers={!isOwner ? SAMPLE_PERMITTED_DRIVERS : undefined}
+              executionBlock={
+                !isOwner
+                  ? {
+                      lessorOfficerId: null,
+                      lessorOfficerNic: sampleVars.lessor_officer_nic,
+                      lessorOfficerDesignation: sampleVars.lessor_officer_designation,
+                      lessorOfficerName: sampleVars.lessor_officer_name,
+                      lessorOfficerAddress: sampleVars.lessor_officer_address,
+                      lessorSignatureUrl: branding?.officerSignatureUrl || null,
+                      includeLessorSignature: Boolean(branding?.officerSignatureUrl),
+                      lessee1SignatureUrl: null,
+                      lessee2SignatureUrl: null,
+                    }
+                  : undefined
+              }
             />
           </div>
         )}

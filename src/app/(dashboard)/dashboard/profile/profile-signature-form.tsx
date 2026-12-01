@@ -13,6 +13,8 @@ interface ProfileSignatureFormProps {
     role: string
     phone: string | null
     designation: string | null
+    nic?: string | null
+    address?: string | null
     signature_url: string | null
   }
 }
@@ -31,6 +33,8 @@ export function ProfileSignatureForm({ profile }: ProfileSignatureFormProps) {
   const [fullName, setFullName] = useState(profile.full_name || '')
   const [phone, setPhone] = useState(profile.phone || '')
   const [designation, setDesignation] = useState(profile.designation || '')
+  const [nic, setNic] = useState(profile.nic || '')
+  const [address, setAddress] = useState(profile.address || '')
   const [currentSigUrl, setCurrentSigUrl] = useState<string | null>(profile.signature_url || null)
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
@@ -75,6 +79,8 @@ export function ProfileSignatureForm({ profile }: ProfileSignatureFormProps) {
       fd.append('full_name', fullName)
       fd.append('phone', phone)
       fd.append('designation', designation)
+      fd.append('nic', nic)
+      fd.append('address', address)
       if (removeSig) fd.append('remove_signature', 'true')
       if (selectedFile) fd.append('signature_file', selectedFile)
 
@@ -136,6 +142,30 @@ export function ProfileSignatureForm({ profile }: ProfileSignatureFormProps) {
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
             placeholder="+94 77 xxx xxxx"
+            className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-amber-400"
+          />
+        </div>
+        <div>
+          <label className="block text-xs font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1.5">
+            NIC Number (Printed under Lessor Execution)
+          </label>
+          <input
+            type="text"
+            value={nic}
+            onChange={(e) => setNic(e.target.value)}
+            placeholder="e.g. 881843935V"
+            className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white rounded-xl px-3.5 py-2.5 text-sm font-mono focus:outline-none focus:border-amber-400"
+          />
+        </div>
+        <div>
+          <label className="block text-xs font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1.5">
+            Address (Optional — defaults to Branch Address)
+          </label>
+          <input
+            type="text"
+            value={address}
+            onChange={(e) => setAddress(e.target.value)}
+            placeholder="146/5A, Dutugamunu Street, Kohuwala"
             className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-amber-400"
           />
         </div>
