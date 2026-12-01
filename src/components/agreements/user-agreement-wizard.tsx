@@ -22,6 +22,7 @@ import { UserAgreementFormData, validateUserAgreementData } from '@/lib/agreemen
 import { DEFAULT_LESSOR_BRANCH_ADDRESS } from '@/lib/agreements/schedule-utils'
 import { USER_AGREEMENT_VERSION } from '@/lib/agreements/templates/user-agreement-v1'
 import { SignatureUploadField } from '@/components/ui/signature-upload-field'
+import { WitnessesEditorPanel } from '@/components/agreements/witnesses-editor-panel'
 import { generateAndLockUserAgreement, createOrUpdateUserAgreementDraft } from '@/app/(dashboard)/dashboard/agreements/user-agreement-actions'
 
 interface UserAgreementWizardProps {
@@ -77,8 +78,8 @@ export function UserAgreementWizard({ initialData }: UserAgreementWizardProps) {
     { id: 'F', label: 'F. Permitted Drivers', badge: 'MANUAL' },
     { id: 'G', label: 'G. Pickup & Delivery', badge: 'MANUAL' },
     { id: 'H', label: 'H. Special Notes', badge: 'MANUAL' },
-    { id: 'I', label: 'I. Lessor Rep', badge: 'AUTO-FILLED' },
-    { id: 'J', label: 'J. Witnesses', badge: 'MANUAL' },
+    { id: 'I', label: 'I. Execution & Witnesses', badge: 'AUTO-FILLED' },
+    { id: 'J', label: 'J. Witnesses', badge: 'OPTIONAL' },
     { id: 'K', label: 'K. Review & Generate', badge: 'LOCKED TERMS' },
   ]
 
@@ -942,6 +943,40 @@ export function UserAgreementWizard({ initialData }: UserAgreementWizardProps) {
               </div>
             </div>
           </div>
+
+          <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-3">
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+              3. Witnesses (In the Presence of:)
+            </h3>
+            <WitnessesEditorPanel
+              witnesses={form.witnesses}
+              onChange={(nextWitnesses) => setForm({ ...form, witnesses: nextWitnesses })}
+              customerId={form.customer_id}
+              collapsible
+              defaultOpen={false}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* SECTION J: WITNESSES */}
+      {activeSection === 'J' && (
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-4 shadow-xs">
+          <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+            <h2 className="font-bold text-slate-900 dark:text-white text-sm">
+              J. Witnesses (In the Presence of: Witness 1 &amp; Witness 2)
+            </h2>
+            <span className="text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-500 px-2.5 py-0.5 rounded">
+              OPTIONAL — BLANK PRINTS DOTTED LINES
+            </span>
+          </div>
+
+          <WitnessesEditorPanel
+            witnesses={form.witnesses}
+            onChange={(nextWitnesses) => setForm({ ...form, witnesses: nextWitnesses })}
+            customerId={form.customer_id}
+            collapsible={false}
+          />
         </div>
       )}
 

@@ -145,6 +145,16 @@ export function formatPickupWindow(
 export const DEFAULT_LESSOR_BRANCH_ADDRESS =
   '146/5A, Dutugamunu Street, Caldera Gardens, Kohuwala, Sri Lanka'
 
+export const DEFAULT_WITNESS_DOTTED_LINE = '………………………………'
+
+export interface WitnessExecutionInfo {
+  name: string
+  idNo: string
+  address: string
+  mobile: string
+  signatureUrl: string | null
+}
+
 export interface UserAgreementExecutionBlock {
   lessorOfficerId: string | null
   lessorOfficerNic: string
@@ -155,12 +165,14 @@ export interface UserAgreementExecutionBlock {
   includeLessorSignature: boolean
   lessee1SignatureUrl: string | null
   lessee2SignatureUrl: string | null
+  witness1: WitnessExecutionInfo
+  witness2: WitnessExecutionInfo
 }
 
 /**
  * Resolves the Formal Execution & Signatories block data for a User Agreement
  * with deterministic precedence:
- * Dedicated columns -> lessor_representative/lessee snapshots -> prepared_by profile -> company_settings branch address.
+ * Dedicated columns -> lessor_representative/lessee/witnesses snapshots -> prepared_by profile -> company_settings branch address.
  */
 export function resolveUserAgreementExecutionBlock(
   agreement?: unknown,
@@ -171,6 +183,12 @@ export function resolveUserAgreementExecutionBlock(
   const agLessee = asRecord(ag.lessee_snapshot)
   const prof = asRecord(ag.prepared_by_profile)
   const cs = asRecord(companySettings)
+  const agWitnesses = asRecord(ag.witnesses_snapshot)
+  const w1Snap = asRecord(agWitnesses.witness_1)
+  const w2Snap = asRecord(agWitnesses.witness_2)
+  const agVars = asRecord(ag.agreement_variables_snapshot)
+  const varsW1 = asRecord(agVars.witness_1)
+  const varsW2 = asRecord(agVars.witness_2)
 
   const lessorOfficerId =
     firstString(ag.lessor_officer_id, rep.id, ag.prepared_by) || null
@@ -223,6 +241,36 @@ export function resolveUserAgreementExecutionBlock(
     firstString(ag.lessee_2_signature_url, agLessee.lessee_2_signature_url) ||
     null
 
+  const witness1: WitnessExecutionInfo = {
+    name: firstString(ag.witness_1_name, w1Snap.name, varsW1.name),
+    idNo: firstString(
+      ag.witness_1_id,
+      w1Snap.id_no,
+      w1Snap.identifier_no,
+      w1Snap.nic,
+      varsW1.id_no,
+      varsW1.nic
+    ),
+    address: firstString(ag.witness_1_address, w1Snap.address, varsW1.address),
+    mobile: firstString(ag.witness_1_mobile, w1Snap.mobile, varsW1.mobile),
+    signatureUrl: firstString(ag.witness_1_signature_url, w1Snap.signature_url) || null,
+  }
+
+  const witness2: WitnessExecutionInfo = {
+    name: firstString(ag.witness_2_name, w2Snap.name, varsW2.name),
+    idNo: firstString(
+      ag.witness_2_id,
+      w2Snap.id_no,
+      w2Snap.identifier_no,
+      w2Snap.nic,
+      varsW2.id_no,
+      varsW2.nic
+    ),
+    address: firstString(ag.witness_2_address, w2Snap.address, varsW2.address),
+    mobile: firstString(ag.witness_2_mobile, w2Snap.mobile, varsW2.mobile),
+    signatureUrl: firstString(ag.witness_2_signature_url, w2Snap.signature_url) || null,
+  }
+
   return {
     lessorOfficerId,
     lessorOfficerNic,
@@ -233,6 +281,8 @@ export function resolveUserAgreementExecutionBlock(
     includeLessorSignature,
     lessee1SignatureUrl,
     lessee2SignatureUrl,
+    witness1,
+    witness2,
   }
 }
 
@@ -263,6 +313,9 @@ export function buildUserScheduleTemplateVariables({
   const fdRental = asRecord(fd.rental)
   const fdPickup = asRecord(fd.pickup_delivery)
   const fdRep = asRecord(fd.lessor_representative)
+  const fdWitnesses = asRecord(fd.witnesses)
+  const fdW1 = asRecord(fdWitnesses.witness_1)
+  const fdW2 = asRecord(fdWitnesses.witness_2)
 
   const ag = asRecord(agreement)
   const agLessee = asRecord(ag.lessee_snapshot)
@@ -270,6 +323,9 @@ export function buildUserScheduleTemplateVariables({
   const agRental = asRecord(ag.rental_snapshot)
   const agPickup = asRecord(ag.pickup_delivery_snapshot)
   const agRep = asRecord(ag.lessor_representative_snapshot)
+  const agWitnesses = asRecord(ag.witnesses_snapshot)
+  const agW1 = asRecord(agWitnesses.witness_1)
+  const agW2 = asRecord(agWitnesses.witness_2)
   const cs = asRecord(companySettings)
   const cust = asRecord(customer ?? ag.customer)
   const veh = asRecord(vehicle ?? ag.vehicle)
@@ -628,6 +684,18 @@ export function buildUserScheduleTemplateVariables({
     company_rep_name: lessorOfficerName,
     company_rep_designation: lessorOfficerDesignation,
     company_rep_nic: lessorOfficerNic || '—',
+    witness_1_name: firstString(ag.witness_1_name, fdW1.name, agW1.name) || DEFAULT_WITNESS_DOTTED_LINE,
+    witness_1_id:
+      firstString(ag.witness_1_id, fdW1.id_no, fdW1.identifier_no, fdW1.nic, agW1.id_no, agW1.identifier_no, agW1.nic) ||
+      DEFAULT_WITNESS_DOTTED_LINE,
+    witness_1_address: firstString(ag.witness_1_address, fdW1.address, agW1.address) || DEFAULT_WITNESS_DOTTED_LINE,
+    witness_1_mobile: firstString(ag.witness_1_mobile, fdW1.mobile, agW1.mobile) || DEFAULT_WITNESS_DOTTED_LINE,
+    witness_2_name: firstString(ag.witness_2_name, fdW2.name, agW2.name) || DEFAULT_WITNESS_DOTTED_LINE,
+    witness_2_id:
+      firstString(ag.witness_2_id, fdW2.id_no, fdW2.identifier_no, fdW2.nic, agW2.id_no, agW2.identifier_no, agW2.nic) ||
+      DEFAULT_WITNESS_DOTTED_LINE,
+    witness_2_address: firstString(ag.witness_2_address, fdW2.address, agW2.address) || DEFAULT_WITNESS_DOTTED_LINE,
+    witness_2_mobile: firstString(ag.witness_2_mobile, fdW2.mobile, agW2.mobile) || DEFAULT_WITNESS_DOTTED_LINE,
   }
 }
 

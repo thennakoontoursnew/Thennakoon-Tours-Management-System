@@ -101,12 +101,14 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
       null
     : null
 
-  const [officerSigImg, sealImg, recipientSigImg, lessee1SigImg, lessee2SigImg] = await Promise.all([
+  const [officerSigImg, sealImg, recipientSigImg, lessee1SigImg, lessee2SigImg, witness1SigImg, witness2SigImg] = await Promise.all([
     loadPdfImageAsset(officerSigUrl),
     loadPdfImageAsset(sealUrl),
     loadPdfImageAsset(recipientSigUrl),
     loadPdfImageAsset(userExecution?.lessee1SignatureUrl || null),
     loadPdfImageAsset(userExecution?.lessee2SignatureUrl || null),
+    loadPdfImageAsset(userExecution?.witness1?.signatureUrl || null),
+    loadPdfImageAsset(userExecution?.witness2?.signatureUrl || null),
   ])
 
   let currentY = 17
@@ -507,6 +509,103 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
     doc.setTextColor(15, 23, 42)
     doc.text('The Lessee----01', leftColX, lesseeSigLineY + 4.8)
     doc.text('The Lessee----02', rightColX, lesseeSigLineY + 4.8)
+
+    // Witnesses Block ("In the Presence of: Witness 1 & Witness 2")
+    let witnessStartY = lesseeSigLineY + 14
+    const colTextWidth = 60
+    const estimateWitnessHeight = (w: typeof userExecution.witness1, hasSig: boolean) => {
+      const addrLines = w?.address
+        ? doc.splitTextToSize(sanitizePdfScheduleCell(w.address), colTextWidth).length
+        : 1
+      return 6 + (hasSig ? 10 : 5.5) + 5.5 + 5.5 + Math.max(5.5, addrLines * 4.4) + 5.5
+    }
+    const maxWitnessHeight =
+      7 +
+      Math.max(
+        estimateWitnessHeight(userExecution.witness1, Boolean(witness1SigImg)),
+        estimateWitnessHeight(userExecution.witness2, Boolean(witness2SigImg))
+      )
+
+    if (witnessStartY + maxWitnessHeight > pageBottomY) {
+      doc.addPage()
+      witnessStartY = topMarginOnNewPage
+    }
+
+    doc.setDrawColor(226, 232, 240)
+    doc.setLineWidth(0.25)
+    doc.line(marginLeft, witnessStartY - 3, rightX, witnessStartY - 3)
+
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(9.2)
+    doc.setTextColor(15, 23, 42)
+    doc.text('In the Presence of:', marginLeft, witnessStartY + 1.5)
+    const witnessColsTopY = witnessStartY + 7.5
+
+    const drawDottedAnswerLine = (x1: number, y: number, x2: number) => {
+      doc.setDrawColor(100, 116, 139)
+      doc.setLineWidth(0.28)
+      doc.setLineDashPattern([0.8, 0.9], 0)
+      doc.line(x1, y + 0.4, x2, y + 0.4)
+      doc.setLineDashPattern([], 0)
+    }
+
+    const witnessEntries: Array<[string, typeof userExecution.witness1, LoadedPdfImage | null, number]> = [
+      ['Witness 1', userExecution.witness1, witness1SigImg, leftColX],
+      ['Witness 2', userExecution.witness2, witness2SigImg, rightColX],
+    ]
+
+    for (const [wTitle, wData, wSigImg, colX] of witnessEntries) {
+      doc.setFont('helvetica', 'bold')
+      doc.setFontSize(8.8)
+      doc.setTextColor(15, 23, 42)
+      doc.text(wTitle, colX, witnessColsTopY)
+
+      let wRowY = witnessColsTopY + 5.2
+      const wColonX = colX + 18.5
+      const wValX = colX + 21.5
+      const wLineEndX = colX + 80
+
+      // Signature row
+      doc.setFont('helvetica', 'bold')
+      doc.setFontSize(8.2)
+      doc.setTextColor(30, 41, 59)
+      doc.text('Signature', colX, wRowY)
+      doc.text(':', wColonX, wRowY)
+      if (wSigImg) {
+        embedScaledImageAboveLine(doc, wSigImg, wValX, wRowY + 1.2, 38, 10, 0.3)
+        drawDottedAnswerLine(wValX, wRowY + 1.2, wLineEndX)
+        wRowY += 8.5
+      } else {
+        drawDottedAnswerLine(wValX, wRowY, wLineEndX)
+        wRowY += 5.4
+      }
+
+      const textFields: Array<[string, string]> = [
+        ['Name', wData?.name || ''],
+        ['ID No.', wData?.idNo || ''],
+        ['Address', wData?.address || ''],
+        ['Mobile No', wData?.mobile || ''],
+      ]
+
+      for (const [fLabel, fVal] of textFields) {
+        doc.setFont('helvetica', 'bold')
+        doc.setFontSize(8.2)
+        doc.setTextColor(30, 41, 59)
+        doc.text(fLabel, colX, wRowY)
+        doc.text(':', wColonX, wRowY)
+
+        if (fVal) {
+          doc.setFont('helvetica', 'normal')
+          doc.setTextColor(15, 23, 42)
+          const wrapped = doc.splitTextToSize(sanitizePdfScheduleCell(fVal), colTextWidth)
+          doc.text(wrapped, wValX, wRowY)
+          wRowY += Math.max(5.2, wrapped.length * 4.2)
+        } else {
+          drawDottedAnswerLine(wValX, wRowY, wLineEndX)
+          wRowY += 5.4
+        }
+      }
+    }
   } else {
     if (currentY + 40 > pageBottomY) {
       doc.addPage()

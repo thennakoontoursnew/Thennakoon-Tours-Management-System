@@ -391,6 +391,8 @@ export function TemplatePreviewModal({
                       includeLessorSignature: Boolean(branding?.officerSignatureUrl),
                       lessee1SignatureUrl: null,
                       lessee2SignatureUrl: null,
+                      witness1: { name: '', idNo: '', address: '', mobile: '', signatureUrl: null },
+                      witness2: { name: '', idNo: '', address: '', mobile: '', signatureUrl: null },
                     }
                   : undefined
               }

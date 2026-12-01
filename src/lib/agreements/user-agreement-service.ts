@@ -110,8 +110,8 @@ export interface UserAgreementFormData {
 
   // Section J: Witnesses
   witnesses: {
-    witness_1: { name: string; address?: string; mobile?: string }
-    witness_2: { name: string; address?: string; mobile?: string }
+    witness_1: { name: string; id_no?: string; address?: string; mobile?: string; signature_url?: string | null }
+    witness_2: { name: string; id_no?: string; address?: string; mobile?: string; signature_url?: string | null }
   }
 
   // Section K: Configurable Agreement Variables
@@ -314,8 +314,8 @@ export async function getInitialUserAgreementFormData(
     },
 
     witnesses: {
-      witness_1: { name: '', address: '', mobile: '' },
-      witness_2: { name: '', address: '', mobile: '' },
+      witness_1: { name: '', id_no: '', address: '', mobile: '', signature_url: null },
+      witness_2: { name: '', id_no: '', address: '', mobile: '', signature_url: null },
     },
 
     // Audited monetary values from official source template

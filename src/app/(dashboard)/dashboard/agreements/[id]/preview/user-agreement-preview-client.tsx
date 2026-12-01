@@ -47,6 +47,7 @@ import {
   type PermittedDriver,
 } from '@/lib/agreements/schedule-utils'
 import { SignatureUploadField } from '@/components/ui/signature-upload-field'
+import { WitnessesEditorPanel, type WitnessesFormGroup } from '@/components/agreements/witnesses-editor-panel'
 import {
   formatMonthName,
   formatOrdinalDay,
@@ -151,6 +152,16 @@ export function UserAgreementPreviewClient({
             : agreement.include_lessor_signature,
         lessee_1_signature_url: selectedVersion.lessee_1_signature_url ?? agreement.lessee_1_signature_url,
         lessee_2_signature_url: selectedVersion.lessee_2_signature_url ?? agreement.lessee_2_signature_url,
+        witness_1_name: selectedVersion.witness_1_name ?? agreement.witness_1_name,
+        witness_1_id: selectedVersion.witness_1_id ?? agreement.witness_1_id,
+        witness_1_address: selectedVersion.witness_1_address ?? agreement.witness_1_address,
+        witness_1_mobile: selectedVersion.witness_1_mobile ?? agreement.witness_1_mobile,
+        witness_1_signature_url: selectedVersion.witness_1_signature_url ?? agreement.witness_1_signature_url,
+        witness_2_name: selectedVersion.witness_2_name ?? agreement.witness_2_name,
+        witness_2_id: selectedVersion.witness_2_id ?? agreement.witness_2_id,
+        witness_2_address: selectedVersion.witness_2_address ?? agreement.witness_2_address,
+        witness_2_mobile: selectedVersion.witness_2_mobile ?? agreement.witness_2_mobile,
+        witness_2_signature_url: selectedVersion.witness_2_signature_url ?? agreement.witness_2_signature_url,
         special_notes: selectedVersion.special_notes ?? agreement.special_notes,
       }
     : agreement
@@ -454,7 +465,6 @@ function V1UserAgreementContent({ agreement, customer, vehicle, companySettings 
   const rental = agreement.rental_snapshot || {}
   const variables = agreement.agreement_variables_snapshot || {}
   const drivers = resolveAgreementPermittedDrivers(agreement)
-  const witnesses = agreement.witnesses_snapshot || {}
   const companySealUrl = companySettings?.company_seal_url || null
 
   const lesseeName = lessee.company_name || lessee.full_name || 'Lessee'
@@ -765,26 +775,9 @@ function V1UserAgreementContent({ agreement, customer, vehicle, companySettings 
 
 
 
-      {/* WITNESSES SECTION */}
-      <div className="pt-8 border-t border-slate-950 space-y-4 text-xs break-inside-avoid page-break-inside-avoid">
-        <h3 className="font-bold text-slate-950 uppercase tracking-wide">In the Presence of:</h3>
-        <div className="grid grid-cols-2 gap-12">
-          <div className="border border-slate-950 p-4 space-y-1.5">
-            <p className="font-bold text-slate-950 uppercase">Witness 1</p>
-            <p>Signature: ........................................</p>
-            <p>Name: {witnesses.witness_1?.name || '........................................'}</p>
-            <p>Address: {witnesses.witness_1?.address || '........................................'}</p>
-            <p>Mobile No: {witnesses.witness_1?.mobile || '........................................'}</p>
-          </div>
-          <div className="border border-slate-950 p-4 space-y-1.5">
-            <p className="font-bold text-slate-950 uppercase">Witness 2</p>
-            <p>Signature: ........................................</p>
-            <p>Name: {witnesses.witness_2?.name || '........................................'}</p>
-            <p>Address: {witnesses.witness_2?.address || '........................................'}</p>
-            <p>Mobile No: {witnesses.witness_2?.mobile || '........................................'}</p>
-          </div>
-        </div>
-        <p className="pt-4 text-slate-950 font-bold text-xs text-center">
+      {/* CLOSING ATTESTATION */}
+      <div className="pt-4 text-xs break-inside-avoid page-break-inside-avoid">
+        <p className="text-slate-950 font-bold text-center">
           Sign before us on this {formatDateLegal(agreement.agreement_date || new Date())} at Kohuwala/Thennakoon Tours head office.
         </p>
       </div>
@@ -1010,6 +1003,34 @@ function AmendAgreementModal({
   const [lessee2SignatureUrl, setLessee2SignatureUrl] = useState<string | null>(
     initialExecution.lessee2SignatureUrl
   )
+  const [witnesses, setWitnesses] = useState<WitnessesFormGroup>({
+    witness_1: {
+      name: initialExecution.witness1.name,
+      id_no: initialExecution.witness1.idNo,
+      address: initialExecution.witness1.address,
+      mobile: initialExecution.witness1.mobile,
+      signature_url: initialExecution.witness1.signatureUrl,
+    },
+    witness_2: {
+      name: initialExecution.witness2.name,
+      id_no: initialExecution.witness2.idNo,
+      address: initialExecution.witness2.address,
+      mobile: initialExecution.witness2.mobile,
+      signature_url: initialExecution.witness2.signatureUrl,
+    },
+  })
+  const hasAnyInitialWitness = Boolean(
+    initialExecution.witness1.name ||
+      initialExecution.witness1.idNo ||
+      initialExecution.witness1.address ||
+      initialExecution.witness1.mobile ||
+      initialExecution.witness1.signatureUrl ||
+      initialExecution.witness2.name ||
+      initialExecution.witness2.idNo ||
+      initialExecution.witness2.address ||
+      initialExecution.witness2.mobile ||
+      initialExecution.witness2.signatureUrl
+  )
 
   const handleApplyStaffProfile = (prof: any) => {
     if (!prof) return
@@ -1102,7 +1123,7 @@ function AmendAgreementModal({
           agreement.agreement_date ||
           new Date().toISOString().slice(0, 10),
       },
-      witnesses: agreement.witnesses_snapshot || { witness_1: {}, witness_2: {} },
+      witnesses,
       variables: {
         ...(agreement.agreement_variables_snapshot || {
           minor_repair_limit: 13500,
@@ -1637,6 +1658,17 @@ function AmendAgreementModal({
                   onChange={(url) => setLessee2SignatureUrl(url)}
                   entityFolder="customers"
                   entityId={`lessee2-${agreement.customer_id}`}
+                />
+              </div>
+
+              <div className="pt-2">
+                <WitnessesEditorPanel
+                  witnesses={witnesses}
+                  onChange={setWitnesses}
+                  customerId={agreement.customer_id}
+                  variant="dark"
+                  collapsible
+                  defaultOpen={hasAnyInitialWitness}
                 />
               </div>
             </div>
