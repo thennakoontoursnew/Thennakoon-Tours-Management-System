@@ -512,12 +512,12 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
 
     // Witnesses Block ("In the Presence of: Witness 1 & Witness 2")
     let witnessStartY = lesseeSigLineY + 14
-    const colTextWidth = 60
+    const colTextWidth = 57
     const estimateWitnessHeight = (w: typeof userExecution.witness1, hasSig: boolean) => {
       const addrLines = w?.address
         ? doc.splitTextToSize(sanitizePdfScheduleCell(w.address), colTextWidth).length
         : 1
-      return 6 + (hasSig ? 10 : 5.5) + 5.5 + 5.5 + Math.max(5.5, addrLines * 4.4) + 5.5
+      return 7.5 + (hasSig ? 11 : 10) + 8.5 + 8.5 + Math.max(8.5, addrLines * 4.5 + 3.5) + 8.5
     }
     const maxWitnessHeight =
       7 +
@@ -539,13 +539,13 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
     doc.setFontSize(9.2)
     doc.setTextColor(15, 23, 42)
     doc.text('In the Presence of:', marginLeft, witnessStartY + 1.5)
-    const witnessColsTopY = witnessStartY + 7.5
+    const witnessColsTopY = witnessStartY + 8
 
-    const drawDottedAnswerLine = (x1: number, y: number, x2: number) => {
+    const drawUniformWitnessLine = (lineStartX: number, lineY: number, lineEndX: number) => {
       doc.setDrawColor(100, 116, 139)
       doc.setLineWidth(0.28)
-      doc.setLineDashPattern([0.8, 0.9], 0)
-      doc.line(x1, y + 0.4, x2, y + 0.4)
+      doc.setLineDashPattern([0.8, 0.8], 0)
+      doc.line(lineStartX, lineY, lineEndX, lineY)
       doc.setLineDashPattern([], 0)
     }
 
@@ -560,10 +560,10 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
       doc.setTextColor(15, 23, 42)
       doc.text(wTitle, colX, witnessColsTopY)
 
-      let wRowY = witnessColsTopY + 5.2
+      let wRowY = witnessColsTopY + 7.5
       const wColonX = colX + 18.5
-      const wValX = colX + 21.5
-      const wLineEndX = colX + 80
+      const lineStartX = colX + 21.5
+      const lineEndX = colX + 78
 
       // Signature row
       doc.setFont('helvetica', 'bold')
@@ -572,12 +572,12 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
       doc.text('Signature', colX, wRowY)
       doc.text(':', wColonX, wRowY)
       if (wSigImg) {
-        embedScaledImageAboveLine(doc, wSigImg, wValX, wRowY + 1.2, 38, 10, 0.3)
-        drawDottedAnswerLine(wValX, wRowY + 1.2, wLineEndX)
-        wRowY += 8.5
+        embedScaledImageAboveLine(doc, wSigImg, lineStartX, wRowY + 0.8, 38, 10, 0.3)
+        drawUniformWitnessLine(lineStartX, wRowY + 0.8, lineEndX)
+        wRowY += 11
       } else {
-        drawDottedAnswerLine(wValX, wRowY, wLineEndX)
-        wRowY += 5.4
+        drawUniformWitnessLine(lineStartX, wRowY + 0.5, lineEndX)
+        wRowY += 10
       }
 
       const textFields: Array<[string, string]> = [
@@ -598,11 +598,11 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
           doc.setFont('helvetica', 'normal')
           doc.setTextColor(15, 23, 42)
           const wrapped = doc.splitTextToSize(sanitizePdfScheduleCell(fVal), colTextWidth)
-          doc.text(wrapped, wValX, wRowY)
-          wRowY += Math.max(5.2, wrapped.length * 4.2)
+          doc.text(wrapped, lineStartX, wRowY)
+          wRowY += Math.max(8.5, wrapped.length * 4.5 + 3.5)
         } else {
-          drawDottedAnswerLine(wValX, wRowY, wLineEndX)
-          wRowY += 5.4
+          drawUniformWitnessLine(lineStartX, wRowY + 0.5, lineEndX)
+          wRowY += 8.5
         }
       }
     }

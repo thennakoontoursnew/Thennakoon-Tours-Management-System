@@ -8,7 +8,6 @@ import {
   PermittedDriver,
   UserAgreementExecutionBlock,
   WitnessExecutionInfo,
-  DEFAULT_WITNESS_DOTTED_LINE,
   isScheduleSectionTitle,
   extractScheduleTableRows,
   isPermittedDriversSection,
@@ -118,51 +117,69 @@ export function UserExecutionSignatoryStrip({
       </div>
 
       {/* Witnesses Section ("In the Presence of:") */}
-      <div className="pt-4 border-t border-slate-200 space-y-3 avoid-break [break-inside:avoid] [page-break-inside:avoid]">
+      <div className="pt-5 border-t border-slate-200 space-y-4 avoid-break [break-inside:avoid] [page-break-inside:avoid]">
         <p className="font-bold text-slate-950 text-[12.5px]">In the Presence of:</p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-10">
           {([
             ['Witness 1', execution.witness1],
             ['Witness 2', execution.witness2],
-          ] as Array<[string, WitnessExecutionInfo]>).map(([title, w]) => (
-            <div
-              key={title}
-              className="space-y-1.5 avoid-break [break-inside:avoid] [page-break-inside:avoid]"
-            >
-              <p className="font-bold text-slate-950 text-[12px]">{title}</p>
-              <div className="grid grid-cols-[78px_10px_1fr] gap-y-1.5 items-baseline text-[12px]">
-                <span className="font-semibold text-slate-900">Signature</span>
-                <span className="font-semibold text-slate-900">:</span>
-                <span className="text-slate-800">
-                  {w?.signatureUrl ? (
-                    <img
-                      src={w.signatureUrl}
-                      alt={`${title} Signature`}
-                      className="h-[34px] max-w-[140px] object-contain object-left -mb-1"
-                    />
-                  ) : (
-                    DEFAULT_WITNESS_DOTTED_LINE
-                  )}
-                </span>
+          ] as Array<[string, WitnessExecutionInfo]>).map(([title, w]) => {
+            const blankLine = (
+              <span className="inline-block w-48 sm:w-56 max-w-full border-b border-dotted border-slate-500 h-4 align-bottom" />
+            )
 
-                <span className="font-semibold text-slate-900">Name</span>
-                <span className="font-semibold text-slate-900">:</span>
-                <span className="text-slate-950">{w?.name || DEFAULT_WITNESS_DOTTED_LINE}</span>
+            return (
+              <div
+                key={title}
+                className="space-y-3 avoid-break [break-inside:avoid] [page-break-inside:avoid]"
+              >
+                <p className="font-bold text-slate-950 text-[12px]">{title}</p>
+                <div className="space-y-3.5 text-[12px]">
+                  <div className="grid grid-cols-[78px_10px_1fr] items-end pt-2">
+                    <span className="font-semibold text-slate-900">Signature</span>
+                    <span className="font-semibold text-slate-900">:</span>
+                    <span>
+                      {w?.signatureUrl ? (
+                        <img
+                          src={w.signatureUrl}
+                          alt={`${title} Signature`}
+                          className="h-[34px] max-w-[140px] object-contain object-left -mb-1"
+                        />
+                      ) : (
+                        blankLine
+                      )}
+                    </span>
+                  </div>
 
-                <span className="font-semibold text-slate-900">ID No.</span>
-                <span className="font-semibold text-slate-900">:</span>
-                <span className="font-mono text-slate-950">{w?.idNo || DEFAULT_WITNESS_DOTTED_LINE}</span>
+                  <div className="grid grid-cols-[78px_10px_1fr] items-end">
+                    <span className="font-semibold text-slate-900">Name</span>
+                    <span className="font-semibold text-slate-900">:</span>
+                    <span className="text-slate-950">{w?.name ? w.name : blankLine}</span>
+                  </div>
 
-                <span className="font-semibold text-slate-900">Address</span>
-                <span className="font-semibold text-slate-900">:</span>
-                <span className="text-slate-900">{w?.address || DEFAULT_WITNESS_DOTTED_LINE}</span>
+                  <div className="grid grid-cols-[78px_10px_1fr] items-end">
+                    <span className="font-semibold text-slate-900">ID No.</span>
+                    <span className="font-semibold text-slate-900">:</span>
+                    <span className={w?.idNo ? 'font-mono text-slate-950' : ''}>
+                      {w?.idNo ? w.idNo : blankLine}
+                    </span>
+                  </div>
 
-                <span className="font-semibold text-slate-900">Mobile No</span>
-                <span className="font-semibold text-slate-900">:</span>
-                <span className="text-slate-900">{w?.mobile || DEFAULT_WITNESS_DOTTED_LINE}</span>
+                  <div className="grid grid-cols-[78px_10px_1fr] items-end">
+                    <span className="font-semibold text-slate-900">Address</span>
+                    <span className="font-semibold text-slate-900">:</span>
+                    <span className="text-slate-900">{w?.address ? w.address : blankLine}</span>
+                  </div>
+
+                  <div className="grid grid-cols-[78px_10px_1fr] items-end">
+                    <span className="font-semibold text-slate-900">Mobile No</span>
+                    <span className="font-semibold text-slate-900">:</span>
+                    <span className="text-slate-900">{w?.mobile ? w.mobile : blankLine}</span>
+                  </div>
+                </div>
               </div>
-            </div>
-          ))}
+            )
+          })}
         </div>
       </div>
     </div>
