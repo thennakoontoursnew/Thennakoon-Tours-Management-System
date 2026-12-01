@@ -1,5 +1,6 @@
 import type { AgreementSection } from '@/lib/agreements/section-template-renderer'
 import {
+  SAMPLE_PERMITTED_DRIVERS,
   isExtensionTemplateType,
   isOwnerTemplateType,
   resolveSampleTemplateSections,
@@ -118,6 +119,8 @@ export async function downloadSampleTemplatePdf({
     pickup_fee: 0,
     pickup_within_business_hours: false,
     inventory_remarks: 'Refer delivery and return note',
+    nominated_drivers: isOwner ? [] : SAMPLE_PERMITTED_DRIVERS,
+    nominated_drivers_snapshot: isOwner ? [] : SAMPLE_PERMITTED_DRIVERS,
     prepared_by_profile: {
       signature_url: branding?.officerSignatureUrl || null,
     },

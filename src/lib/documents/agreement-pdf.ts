@@ -18,6 +18,9 @@ import {
   extractScheduleTableRows,
   formatScheduleRowDisplayValue,
   isScheduleSectionTitle,
+  isPermittedDriversSection,
+  extractPermittedDriversContent,
+  resolveAgreementPermittedDrivers,
 } from '@/lib/agreements/schedule-utils'
 import { drawRichPdfBlocks } from './pdf-rich-text'
 
@@ -198,6 +201,7 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
   const scheduleFallbackVars = isOwner
     ? undefined
     : buildUserScheduleTemplateVariables({ agreement })
+  const agreementDrivers = isOwner ? undefined : resolveAgreementPermittedDrivers(agreement)
 
   if (snapshotSections.length > 0) {
     for (const sec of snapshotSections) {
@@ -213,11 +217,15 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
       }
 
       const isSchedule = isScheduleSectionTitle(sec.title, sec.is_schedule)
+      const isDrivers =
+        !isOwner &&
+        !isSchedule &&
+        isPermittedDriversSection(sec.title, sec.body)
       const resolvedSecTitle = replaceResidualMileageTagsInText(sec.title || '', mileageVars)
       const resolvedSecBody = replaceResidualMileageTagsInText(sec.body || '', mileageVars)
 
       // Keep heading paired with at least the start of its body / schedule (break-after: avoid)
-      const headingMinHeight = isSchedule ? 28 : 18
+      const headingMinHeight = isSchedule || isDrivers ? 28 : 18
       if (currentY + headingMinHeight > pageBottomY) {
         doc.addPage()
         currentY = topMarginOnNewPage
@@ -232,6 +240,72 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
         doc.setLineWidth(0.25)
         doc.line(marginLeft, currentY + 1.6, rightX, currentY + 1.6)
         currentY += 6
+      }
+
+      if (isDrivers) {
+        const { introText, drivers } = extractPermittedDriversContent(
+          resolvedSecBody,
+          agreementDrivers
+        )
+        doc.setFont('helvetica', 'bold')
+        doc.setFontSize(9)
+        doc.setTextColor(15, 23, 42)
+        const introLines = doc.splitTextToSize(sanitizePdfScheduleCell(introText), contentWidth)
+        for (const line of introLines) {
+          if (currentY + 5 > pageBottomY) {
+            doc.addPage()
+            currentY = topMarginOnNewPage
+          }
+          doc.text(String(line), marginLeft, currentY)
+          currentY += 4.6
+        }
+        currentY += 1.5
+
+        if (drivers.length > 0) {
+          autoTable(doc, {
+            startY: currentY,
+            margin: {
+              left: marginLeft,
+              right: marginRight,
+              top: topMarginOnNewPage,
+              bottom: bottomMargin,
+            },
+            tableWidth: contentWidth,
+            theme: 'grid',
+            styles: {
+              font: 'helvetica',
+              fontSize: 8.6,
+              cellPadding: { top: 2.2, right: 3.5, bottom: 2.2, left: 3.5 },
+              textColor: [30, 41, 59],
+              lineColor: [203, 213, 225],
+              lineWidth: 0.25,
+              valign: 'middle',
+              overflow: 'linebreak',
+            },
+            columnStyles: {
+              0: { cellWidth: contentWidth * 0.56, fillColor: [248, 250, 252] },
+              1: { cellWidth: contentWidth * 0.44, fillColor: [255, 255, 255] },
+            },
+            body: drivers.map((d) => [
+              `Driver Name : ${sanitizePdfScheduleCell(d.name || '-')}`,
+              `Driving license Number : ${sanitizePdfScheduleCell(d.license_number || '-')}`,
+            ]),
+            showHead: 'never',
+          })
+          const finalAutoY = (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY
+          currentY = (finalAutoY ?? currentY) + 5
+        } else {
+          if (currentY + 6 > pageBottomY) {
+            doc.addPage()
+            currentY = topMarginOnNewPage
+          }
+          doc.setFont('helvetica', 'italic')
+          doc.setFontSize(8.8)
+          doc.setTextColor(71, 85, 105)
+          doc.text('None (Lessee Only)', marginLeft, currentY)
+          currentY += 6
+        }
+        continue
       }
 
       if (isSchedule) {

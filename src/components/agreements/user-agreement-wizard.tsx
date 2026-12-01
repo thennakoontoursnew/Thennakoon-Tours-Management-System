@@ -15,6 +15,8 @@ import {
   Lock,
   ArrowRight,
   AlertTriangle,
+  Plus,
+  Trash2,
 } from 'lucide-react'
 import { UserAgreementFormData, validateUserAgreementData } from '@/lib/agreements/user-agreement-service'
 import { USER_AGREEMENT_VERSION } from '@/lib/agreements/templates/user-agreement-v1'
@@ -70,7 +72,7 @@ export function UserAgreementWizard({ initialData }: UserAgreementWizardProps) {
     { id: 'C', label: 'C. Vehicle Info', badge: 'AUTO-FILLED' },
     { id: 'D', label: 'D. Rental Info', badge: 'AUTO-FILLED' },
     { id: 'E', label: 'E. Charges & Deposit', badge: 'AUTO-FILLED' },
-    { id: 'F', label: 'F. Nominated Drivers', badge: 'MANUAL' },
+    { id: 'F', label: 'F. Permitted Drivers', badge: 'MANUAL' },
     { id: 'G', label: 'G. Pickup & Delivery', badge: 'MANUAL' },
     { id: 'H', label: 'H. Special Notes', badge: 'MANUAL' },
     { id: 'I', label: 'I. Lessor Rep', badge: 'AUTO-FILLED' },
@@ -485,54 +487,100 @@ export function UserAgreementWizard({ initialData }: UserAgreementWizardProps) {
         </div>
       )}
 
-      {/* SECTION F: NOMINATED DRIVERS */}
+      {/* SECTION F: PERMITTED / ADDITIONAL DRIVERS */}
       {activeSection === 'F' && (
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-4 shadow-xs">
-          <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-            <h2 className="font-bold text-slate-900 dark:text-white text-sm">F. Nominated Driver(s)</h2>
-            <span className="text-[10px] font-bold bg-blue-500/10 text-blue-600 px-2.5 py-0.5 rounded">MANUAL / SCHEDULE</span>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
+            <div>
+              <h2 className="font-bold text-slate-900 dark:text-white text-sm">
+                F. Permitted / Additional Drivers (Special Note)
+              </h2>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Addition to vehicle user, only following drivers will be permitted to drive the vehicle.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] font-bold bg-blue-500/10 text-blue-600 px-2.5 py-0.5 rounded">
+                SPECIAL NOTE
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  setForm({
+                    ...form,
+                    nominated_drivers: [
+                      ...(form.nominated_drivers || []),
+                      { name: '', license_number: '' },
+                    ],
+                  })
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs transition-colors cursor-pointer shadow-xs"
+              >
+                <Plus size={14} />
+                Add Driver
+              </button>
+            </div>
           </div>
 
-          {(form.nominated_drivers || []).map((d, idx) => (
-            <div key={idx} className="p-3.5 rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-850/30 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-              <div>
-                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Driver Name</label>
-                <input
-                  value={d.name}
-                  onChange={(e) => {
-                    const list = [...form.nominated_drivers]
-                    list[idx].name = e.target.value
-                    setForm({ ...form, nominated_drivers: list })
-                  }}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-bold"
-                />
-              </div>
-              <div>
-                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Driving License Number</label>
-                <input
-                  value={d.license_number}
-                  onChange={(e) => {
-                    const list = [...form.nominated_drivers]
-                    list[idx].license_number = e.target.value
-                    setForm({ ...form, nominated_drivers: list })
-                  }}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-mono"
-                />
-              </div>
-              <div>
-                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Driver Mobile</label>
-                <input
-                  value={d.mobile || ''}
-                  onChange={(e) => {
-                    const list = [...form.nominated_drivers]
-                    list[idx].mobile = e.target.value
-                    setForm({ ...form, nominated_drivers: list })
-                  }}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
-                />
-              </div>
+          {!form.nominated_drivers || form.nominated_drivers.length === 0 ? (
+            <div className="p-4 rounded-xl border border-dashed border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/30 text-xs text-slate-500 dark:text-slate-400 text-center">
+              No additional drivers added (<strong className="text-slate-700 dark:text-slate-200">None (Lessee Only)</strong>). Click{' '}
+              <strong className="text-amber-600">+ Add Driver</strong> above if additional drivers should be permitted.
             </div>
-          ))}
+          ) : (
+            <div className="space-y-3">
+              {form.nominated_drivers.map((d, idx) => (
+                <div
+                  key={idx}
+                  className="p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-850/30 grid grid-cols-1 sm:grid-cols-12 gap-3 text-xs items-end"
+                >
+                  <div className="sm:col-span-6">
+                    <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                      Driver Name
+                    </label>
+                    <input
+                      value={d.name}
+                      onChange={(e) => {
+                        const list = [...form.nominated_drivers]
+                        list[idx] = { ...list[idx], name: e.target.value }
+                        setForm({ ...form, nominated_drivers: list })
+                      }}
+                      placeholder="e.g. Sandun Janaka Dissanayaka"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-bold"
+                    />
+                  </div>
+                  <div className="sm:col-span-5">
+                    <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                      Driving license Number
+                    </label>
+                    <input
+                      value={d.license_number}
+                      onChange={(e) => {
+                        const list = [...form.nominated_drivers]
+                        list[idx] = { ...list[idx], license_number: e.target.value }
+                        setForm({ ...form, nominated_drivers: list })
+                      }}
+                      placeholder="e.g. B1237740"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-mono"
+                    />
+                  </div>
+                  <div className="sm:col-span-1 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const list = form.nominated_drivers.filter((_, i) => i !== idx)
+                        setForm({ ...form, nominated_drivers: list })
+                      }}
+                      title="Remove driver"
+                      className="p-2 rounded-xl border border-rose-200 dark:border-rose-900/50 bg-rose-50 dark:bg-rose-950/30 text-rose-600 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-900/40 cursor-pointer transition-colors"
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

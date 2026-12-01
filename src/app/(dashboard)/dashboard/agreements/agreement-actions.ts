@@ -9,7 +9,11 @@ import {
   formatOrdinalDay,
   formatYearOnly,
 } from '@/lib/utils/formatters'
-import { buildUserScheduleTemplateVariables } from '@/lib/agreements/schedule-utils'
+import {
+  buildUserScheduleTemplateVariables,
+  formatPermittedDriversBlockHtml,
+  normalizePermittedDrivers,
+} from '@/lib/agreements/schedule-utils'
 import {
   renderAgreementTemplate,
   DEFAULT_OWNER_AGREEMENT_TEMPLATE_BODY,
@@ -121,6 +125,8 @@ export async function createAgreementFromBooking(bookingId: string) {
       : 'Authorized Officer'
 
     const userDateSource = initialForm.agreement_date || b.rental_start_at
+    const cleanDrivers = normalizePermittedDrivers(initialForm.nominated_drivers)
+    const driversBlockHtml = formatPermittedDriversBlockHtml(cleanDrivers)
     const scheduleVars = buildUserScheduleTemplateVariables({
       formData: initialForm,
       customer: b.customer,
@@ -128,6 +134,8 @@ export async function createAgreementFromBooking(bookingId: string) {
     })
     const userVariables: Record<string, string> = {
       ...scheduleVars,
+      nominated_drivers_block: driversBlockHtml,
+      permitted_drivers: driversBlockHtml,
       agreement_number: initialForm.agreement_number,
       agreement_date: initialForm.agreement_date,
       agreement_day: formatOrdinalDay(userDateSource),
@@ -169,9 +177,13 @@ export async function createAgreementFromBooking(bookingId: string) {
       lessee_snapshot: initialForm.lessee,
       vehicle_snapshot: initialForm.vehicle,
       rental_snapshot: initialForm.rental,
-      agreement_variables_snapshot: initialForm.variables,
+      agreement_variables_snapshot: {
+        ...initialForm.variables,
+        nominated_drivers: cleanDrivers,
+      },
       company_snapshot: { name: 'Thennakoon Tours (Pvt) Ltd', reg_no: USER_AGREEMENT_COMPANY_REG_NO },
-      nominated_drivers_snapshot: initialForm.nominated_drivers,
+      nominated_drivers: cleanDrivers,
+      nominated_drivers_snapshot: cleanDrivers,
       witnesses_snapshot: initialForm.witnesses,
       lessor_representative_snapshot: initialForm.lessor_representative,
       pickup_delivery_snapshot: initialForm.pickup_delivery,

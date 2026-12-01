@@ -19,7 +19,11 @@ import {
   formatOrdinalDay,
   formatYearOnly,
 } from '@/lib/utils/formatters'
-import { buildUserScheduleTemplateVariables } from '@/lib/agreements/schedule-utils'
+import {
+  buildUserScheduleTemplateVariables,
+  formatPermittedDriversBlockHtml,
+  normalizePermittedDrivers,
+} from '@/lib/agreements/schedule-utils'
 
 async function resolveUserAgreementSnapshots(
   supabase: Awaited<ReturnType<typeof createClient>>,
@@ -47,10 +51,18 @@ async function resolveUserAgreementSnapshots(
   const allowedKmPerDay = Number(formData.rental?.allowed_km_per_day ?? 100)
   const extraKmCharge = Number(formData.rental?.extra_km_rate ?? 75)
   const totalDays = Number(formData.rental_period_days || 1)
-  const scheduleVars = buildUserScheduleTemplateVariables({ formData })
+  const cleanDrivers = normalizePermittedDrivers(formData.nominated_drivers)
+  const normalizedFormData: UserAgreementFormData = {
+    ...formData,
+    nominated_drivers: cleanDrivers,
+  }
+  const scheduleVars = buildUserScheduleTemplateVariables({ formData: normalizedFormData })
+  const driversBlockHtml = formatPermittedDriversBlockHtml(cleanDrivers)
 
   const userVariables: Record<string, string> = {
     ...scheduleVars,
+    nominated_drivers_block: driversBlockHtml,
+    permitted_drivers: driversBlockHtml,
     agreement_number: formData.agreement_number || '',
     agreement_date: formData.agreement_date || '',
     agreement_day: formatOrdinalDay(dateSource),
@@ -94,6 +106,7 @@ async function resolveUserAgreementSnapshots(
     allowedKmPerDay,
     extraKmCharge,
     paymentDueDate: scheduleVars.payment_due_date,
+    cleanDrivers,
   }
 }
 
@@ -126,9 +139,11 @@ export async function createOrUpdateUserAgreementDraft(formData: UserAgreementFo
       agreement_variables_snapshot: {
         ...formData.variables,
         allowed_km_per_day: snapshotRes.allowedKmPerDay,
+        nominated_drivers: snapshotRes.cleanDrivers,
       },
       company_snapshot: { name: 'Thennakoon Tours (Pvt) Ltd', reg_no: USER_AGREEMENT_COMPANY_REG_NO },
-      nominated_drivers_snapshot: formData.nominated_drivers,
+      nominated_drivers: snapshotRes.cleanDrivers,
+      nominated_drivers_snapshot: snapshotRes.cleanDrivers,
       witnesses_snapshot: formData.witnesses,
       lessor_representative_snapshot: formData.lessor_representative,
       pickup_delivery_snapshot: formData.pickup_delivery,
@@ -253,6 +268,7 @@ export async function generateAndLockUserAgreement(formData: UserAgreementFormDa
         rental_snapshot: locked.rental_snapshot,
         agreement_variables_snapshot: locked.agreement_variables_snapshot,
         company_snapshot: locked.company_snapshot,
+        nominated_drivers: locked.nominated_drivers || [],
         nominated_drivers_snapshot: locked.nominated_drivers_snapshot,
         witnesses_snapshot: locked.witnesses_snapshot,
         lessor_representative_snapshot: locked.lessor_representative_snapshot,
@@ -329,6 +345,7 @@ export async function amendUserAgreementAction(
         rental_snapshot: currentAgr.rental_snapshot,
         agreement_variables_snapshot: currentAgr.agreement_variables_snapshot,
         company_snapshot: currentAgr.company_snapshot,
+        nominated_drivers: currentAgr.nominated_drivers || [],
         nominated_drivers_snapshot: currentAgr.nominated_drivers_snapshot,
         witnesses_snapshot: currentAgr.witnesses_snapshot,
         lessor_representative_snapshot: currentAgr.lessor_representative_snapshot,
@@ -359,9 +376,11 @@ export async function amendUserAgreementAction(
       agreement_variables_snapshot: {
         ...formData.variables,
         allowed_km_per_day: snapshotRes.allowedKmPerDay,
+        nominated_drivers: snapshotRes.cleanDrivers,
       },
       company_snapshot: { name: 'Thennakoon Tours (Pvt) Ltd', reg_no: USER_AGREEMENT_COMPANY_REG_NO },
-      nominated_drivers_snapshot: formData.nominated_drivers,
+      nominated_drivers: snapshotRes.cleanDrivers,
+      nominated_drivers_snapshot: snapshotRes.cleanDrivers,
       witnesses_snapshot: formData.witnesses,
       lessor_representative_snapshot: formData.lessor_representative,
       pickup_delivery_snapshot: formData.pickup_delivery,
@@ -415,9 +434,14 @@ export async function amendUserAgreementAction(
       lessee_snapshot: formData.lessee,
       vehicle_snapshot: formData.vehicle,
       rental_snapshot: formData.rental,
-      agreement_variables_snapshot: formData.variables,
+      agreement_variables_snapshot: {
+        ...formData.variables,
+        allowed_km_per_day: snapshotRes.allowedKmPerDay,
+        nominated_drivers: snapshotRes.cleanDrivers,
+      },
       company_snapshot: { name: 'Thennakoon Tours (Pvt) Ltd', reg_no: USER_AGREEMENT_COMPANY_REG_NO },
-      nominated_drivers_snapshot: formData.nominated_drivers,
+      nominated_drivers: snapshotRes.cleanDrivers,
+      nominated_drivers_snapshot: snapshotRes.cleanDrivers,
       witnesses_snapshot: formData.witnesses,
       lessor_representative_snapshot: formData.lessor_representative,
       pickup_delivery_snapshot: formData.pickup_delivery,

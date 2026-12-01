@@ -7,6 +7,14 @@ export interface ScheduleTableRow {
   pickupChecked?: boolean
 }
 
+export interface PermittedDriver {
+  name: string
+  license_number: string
+  identifier_no?: string
+  address?: string
+  mobile?: string
+}
+
 type UnknownRecord = Record<string, unknown>
 
 function asRecord(val: unknown): UnknownRecord {
@@ -368,6 +376,15 @@ export function buildUserScheduleTemplateVariables({
     firstString(fd.inventory_remarks, ag.inventory_remarks) ||
     'Refer delivery and return note'
 
+  const permittedDrivers = normalizePermittedDrivers(
+    Array.isArray(fd.nominated_drivers)
+      ? fd.nominated_drivers
+      : Array.isArray(ag.nominated_drivers) && ag.nominated_drivers.length > 0
+      ? ag.nominated_drivers
+      : ag.nominated_drivers_snapshot
+  )
+  const permittedDriversBlock = formatPermittedDriversBlockHtml(permittedDrivers)
+
   const lesseeName =
     firstString(
       fdLessee.company_name,
@@ -475,6 +492,8 @@ export function buildUserScheduleTemplateVariables({
     pickup_within_business_hours: String(pickupChecked),
     advance_paid: advancePaidStr,
     inventory_remarks: inventoryRemarks,
+    nominated_drivers_block: permittedDriversBlock,
+    permitted_drivers: permittedDriversBlock,
   }
 }
 
@@ -1009,4 +1028,217 @@ export function formatScheduleRowDisplayValue(row: ScheduleTableRow): string {
     return `${row.value}   |   ${row.secondaryValue}`
   }
   return row.value
+}
+
+function escapeBasicHtml(input: string): string {
+  return input
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+}
+
+/**
+ * Normalizes any raw permitted/additional drivers input into a clean list
+ * of `{ name, license_number, ... }` entries, filtering out completely empty rows.
+ */
+export function normalizePermittedDrivers(input: unknown): PermittedDriver[] {
+  let rawList: unknown = input
+  if (typeof rawList === 'string') {
+    try {
+      rawList = JSON.parse(rawList)
+    } catch {
+      return []
+    }
+  }
+  if (!Array.isArray(rawList)) return []
+
+  const drivers: PermittedDriver[] = []
+  for (const item of rawList) {
+    if (!item || typeof item !== 'object') continue
+    const rec = item as Record<string, unknown>
+    const name = typeof rec.name === 'string' ? rec.name.trim() : ''
+    const licenseNumber =
+      typeof rec.license_number === 'string'
+        ? rec.license_number.trim()
+        : typeof rec.dl_number === 'string'
+        ? rec.dl_number.trim()
+        : ''
+    if (!name && !licenseNumber) continue
+    drivers.push({
+      name,
+      license_number: licenseNumber,
+      identifier_no: typeof rec.identifier_no === 'string' ? rec.identifier_no.trim() : undefined,
+      address: typeof rec.address === 'string' ? rec.address.trim() : undefined,
+      mobile: typeof rec.mobile === 'string' ? rec.mobile.trim() : undefined,
+    })
+  }
+  return drivers
+}
+
+/**
+ * Resolves stored permitted drivers from a rental_agreements record,
+ * checking `nominated_drivers`, `nominated_drivers_snapshot`, and `agreement_variables_snapshot`.
+ */
+export function resolveAgreementPermittedDrivers(agreement: unknown): PermittedDriver[] {
+  const ag = asRecord(agreement)
+  if (Array.isArray(ag.nominated_drivers) && ag.nominated_drivers.length > 0) {
+    return normalizePermittedDrivers(ag.nominated_drivers)
+  }
+  const varsSnap = asRecord(ag.agreement_variables_snapshot)
+  if (Array.isArray(varsSnap.nominated_drivers)) {
+    return normalizePermittedDrivers(varsSnap.nominated_drivers)
+  }
+  if (Array.isArray(ag.nominated_drivers_snapshot) && ag.nominated_drivers_snapshot.length > 0) {
+    return normalizePermittedDrivers(ag.nominated_drivers_snapshot)
+  }
+  return []
+}
+
+/**
+ * Formats permitted/additional drivers as sanitized-safe HTML for `{{nominated_drivers_block}}`.
+ */
+export function formatPermittedDriversBlockHtml(drivers: PermittedDriver[]): string {
+  const cleaned = normalizePermittedDrivers(drivers)
+  if (cleaned.length === 0) {
+    return '<p><i>None (Lessee Only)</i></p>'
+  }
+  return cleaned
+    .map(
+      (d) =>
+        `<p><b>Driver Name :</b> ${escapeBasicHtml(d.name || '—')} &nbsp;|&nbsp; <b>Driving license Number :</b> ${escapeBasicHtml(d.license_number || '—')}</p>`
+    )
+    .join('\n')
+}
+
+export function isPermittedDriversSection(title?: string | null, body?: string | null): boolean {
+  const rawBody = body || ''
+  if (/\{\{\s*(?:nominated_drivers_block|permitted_drivers)\s*\}\}/i.test(rawBody)) {
+    return true
+  }
+  if (
+    /addition\s+to(?:\s*:\s*&\s*from\s+to)?\s+vehicle\s+user|only\s+following\s+drivers\s+will\s+be\s+permitted/i.test(
+      rawBody.replace(/\s+/g, ' ')
+    )
+  ) {
+    return true
+  }
+  const cleanedTitle = (title || '').trim()
+  if (
+    /^(?:special\s+note|permitted\s*(?:\/|&)?\s*additional\s+drivers|nominated\s+drivers)\s*:?$/i.test(
+      cleanedTitle
+    ) &&
+    !/\{\{\s*special_notes\s*\}\}/i.test(rawBody)
+  ) {
+    return true
+  }
+  return false
+}
+
+export interface ExtractedPermittedDriversSection {
+  introText: string
+  drivers: PermittedDriver[]
+}
+
+/**
+ * Extracts the intro line and driver pairs from a Special Note / Permitted Drivers section,
+ * falling back cleanly to structured `externalDrivers` when legacy templates have blank lines
+ * or omit `{{nominated_drivers_block}}`.
+ */
+export function extractPermittedDriversContent(
+  body: string,
+  externalDrivers?: PermittedDriver[]
+): ExtractedPermittedDriversSection {
+  const lines = extractRawLines(body || '')
+    .map((item) => (typeof item === 'string' ? item : `${item.label}: ${item.value}`))
+    .map((line) => line.trim())
+    .filter(Boolean)
+
+  const introLines: string[] = []
+  const bodyDrivers: PermittedDriver[] = []
+  let pendingDriver: PermittedDriver | null = null
+
+  for (const line of lines) {
+    if (/^\{\{\s*(?:nominated_drivers_block|permitted_drivers)\s*\}\}$/i.test(line)) {
+      continue
+    }
+    if (/^None\s*\(Lessee\s+Only\)$/i.test(line)) {
+      continue
+    }
+
+    // Combined format: "Driver Name : X | Driving license Number : Y"
+    const combinedMatch = line.match(
+      /^Driver\s*Name\s*:\s*([\s\S]*?)\s*\|\s*Driving\s*licen[cs]e\s*Number\s*:\s*([\s\S]*)$/i
+    )
+    if (combinedMatch) {
+      const name = combinedMatch[1].trim()
+      const license = combinedMatch[2].trim()
+      if ((name && name !== '—') || (license && license !== '—')) {
+        bodyDrivers.push({
+          name: name === '—' ? '' : name,
+          license_number: license === '—' ? '' : license,
+        })
+      }
+      pendingDriver = null
+      continue
+    }
+
+    const nameMatch = line.match(/^Driver\s*Name\s*:\s*([\s\S]*)$/i)
+    if (nameMatch) {
+      if (pendingDriver && (pendingDriver.name || pendingDriver.license_number)) {
+        bodyDrivers.push(pendingDriver)
+      }
+      const rawName = nameMatch[1].trim()
+      pendingDriver = {
+        name: rawName === '—' ? '' : rawName,
+        license_number: '',
+      }
+      continue
+    }
+
+    const dlMatch = line.match(/^Driving\s*licen[cs]e\s*Number\s*:\s*([\s\S]*)$/i)
+    if (dlMatch) {
+      const rawDl = dlMatch[1].trim()
+      const cleanDl = rawDl === '—' ? '' : rawDl
+      if (pendingDriver) {
+        pendingDriver.license_number = cleanDl
+        if (pendingDriver.name || pendingDriver.license_number) {
+          bodyDrivers.push(pendingDriver)
+        }
+        pendingDriver = null
+      } else if (cleanDl) {
+        bodyDrivers.push({ name: '', license_number: cleanDl })
+      }
+      continue
+    }
+
+    // Remove inline tokens if embedded in intro sentence
+    const cleanedIntro = line
+      .replace(/\{\{\s*(?:nominated_drivers_block|permitted_drivers)\s*\}\}/gi, '')
+      .trim()
+    if (cleanedIntro) {
+      introLines.push(cleanedIntro)
+    }
+  }
+
+  if (pendingDriver && (pendingDriver.name || pendingDriver.license_number)) {
+    bodyDrivers.push(pendingDriver)
+  }
+
+  const defaultIntro =
+    'Addition to vehicle user, only following drivers will be permitted to drive the vehicle,'
+  const rawIntro = introLines.join(' ').replace(/\s+/g, ' ').trim()
+  const introText = rawIntro
+    ? rawIntro.replace(/^Addition\s+To\s*:\s*&\s*From\s+to\s+vehicle\s+user/i, 'Addition to vehicle user')
+    : defaultIntro
+
+  const drivers =
+    externalDrivers !== undefined
+      ? normalizePermittedDrivers(externalDrivers)
+      : bodyDrivers
+
+  return {
+    introText,
+    drivers,
+  }
 }

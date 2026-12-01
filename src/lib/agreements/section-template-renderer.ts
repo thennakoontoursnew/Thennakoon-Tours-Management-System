@@ -279,8 +279,15 @@ Now it is hereby agreed between The Lessor and The Lessee as follows:`,
 </ul>`,
   },
   {
-    id: 'sec_user_signatories',
+    id: 'sec_user_permitted_drivers',
     order: 9,
+    title: 'SPECIAL NOTE',
+    body: `<p><b>Special Note: Addition to vehicle user, only following drivers will be permitted to drive the vehicle,</b></p>
+<p>{{nominated_drivers_block}}</p>`,
+  },
+  {
+    id: 'sec_user_signatories',
+    order: 10,
     title: 'SIGNATORIES',
     is_signatories: true,
     body: `For and on behalf of THENNAKOON TOURS (PVT) LTD:

@@ -2,6 +2,15 @@ import {
   resolveAgreementSections,
   type AgreementSection,
 } from './section-template-renderer'
+import {
+  formatPermittedDriversBlockHtml,
+  type PermittedDriver,
+} from './schedule-utils'
+
+export const SAMPLE_PERMITTED_DRIVERS: PermittedDriver[] = [
+  { name: 'Sandun Janaka Dissanayaka', license_number: 'B1237740' },
+  { name: 'Jayathu Pathmasha Hewage', license_number: 'B5087391' },
+]
 
 export interface SampleTemplateBranding {
   officerName?: string
@@ -132,6 +141,8 @@ export function getSampleTemplateVariables(
 
     // Notes
     inventory_remarks: 'Refer delivery and return note',
+    nominated_drivers_block: formatPermittedDriversBlockHtml(SAMPLE_PERMITTED_DRIVERS),
+    permitted_drivers: formatPermittedDriversBlockHtml(SAMPLE_PERMITTED_DRIVERS),
     special_remarks: 'Routine maintenance and inspection scheduled every 5,000 Km.',
     special_notes: 'Vehicle must be returned with a full tank of Diesel.',
     custom_notes:

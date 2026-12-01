@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom'
 import { Download, Eye, FileText, Loader2, Printer, X } from 'lucide-react'
 import type { AgreementSection } from '@/lib/agreements/section-template-renderer'
 import {
+  SAMPLE_PERMITTED_DRIVERS,
   getSampleTemplateVariables,
   isExtensionTemplateType,
   isOwnerTemplateType,
@@ -421,6 +422,7 @@ export function TemplatePreviewModal({
               recipientName={sampleVars.recipient_name}
               recipientRoleLabel={isOwner ? 'Signed by the VEHICLE OWNER' : 'Signed by THE LESSEE'}
               scheduleFallbackVars={!isOwner ? sampleVars : undefined}
+              permittedDrivers={!isOwner ? SAMPLE_PERMITTED_DRIVERS : undefined}
             />
           </div>
         )}

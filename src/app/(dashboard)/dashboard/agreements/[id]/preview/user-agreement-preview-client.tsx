@@ -13,6 +13,8 @@ import {
   X,
   CheckCircle2,
   Lock,
+  Plus,
+  Trash2,
 } from 'lucide-react'
 import {
   USER_AGREEMENT_PREAMBLE,
@@ -38,6 +40,9 @@ import {
   buildUserScheduleTemplateVariables,
   formatPickupWindow,
   formatScheduleOrdinalDay,
+  normalizePermittedDrivers,
+  resolveAgreementPermittedDrivers,
+  type PermittedDriver,
 } from '@/lib/agreements/schedule-utils'
 import {
   formatMonthName,
@@ -127,6 +132,7 @@ export function UserAgreementPreviewClient({
         vehicle_snapshot: selectedVersion.vehicle_snapshot || agreement.vehicle_snapshot,
         rental_snapshot: selectedVersion.rental_snapshot || agreement.rental_snapshot,
         agreement_variables_snapshot: selectedVersion.agreement_variables_snapshot || agreement.agreement_variables_snapshot,
+        nominated_drivers: selectedVersion.nominated_drivers ?? agreement.nominated_drivers,
         nominated_drivers_snapshot: selectedVersion.nominated_drivers_snapshot || agreement.nominated_drivers_snapshot,
         witnesses_snapshot: selectedVersion.witnesses_snapshot || agreement.witnesses_snapshot,
         lessor_representative_snapshot: selectedVersion.lessor_representative_snapshot || agreement.lessor_representative_snapshot,
@@ -387,6 +393,7 @@ export function UserAgreementDocument({
     vehicle,
     booking,
   })
+  const permittedDrivers = resolveAgreementPermittedDrivers(agreement)
   const resolvedSections: AgreementSection[] | null =
     agreement.rendered_sections_snapshot && Array.isArray(agreement.rendered_sections_snapshot)
       ? replaceResidualMileageTagsInSections(
@@ -423,6 +430,7 @@ export function UserAgreementDocument({
           recipientName={lesseeDisplayName}
           recipientRoleLabel="Signed by THE LESSEE"
           scheduleFallbackVars={scheduleFallbackVars}
+          permittedDrivers={permittedDrivers}
         />
       ) : resolvedContent ? (
         <LegalDocumentViewer
@@ -434,6 +442,7 @@ export function UserAgreementDocument({
           recipientName={lesseeDisplayName}
           recipientRoleLabel="Signed by THE LESSEE"
           scheduleFallbackVars={scheduleFallbackVars}
+          permittedDrivers={permittedDrivers}
         />
       ) : isV1 ? (
         <V1UserAgreementContent
@@ -466,7 +475,7 @@ function V1UserAgreementContent({ agreement, customer, vehicle, companySettings 
   const veh = agreement.vehicle_snapshot || vehicle || {}
   const rental = agreement.rental_snapshot || {}
   const variables = agreement.agreement_variables_snapshot || {}
-  const drivers = agreement.nominated_drivers_snapshot || []
+  const drivers = resolveAgreementPermittedDrivers(agreement)
   const witnesses = agreement.witnesses_snapshot || {}
   const lessorRep = agreement.lessor_representative_snapshot || {}
   const companyRepSignatureUrl = agreement?.company_signature_path || lessorRep?.signature_url || null
@@ -759,13 +768,11 @@ function V1UserAgreementContent({ agreement, customer, vehicle, companySettings 
                 </tr>
               ))
             ) : (
-              [1, 2].map((idx) => (
-                <tr key={idx} className="border-b border-slate-300">
-                  <td className="p-2 font-mono text-slate-700 border-r border-slate-300">........................................</td>
-                  <td className="p-2 font-mono text-slate-700 border-r border-slate-300">........................................</td>
-                  <td className="p-2 font-mono text-slate-700">........................................</td>
-                </tr>
-              ))
+              <tr className="border-b border-slate-300">
+                <td colSpan={3} className="p-2 italic text-slate-600">
+                  None (Lessee Only)
+                </td>
+              </tr>
             )}
           </tbody>
         </table>
@@ -1038,6 +1045,9 @@ function AmendAgreementModal({
     agreement.inventory_remarks || 'Refer delivery and return note'
   )
   const [specialNotes, setSpecialNotes] = useState(agreement.special_notes || '')
+  const [nominatedDrivers, setNominatedDrivers] = useState<PermittedDriver[]>(() =>
+    resolveAgreementPermittedDrivers(agreement)
+  )
 
   const handleSaveAmendment = async () => {
     if (!amendmentReason.trim()) {
@@ -1089,7 +1099,7 @@ function AmendAgreementModal({
         allowed_km_per_day: Number(allowedKmPerDay),
         extra_km_rate: Number(extraKmRate),
       },
-      nominated_drivers: agreement.nominated_drivers_snapshot || [],
+      nominated_drivers: normalizePermittedDrivers(nominatedDrivers),
       pickup_delivery: {
         ...(agreement.pickup_delivery_snapshot || { pickup_location: 'Kohuwala, Sri Lanka', dropoff_location: 'Kohuwala, Sri Lanka' }),
         delivery_fee_to: deliveryLocation,
@@ -1418,6 +1428,91 @@ function AmendAgreementModal({
                 onChange={(e) => setSpecialNotes(e.target.value)}
                 className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-white"
               />
+            </div>
+
+            <div className="sm:col-span-2 pt-2 border-t border-slate-800 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <label className="font-bold text-slate-200 block">
+                    Permitted / Additional Drivers (Special Note)
+                  </label>
+                  <span className="text-[10px] text-slate-400">
+                    Addition to vehicle user, only following drivers will be permitted to drive the vehicle.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setNominatedDrivers([
+                      ...nominatedDrivers,
+                      { name: '', license_number: '' },
+                    ])
+                  }
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-[11px] cursor-pointer"
+                >
+                  <Plus size={13} />
+                  Add Driver
+                </button>
+              </div>
+
+              {nominatedDrivers.length === 0 ? (
+                <div className="p-3 rounded-xl border border-dashed border-slate-700 bg-slate-800/40 text-[11px] text-slate-400 text-center">
+                  No additional drivers (<strong className="text-slate-200">None (Lessee Only)</strong>). Click{' '}
+                  <strong className="text-amber-400">+ Add Driver</strong> to permit additional drivers.
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {nominatedDrivers.map((drv, idx) => (
+                    <div
+                      key={idx}
+                      className="grid grid-cols-1 sm:grid-cols-12 gap-2 p-2.5 rounded-xl bg-slate-800/70 border border-slate-700 items-end"
+                    >
+                      <div className="sm:col-span-6">
+                        <label className="font-bold text-slate-400 block mb-1 text-[10px]">
+                          Driver Name
+                        </label>
+                        <input
+                          value={drv.name}
+                          onChange={(e) => {
+                            const updated = [...nominatedDrivers]
+                            updated[idx] = { ...updated[idx], name: e.target.value }
+                            setNominatedDrivers(updated)
+                          }}
+                          placeholder="e.g. Sandun Janaka Dissanayaka"
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white text-xs font-semibold"
+                        />
+                      </div>
+                      <div className="sm:col-span-5">
+                        <label className="font-bold text-slate-400 block mb-1 text-[10px]">
+                          Driving license Number
+                        </label>
+                        <input
+                          value={drv.license_number}
+                          onChange={(e) => {
+                            const updated = [...nominatedDrivers]
+                            updated[idx] = { ...updated[idx], license_number: e.target.value }
+                            setNominatedDrivers(updated)
+                          }}
+                          placeholder="e.g. B1237740"
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white font-mono text-xs"
+                        />
+                      </div>
+                      <div className="sm:col-span-1 flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setNominatedDrivers(nominatedDrivers.filter((_, i) => i !== idx))
+                          }
+                          title="Remove driver"
+                          className="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-400 cursor-pointer"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 

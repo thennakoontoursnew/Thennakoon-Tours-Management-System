@@ -124,6 +124,8 @@ export const MERGE_TAGS_USER_AGREEMENT: MergeTagDefinition[] = [
   { tag: '{{company_rep_name}}', label: 'Company Rep Name', category: 'signatories', description: 'Thennakoon Tours officer' },
   { tag: '{{company_rep_designation}}', label: 'Rep Designation', category: 'signatories', description: 'Officer designation' },
   { tag: '{{inventory_remarks}}', label: 'Inventory Remarks', category: 'notes', description: 'Vehicle handover inventory remarks' },
+  { tag: '{{nominated_drivers_block}}', label: 'Permitted / Additional Drivers', category: 'notes', description: 'Repeatable list of permitted/additional drivers (Name & D/L)' },
+  { tag: '{{permitted_drivers}}', label: 'Permitted Drivers (Alias)', category: 'notes', description: 'Alias for {{nominated_drivers_block}}' },
   { tag: '{{special_notes}}', label: 'Special Conditions', category: 'notes', description: 'Custom notes or special conditions' },
 ]
 
@@ -359,6 +361,12 @@ export function renderAgreementTemplate(
   }
   if ((!normalizedMap.rental_end || normalizedMap.rental_end === '—') && normalizedMap.end_date && normalizedMap.end_date !== '—') {
     normalizedMap.rental_end = normalizedMap.end_date
+  }
+  if ((!normalizedMap.nominated_drivers_block || normalizedMap.nominated_drivers_block === '—') && normalizedMap.permitted_drivers && normalizedMap.permitted_drivers !== '—') {
+    normalizedMap.nominated_drivers_block = normalizedMap.permitted_drivers
+  }
+  if ((!normalizedMap.permitted_drivers || normalizedMap.permitted_drivers === '—') && normalizedMap.nominated_drivers_block && normalizedMap.nominated_drivers_block !== '—') {
+    normalizedMap.permitted_drivers = normalizedMap.nominated_drivers_block
   }
 
   // Regex matches {{tag}} or {{ tag }}

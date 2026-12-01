@@ -271,15 +271,7 @@ export async function getInitialUserAgreementFormData(
       pickup_fee: booking.pickup_fee || 0,
     },
 
-    nominated_drivers: [
-      {
-        name: customer.full_name || 'Lessee',
-        identifier_no: identifierNo,
-        license_number: customer.driving_license_number || 'N/A',
-        address: customer.address || '',
-        mobile: customer.mobile || '',
-      },
-    ],
+    nominated_drivers: [],
 
     pickup_delivery: {
       pickup_location: booking.pickup_location || 'Kohuwala, Sri Lanka',

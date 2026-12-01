@@ -5,8 +5,11 @@ import { AgreementSection } from './section-template-renderer'
 import { containsHtmlFormatting, sanitizeRichHtml } from './rich-text-utils'
 import {
   ScheduleTableRow,
+  PermittedDriver,
   isScheduleSectionTitle,
   extractScheduleTableRows,
+  isPermittedDriversSection,
+  extractPermittedDriversContent,
 } from './schedule-utils'
 
 interface LegalDocumentViewerProps {
@@ -19,6 +22,7 @@ interface LegalDocumentViewerProps {
   recipientName?: string | null
   recipientRoleLabel?: string
   scheduleFallbackVars?: Record<string, string>
+  permittedDrivers?: PermittedDriver[]
 }
 
 /**
@@ -35,6 +39,7 @@ export function LegalDocumentViewer({
   recipientName,
   recipientRoleLabel = 'Authorized Signatory',
   scheduleFallbackVars,
+  permittedDrivers,
 }: LegalDocumentViewerProps) {
   const renderSignatoriesVisualStrip = () => (
     <div className="mt-4 pt-3 grid grid-cols-2 gap-10 font-sans text-[12px] text-slate-900 avoid-break [break-inside:avoid] [page-break-inside:avoid]">
@@ -92,6 +97,7 @@ export function LegalDocumentViewer({
             sec.is_signatories ||
             (sec.title && (sec.title.toUpperCase().includes('SIGNATOR') || sec.title.toUpperCase().includes('WITNESS')))
           const isSchedule = isScheduleSectionTitle(sec.title, sec.is_schedule)
+          const isDrivers = !isSchedule && isPermittedDriversSection(sec.title, sec.body)
 
           return (
             <div
@@ -99,7 +105,7 @@ export function LegalDocumentViewer({
               className={`space-y-2 text-justify ${
                 isSignatories
                   ? 'pt-3 avoid-break [break-inside:avoid] [page-break-inside:avoid]'
-                  : isSchedule
+                  : isSchedule || isDrivers
                   ? 'pt-3'
                   : ''
               }`}
@@ -110,7 +116,13 @@ export function LegalDocumentViewer({
                 </h2>
               )}
               {isSignatories && renderSignatoriesVisualStrip()}
-              {renderSectionBody(sec.body, Boolean(isSchedule), scheduleFallbackVars)}
+              {renderSectionBody(
+                sec.body,
+                Boolean(isSchedule),
+                scheduleFallbackVars,
+                isDrivers,
+                permittedDrivers
+              )}
             </div>
           )
         })}
@@ -137,6 +149,7 @@ export function LegalDocumentViewer({
 
           const isSignatories = heading.toUpperCase().includes('SIGNATOR') || heading.toUpperCase().includes('WITNESS')
           const isSchedule = isScheduleSectionTitle(heading)
+          const isDrivers = !isSchedule && isPermittedDriversSection(heading, body)
 
           return (
             <div
@@ -144,7 +157,7 @@ export function LegalDocumentViewer({
               className={`space-y-2 text-justify ${
                 isSignatories
                   ? 'pt-3 avoid-break [break-inside:avoid] [page-break-inside:avoid]'
-                  : isSchedule
+                  : isSchedule || isDrivers
                   ? 'pt-3'
                   : ''
               }`}
@@ -153,7 +166,7 @@ export function LegalDocumentViewer({
                 {heading}
               </h2>
               {isSignatories && renderSignatoriesVisualStrip()}
-              {renderSectionBody(body, isSchedule, scheduleFallbackVars)}
+              {renderSectionBody(body, isSchedule, scheduleFallbackVars, isDrivers, permittedDrivers)}
             </div>
           )
         }
@@ -217,10 +230,44 @@ function renderScheduleTable(rows: ScheduleTableRow[]) {
   )
 }
 
+function renderPermittedDriversBlock(
+  introText: string,
+  drivers: PermittedDriver[]
+) {
+  return (
+    <div className="my-2 space-y-2.5 font-sans text-[12.5px] text-slate-900">
+      <p className="font-bold text-slate-900 leading-snug">{introText}</p>
+      {drivers.length > 0 ? (
+        <div className="space-y-1.5">
+          {drivers.map((d, idx) => (
+            <div
+              key={idx}
+              className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 px-3 py-2 rounded border border-slate-200 bg-slate-50/70 avoid-break [break-inside:avoid] [page-break-inside:avoid]"
+            >
+              <div className="flex flex-wrap gap-1.5">
+                <span className="font-bold text-slate-800">Driver Name :</span>
+                <span className="text-slate-900">{d.name || '—'}</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                <span className="font-bold text-slate-800">Driving license Number :</span>
+                <span className="font-mono text-slate-900">{d.license_number || '—'}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="italic text-slate-600 pl-1">None (Lessee Only)</p>
+      )}
+    </div>
+  )
+}
+
 function renderSectionBody(
   body: string,
   isSchedule: boolean,
-  scheduleFallbackVars?: Record<string, string>
+  scheduleFallbackVars?: Record<string, string>,
+  isDrivers?: boolean,
+  permittedDrivers?: PermittedDriver[]
 ) {
   if (!body) return null
 
@@ -229,6 +276,11 @@ function renderSectionBody(
     if (scheduleRows.length > 0) {
       return renderScheduleTable(scheduleRows)
     }
+  }
+
+  if (isDrivers) {
+    const { introText, drivers } = extractPermittedDriversContent(body, permittedDrivers)
+    return renderPermittedDriversBlock(introText, drivers)
   }
 
   if (containsHtmlFormatting(body)) {
