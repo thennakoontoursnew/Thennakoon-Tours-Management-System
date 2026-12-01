@@ -707,6 +707,7 @@ function V1UserAgreementContent({ agreement, customer, vehicle, companySettings 
             <span className="text-right">
               LKR {formatNumberSafe(agreement.pickup_fee ?? rental.pickup_fee ?? 0)} |{' '}
               {formatPickupWindow(
+                agreement.pickup_fee ?? rental.pickup_fee ?? 0,
                 agreement.pickup_within_business_hours ??
                   agreement.pickup_delivery_snapshot?.pickup_within_business_hours
               )}
@@ -1015,9 +1016,10 @@ function AmendAgreementModal({
     agreement.pickup_fee ?? agreement.rental_snapshot?.pickup_fee ?? 0
   )
   const [pickupWithinHours, setPickupWithinHours] = useState<boolean>(
-    agreement.pickup_within_business_hours ??
-      agreement.pickup_delivery_snapshot?.pickup_within_business_hours ??
-      true
+    Number(agreement.pickup_fee ?? agreement.rental_snapshot?.pickup_fee ?? 0) > 0 &&
+      (agreement.pickup_within_business_hours ??
+        agreement.pickup_delivery_snapshot?.pickup_within_business_hours ??
+        true)
   )
   const [monthlyKmQuota, setMonthlyKmQuota] = useState(
     agreement.monthly_km_quota ?? agreement.rental_snapshot?.monthly_km_quota ?? 3000
@@ -1091,8 +1093,8 @@ function AmendAgreementModal({
       pickup_delivery: {
         ...(agreement.pickup_delivery_snapshot || { pickup_location: 'Kohuwala, Sri Lanka', dropoff_location: 'Kohuwala, Sri Lanka' }),
         delivery_fee_to: deliveryLocation,
-        pickup_fee_from: formatPickupWindow(pickupWithinHours),
-        pickup_within_business_hours: pickupWithinHours,
+        pickup_fee_from: formatPickupWindow(pickupFee, pickupWithinHours),
+        pickup_within_business_hours: Number(pickupFee) > 0 && pickupWithinHours,
       },
       special_notes: specialNotes,
       inventory_remarks: inventoryRemarks || 'Refer delivery and return note',
@@ -1339,17 +1341,33 @@ function AmendAgreementModal({
                 type="number"
                 min={0}
                 value={pickupFee}
-                onChange={(e) => setPickupFee(Number(e.target.value))}
+                onChange={(e) => {
+                  const prevFee = Number(pickupFee ?? 0)
+                  const nextFee = Number(e.target.value)
+                  setPickupFee(nextFee)
+                  if (nextFee <= 0) {
+                    setPickupWithinHours(false)
+                  } else if (prevFee <= 0) {
+                    setPickupWithinHours(true)
+                  }
+                }}
                 className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-white font-mono"
               />
             </div>
             <div className="flex flex-col justify-end">
               <label className="font-bold text-slate-300 block mb-1">Pickup Time Window</label>
-              <label className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 cursor-pointer">
+              <label
+                className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 ${
+                  Number(pickupFee ?? 0) > 0 ? 'cursor-pointer' : 'opacity-60 cursor-not-allowed'
+                }`}
+              >
                 <input
                   type="checkbox"
-                  checked={pickupWithinHours}
-                  onChange={(e) => setPickupWithinHours(e.target.checked)}
+                  disabled={Number(pickupFee ?? 0) <= 0}
+                  checked={Number(pickupFee ?? 0) > 0 && pickupWithinHours}
+                  onChange={(e) =>
+                    setPickupWithinHours(Number(pickupFee ?? 0) > 0 && e.target.checked)
+                  }
                   className="rounded border-slate-600 text-amber-400"
                 />
                 <span className="text-white font-medium">From (8.am to 6.P.M)</span>

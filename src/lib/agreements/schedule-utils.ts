@@ -3,6 +3,8 @@ export interface ScheduleTableRow {
   value: string
   secondaryLabel?: string
   secondaryValue?: string
+  isPickupRow?: boolean
+  pickupChecked?: boolean
 }
 
 type UnknownRecord = Record<string, unknown>
@@ -123,8 +125,12 @@ function formatOdometer(raw: unknown): string {
   return `${num.toLocaleString('en-US')} KM`
 }
 
-export function formatPickupWindow(withinBusinessHours?: boolean | null): string {
-  const checked = withinBusinessHours !== false
+export function formatPickupWindow(
+  pickupFee?: number | string | null,
+  withinBusinessHours?: boolean | null
+): string {
+  const feeNum = firstNumber(pickupFee) ?? 0
+  const checked = feeNum > 0 && withinBusinessHours !== false
   return `${checked ? '☑' : '☐'} From (8.am to 6.P.M)`
 }
 
@@ -352,11 +358,11 @@ export function buildUserScheduleTemplateVariables({
     fdPickup.pickup_within_business_hours,
     agPickup.pickup_within_business_hours,
     ag.pickup_within_business_hours,
-    true
+    (pickupFeeNum ?? 0) > 0
   )
-  const pickupWindow =
-    firstString(fdPickup.pickup_fee_from, agPickup.pickup_fee_from, ag.pickup_window) ||
-    formatPickupWindow(pickupWithinBusinessHours)
+  const effectivePickupFee = pickupFeeNum ?? 0
+  const pickupChecked = effectivePickupFee > 0 && pickupWithinBusinessHours !== false
+  const pickupWindow = formatPickupWindow(effectivePickupFee, pickupWithinBusinessHours)
 
   const inventoryRemarks =
     firstString(fd.inventory_remarks, ag.inventory_remarks) ||
@@ -466,6 +472,7 @@ export function buildUserScheduleTemplateVariables({
     delivery_location: deliveryLocation,
     pickup_fee: pickupFeeStr,
     pickup_window: pickupWindow,
+    pickup_within_business_hours: String(pickupChecked),
     advance_paid: advancePaidStr,
     inventory_remarks: inventoryRemarks,
   }
@@ -517,130 +524,132 @@ function normalizeLabelKey(label: string): string {
     .trim()
 }
 
-interface CanonicalFieldSpec {
-  order: number
-  label: string
+interface ScheduleFieldBehavior {
   fallbackKey?: string
   allowZeroCurrency?: boolean
   isCurrency?: boolean
   isDl?: boolean
+  isDrivingLicensePhrase?: boolean
   isOdometer?: boolean
   isLicense?: boolean
   isDeliverFee?: boolean
-  isDeliverTo?: boolean
   isPickupFee?: boolean
   isInventoryRemarks?: boolean
 }
 
-const CANONICAL_SCHEDULE_SPECS: Array<{
+const SCHEDULE_FIELD_BEHAVIORS: Array<{
   matches: (norm: string) => boolean
-  spec: CanonicalFieldSpec
+  behavior: ScheduleFieldBehavior
 }> = [
   {
     matches: (n) => n === 'lessee name' || n.includes('lessee name') || n === 'hirer',
-    spec: { order: 1, label: 'Lessee Name', fallbackKey: 'lessee_name' },
+    behavior: { fallbackKey: 'lessee_name' },
   },
   {
     matches: (n) => n === 'nic number' || n === 'i d number' || n === 'id number' || n.includes('nic') || n.includes('passport'),
-    spec: { order: 2, label: 'NIC Number', fallbackKey: 'lessee_nic' },
+    behavior: { fallbackKey: 'lessee_nic' },
   },
   {
-    matches: (n) => n === 'd/l number' || n === 'd l number' || n === 'dl number' || n.includes('driving licen'),
-    spec: { order: 3, label: 'D/L Number', fallbackKey: 'lessee_dl_number', isDl: true },
+    matches: (n) => n.includes('driving licen'),
+    behavior: { fallbackKey: 'lessee_dl_number', isDl: true, isDrivingLicensePhrase: true },
+  },
+  {
+    matches: (n) => n === 'd/l number' || n === 'd l number' || n === 'dl number',
+    behavior: { fallbackKey: 'lessee_dl_number', isDl: true },
   },
   {
     matches: (n) => n.includes('mobile') || n === 'phone' || n === 'contact number',
-    spec: { order: 4, label: 'Mobile number', fallbackKey: 'lessee_phone' },
+    behavior: { fallbackKey: 'lessee_phone' },
   },
   {
     matches: (n) => n.includes('fixed line') || n.includes('relative') || n.includes('alt phone'),
-    spec: { order: 5, label: 'Fixed Line/Relative', fallbackKey: 'lessee_alt_phone' },
+    behavior: { fallbackKey: 'lessee_alt_phone' },
   },
   {
     matches: (n) => n.includes('e mail') || n.includes('email'),
-    spec: { order: 6, label: 'E-mail address', fallbackKey: 'lessee_email' },
+    behavior: { fallbackKey: 'lessee_email' },
   },
   {
     matches: (n) => n.includes('registered post address') || n.includes('address'),
-    spec: { order: 7, label: 'Registered post address', fallbackKey: 'lessee_address' },
+    behavior: { fallbackKey: 'lessee_address' },
   },
   {
     matches: (n) => n.includes('license') && n.includes('insurance'),
-    spec: { order: 8, label: 'License & Insurance of vehicle', isLicense: true },
+    behavior: { isLicense: true },
   },
   {
     matches: (n) => n.includes('make') && n.includes('model'),
-    spec: { order: 9, label: 'Make & Model', fallbackKey: 'vehicle_make_model' },
+    behavior: { fallbackKey: 'vehicle_make_model' },
   },
   {
     matches: (n) => n.includes('registration'),
-    spec: { order: 10, label: 'Registration No', fallbackKey: 'vehicle_reg_no' },
+    behavior: { fallbackKey: 'vehicle_reg_no' },
   },
   {
     matches: (n) => n === 'color' || n === 'colour' || n.includes('vehicle color'),
-    spec: { order: 11, label: 'Color', fallbackKey: 'vehicle_color' },
+    behavior: { fallbackKey: 'vehicle_color' },
   },
   {
     matches: (n) => n.includes('fuel'),
-    spec: { order: 12, label: 'Fuel Type', fallbackKey: 'vehicle_fuel_type' },
+    behavior: { fallbackKey: 'vehicle_fuel_type' },
   },
   {
     matches: (n) => n.includes('odometer'),
-    spec: { order: 13, label: 'Odometer Reading', fallbackKey: 'odometer_reading', isOdometer: true },
+    behavior: { fallbackKey: 'odometer_reading', isOdometer: true },
   },
   {
     matches: (n) => n.includes('monthly rental') || n.includes('monthly rate'),
-    spec: { order: 14, label: 'Monthly Rental', fallbackKey: 'monthly_rate', isCurrency: true, allowZeroCurrency: false },
+    behavior: { fallbackKey: 'monthly_rate', isCurrency: true, allowZeroCurrency: false },
   },
   {
     matches: (n) => n.includes('payment due'),
-    spec: { order: 15, label: 'Payment Due Date', fallbackKey: 'payment_due_date' },
+    behavior: { fallbackKey: 'payment_due_date' },
   },
   {
     matches: (n) => n.includes('daily rental') || n.includes('daily rate'),
-    spec: { order: 16, label: 'Daily Rental Fee', fallbackKey: 'daily_rate', isCurrency: true, allowZeroCurrency: false },
+    behavior: { fallbackKey: 'daily_rate', isCurrency: true, allowZeroCurrency: false },
   },
   {
     matches: (n) => n.includes('security deposit') || n === 'deposit',
-    spec: { order: 17, label: 'Security Deposit', fallbackKey: 'security_deposit', isCurrency: true, allowZeroCurrency: true },
+    behavior: { fallbackKey: 'security_deposit', isCurrency: true, allowZeroCurrency: true },
   },
   {
     matches: (n) => n === 'period' || n.includes('rental period'),
-    spec: { order: 18, label: 'Period', fallbackKey: 'rental_period' },
+    behavior: { fallbackKey: 'rental_period' },
   },
   {
     matches: (n) => n.includes('extra mileage') || n.includes('extra km') || n.includes('excess km'),
-    spec: { order: 19, label: 'Extra Mileage Fee', fallbackKey: 'extra_km_charge', isCurrency: true, allowZeroCurrency: false },
+    behavior: { fallbackKey: 'extra_km_charge', isCurrency: true, allowZeroCurrency: false },
   },
   {
     matches: (n) => n.includes('deliver fee') || n.includes('delivery fee'),
-    spec: { order: 20, label: 'Deliver Fee', fallbackKey: 'delivery_fee', isCurrency: true, allowZeroCurrency: true, isDeliverFee: true },
+    behavior: { fallbackKey: 'delivery_fee', isCurrency: true, allowZeroCurrency: true, isDeliverFee: true },
   },
   {
     matches: (n) => n === 'deliver to' || n === 'to' || n.includes('delivery location'),
-    spec: { order: 21, label: 'Deliver To', fallbackKey: 'delivery_location', isDeliverTo: true },
+    behavior: { fallbackKey: 'delivery_location' },
   },
   {
     matches: (n) => n.includes('pick up fee') || n.includes('pickup fee'),
-    spec: { order: 22, label: 'Pick up fee', fallbackKey: 'pickup_fee', isCurrency: true, allowZeroCurrency: true, isPickupFee: true },
+    behavior: { fallbackKey: 'pickup_fee', isCurrency: true, allowZeroCurrency: true, isPickupFee: true },
   },
   {
     matches: (n) => n === 'advance' || n.includes('advance paid'),
-    spec: { order: 23, label: 'Advance', fallbackKey: 'advance_paid', isCurrency: true, allowZeroCurrency: true },
+    behavior: { fallbackKey: 'advance_paid', isCurrency: true, allowZeroCurrency: true },
   },
   {
     matches: (n) => n.includes('return date') || n.includes('end date'),
-    spec: { order: 24, label: 'Return Date', fallbackKey: 'end_date' },
+    behavior: { fallbackKey: 'end_date' },
   },
   {
     matches: (n) => n.includes('inventory remarks') || n.includes('remarks'),
-    spec: { order: 25, label: 'Inventory Remarks', fallbackKey: 'inventory_remarks', isInventoryRemarks: true },
+    behavior: { fallbackKey: 'inventory_remarks', isInventoryRemarks: true },
   },
 ]
 
-function matchCanonicalSpec(normLabel: string): CanonicalFieldSpec | undefined {
-  for (const entry of CANONICAL_SCHEDULE_SPECS) {
-    if (entry.matches(normLabel)) return entry.spec
+function matchScheduleFieldBehavior(normLabel: string): ScheduleFieldBehavior | undefined {
+  for (const entry of SCHEDULE_FIELD_BEHAVIORS) {
+    if (entry.matches(normLabel)) return entry.behavior
   }
   return undefined
 }
@@ -738,21 +747,21 @@ function extractRawLines(body: string): Array<{ label: string; value: string } |
 }
 
 function applyRowValueCleanup(
-  spec: CanonicalFieldSpec | undefined,
+  behavior: ScheduleFieldBehavior | undefined,
   rawValue: string,
   fallbackVars?: Record<string, string>
 ): string {
   let val = resolveInlineTokens(rawValue, fallbackVars).trim()
 
-  if (spec?.isLicense) {
+  if (behavior?.isLicense) {
     if (isEmptyOrPlaceholder(val) || /received at delivery/i.test(val)) {
       return 'Received at delivery, Signature ………………'
     }
     return val
   }
 
-  if (spec?.isInventoryRemarks) {
-    const fb = lookupFallbackByKey(spec.fallbackKey, fallbackVars)
+  if (behavior?.isInventoryRemarks) {
+    const fb = lookupFallbackByKey(behavior.fallbackKey, fallbackVars)
     if (isEmptyOrPlaceholder(val)) {
       return fb?.trim() || 'Refer delivery and return note'
     }
@@ -767,43 +776,43 @@ function applyRowValueCleanup(
     return val
   }
 
-  if (spec?.isOdometer) {
+  if (behavior?.isOdometer) {
     val = cleanOdometerValue(val)
   }
 
   if (isEmptyOrPlaceholder(val)) {
-    const fb = lookupFallbackByKey(spec?.fallbackKey, fallbackVars)
+    const fb = lookupFallbackByKey(behavior?.fallbackKey, fallbackVars)
     if (fb && fb.trim()) {
-      const candidate = spec?.isOdometer ? cleanOdometerValue(fb) : fb.trim()
-      return spec?.isCurrency
-        ? normalizeCurrencyText(candidate, Boolean(spec.allowZeroCurrency))
+      const candidate = behavior?.isOdometer ? cleanOdometerValue(fb) : fb.trim()
+      return behavior?.isCurrency
+        ? normalizeCurrencyText(candidate, Boolean(behavior.allowZeroCurrency))
         : candidate
     }
     return '—'
   }
 
-  if (spec?.isOdometer) {
+  if (behavior?.isOdometer) {
     if (/^\d[\d,]*$/.test(val)) {
       return `${val} KM`
     }
     return cleanOdometerValue(val)
   }
 
-  if (spec?.isCurrency) {
-    return normalizeCurrencyText(val, Boolean(spec.allowZeroCurrency))
+  if (behavior?.isCurrency) {
+    return normalizeCurrencyText(val, Boolean(behavior.allowZeroCurrency))
   }
 
   return val
 }
 
 /**
- * Parses a Schedule section's HTML or plain-text body into clean, ordered rows
- * following the canonical 25-row User Agreement Schedule specification:
- * - Splits `<br>`, `<p>`, `<div>`, `<li>`, `<tr>` tags without breaking source-wrapped labels
- * - Consolidates `D/L Number` and skips blank duplicate `Driving license Number` rows
- * - Outputs separate `Deliver Fee` and `Deliver To` rows
- * - Preserves full `Pick up fee` + `☑/☐ From (8.am to 6.P.M)` checkbox label
- * - Normalizes currency (`LKR X,XXX.XX`) and odometer (`XX,XXX KM`) formatting
+ * Parses a Schedule section's HTML or plain-text body dynamically in the exact
+ * row order and exact user-authored labels defined in the template:
+ * - Preserves every custom or edited label verbatim
+ * - Preserves template row order and supports custom added rows
+ * - Only drops a duplicate blank "Driving license Number :" row if another row
+ *   already holds the driving license value
+ * - Attaches paired Pick up fee checkbox state (`pickupChecked: fee > 0 && withinHours`)
  */
 export function extractScheduleTableRows(
   body: string,
@@ -812,9 +821,13 @@ export function extractScheduleTableRows(
   if (!body || !body.trim()) return []
 
   const rawItems = extractRawLines(body)
-  const collected: Array<{ row: ScheduleTableRow; order: number; sourceIndex: number }> = []
-  let dlCollectedIdx: number | null = null
-  let sequence = 0
+  interface ParsedRowEntry {
+    row: ScheduleTableRow
+    isDl: boolean
+    isDrivingLicensePhrase: boolean
+    hadRawValue: boolean
+  }
+  const entries: ParsedRowEntry[] = []
 
   for (let i = 0; i < rawItems.length; i++) {
     const item = rawItems[i]
@@ -828,11 +841,22 @@ export function extractScheduleTableRows(
       const colonIdx = resolvedLine.indexOf(':')
       if (colonIdx === -1) {
         if (
-          collected.length > 0 &&
+          entries.length > 0 &&
           /from\s*\(?\s*8\.?\s*am/i.test(resolvedLine) &&
-          collected[collected.length - 1].row.label === 'Pick up fee'
+          entries[entries.length - 1].row.isPickupRow
         ) {
-          collected[collected.length - 1].row.secondaryValue = resolvedLine
+          const feeNum =
+            firstNumber(entries[entries.length - 1].row.value, fallbackVars?.pickup_fee) ?? 0
+          const rawChecked = !/^☐/.test(resolvedLine)
+          const withinHours =
+            fallbackVars?.pickup_within_business_hours !== undefined
+              ? fallbackVars.pickup_within_business_hours !== 'false'
+              : fallbackVars?.pickup_window
+              ? !/^☐/.test(fallbackVars.pickup_window.trim())
+              : rawChecked
+          const checked = feeNum > 0 && withinHours
+          entries[entries.length - 1].row.pickupChecked = checked
+          entries[entries.length - 1].row.secondaryValue = formatPickupWindow(feeNum, withinHours)
         }
         continue
       }
@@ -843,13 +867,14 @@ export function extractScheduleTableRows(
       rawValue = resolveInlineTokens(item.value, fallbackVars).trim()
     }
 
-    const cleanedInputLabel = rawLabel.replace(/[:：]+$/, '').trim()
-    if (!cleanedInputLabel) continue
-    const norm = normalizeLabelKey(cleanedInputLabel)
-    const spec = matchCanonicalSpec(norm)
+    // Keep user's exact label text (only remove trailing colon/punctuation)
+    const userLabel = rawLabel.replace(/[:：]+$/, '').trim()
+    if (!userLabel) continue
+    const norm = normalizeLabelKey(userLabel)
+    const behavior = matchScheduleFieldBehavior(norm)
 
-    // Handle Deliver Fee: if legacy body combined "| To: ...", split into two separate rows
-    if (spec?.isDeliverFee) {
+    // Handle Deliver Fee: only split "| To:" if the single line combined them
+    if (behavior?.isDeliverFee) {
       let feePart = rawValue
       let toValue = ''
       const toSplit = rawValue.match(/^([\s\S]*?)\|\s*(?:Deliver\s+)?To:\s*\|?\s*([\s\S]*)$/i)
@@ -862,27 +887,30 @@ export function extractScheduleTableRows(
         toValue = parts.slice(1).join('|').replace(/^(?:Deliver\s+)?To:\s*\|?\s*/i, '').trim()
       }
 
-      const feeCleaned = applyRowValueCleanup(spec, feePart, fallbackVars)
-      collected.push({
-        row: { label: 'Deliver Fee', value: feeCleaned },
-        order: 20,
-        sourceIndex: sequence++,
+      const feeCleaned = applyRowValueCleanup(behavior, feePart, fallbackVars)
+      entries.push({
+        row: { label: userLabel, value: feeCleaned },
+        isDl: false,
+        isDrivingLicensePhrase: false,
+        hadRawValue: !isEmptyOrPlaceholder(feePart),
       })
 
-      if (toValue && !collected.some((c) => c.row.label === 'Deliver To')) {
-        const deliverToSpec = matchCanonicalSpec('deliver to')
-        const toCleaned = applyRowValueCleanup(deliverToSpec, toValue, fallbackVars)
-        collected.push({
+      if (toValue) {
+        const deliverToBehavior = matchScheduleFieldBehavior('deliver to')
+        const toCleaned = applyRowValueCleanup(deliverToBehavior, toValue, fallbackVars)
+        entries.push({
           row: { label: 'Deliver To', value: toCleaned },
-          order: 21,
-          sourceIndex: sequence++,
+          isDl: false,
+          isDrivingLicensePhrase: false,
+          hadRawValue: !isEmptyOrPlaceholder(toValue),
         })
       }
       continue
     }
 
-    // Handle Pick up fee + full checkbox label "☑ From (8.am to 6.P.M)" / "☐ From (8.am to 6.P.M)"
-    if (spec?.isPickupFee) {
+    // Handle Pick up fee + paired right-side checkbox ("From (8.am to 6.P.M)")
+    // Checked ONLY when numeric pickup fee > 0 (and within business hours !== false)
+    if (behavior?.isPickupFee) {
       let feePart = rawValue
       let windowPart = ''
 
@@ -900,89 +928,74 @@ export function extractScheduleTableRows(
         }
       }
 
-      const feeCleaned = applyRowValueCleanup(spec, feePart, fallbackVars)
-      let windowCleaned = resolveInlineTokens(windowPart, fallbackVars).trim()
-
       const nextItem = rawItems[i + 1]
-      if (typeof nextItem === 'string') {
+      if (!windowPart && typeof nextItem === 'string') {
         const nextLine = resolveInlineTokens(nextItem, fallbackVars).trim()
         if (/^(?:From\s*\(?\s*8\.?\s*am|[☑☐✓□]\s*From)/i.test(nextLine)) {
-          if (!windowCleaned) windowCleaned = nextLine
+          windowPart = nextLine
           i += 1
         }
       }
 
-      const fallbackWindow = fallbackVars?.pickup_window?.trim()
-      if (isEmptyOrPlaceholder(windowCleaned)) {
-        windowCleaned = fallbackWindow || '☑ From (8.am to 6.P.M)'
-      } else {
-        // Normalize static checkbox text to full canonical label while respecting fallback boolean state
-        const cleanedWindowLabel = windowCleaned.replace(/\s+/g, ' ').trim()
-        if (fallbackWindow && /^☐\s*From\b/i.test(cleanedWindowLabel)) {
-          windowCleaned = fallbackWindow
-        } else if (/^From\s*\(/i.test(cleanedWindowLabel)) {
-          windowCleaned = fallbackWindow || `☑ ${cleanedWindowLabel}`
-        } else {
-          windowCleaned = cleanedWindowLabel
-        }
+      const feeCleaned = applyRowValueCleanup(behavior, feePart, fallbackVars)
+      const numericPickupFee = firstNumber(feeCleaned, fallbackVars?.pickup_fee) ?? 0
+
+      let withinHours = true
+      if (fallbackVars?.pickup_within_business_hours !== undefined) {
+        withinHours = fallbackVars.pickup_within_business_hours !== 'false'
+      } else if (fallbackVars?.pickup_window) {
+        withinHours = !/^☐/.test(fallbackVars.pickup_window.trim())
+      } else if (windowPart) {
+        withinHours = !/^☐/.test(windowPart.trim())
       }
 
-      collected.push({
+      const pickupChecked = numericPickupFee > 0 && withinHours
+      const secondaryWindow = formatPickupWindow(numericPickupFee, withinHours)
+
+      entries.push({
         row: {
-          label: 'Pick up fee',
+          label: userLabel,
           value: feeCleaned,
-          secondaryValue: windowCleaned,
+          secondaryValue: secondaryWindow,
+          isPickupRow: true,
+          pickupChecked,
         },
-        order: 22,
-        sourceIndex: sequence++,
+        isDl: false,
+        isDrivingLicensePhrase: false,
+        hadRawValue: !isEmptyOrPlaceholder(feePart),
       })
       continue
     }
 
-    // Deduplicate Driving license Number when D/L Number already exists
-    if (spec?.isDl) {
-      const cleanedDl = applyRowValueCleanup(spec, rawValue, fallbackVars)
-      if (dlCollectedIdx !== null) {
-        if (
-          isEmptyOrPlaceholder(collected[dlCollectedIdx].row.value) &&
-          !isEmptyOrPlaceholder(cleanedDl)
-        ) {
-          collected[dlCollectedIdx].row.value = cleanedDl
-        }
-        continue
-      }
-      dlCollectedIdx = collected.length
-      collected.push({
-        row: { label: 'D/L Number', value: cleanedDl },
-        order: 3,
-        sourceIndex: sequence++,
-      })
-      continue
-    }
+    // Track original item raw text before resolveInlineTokens for blank-duplicate DL detection
+    const rawValueBeforeFallback =
+      typeof item === 'string'
+        ? item.slice(item.indexOf(':') + 1).trim()
+        : item.value.trim()
+    const cleanedValue = applyRowValueCleanup(behavior, rawValue, fallbackVars)
 
-    const displayLabel = spec ? spec.label : cleanedInputLabel
-    const cleanedValue = applyRowValueCleanup(spec, rawValue, fallbackVars)
-
-    // Avoid duplicate Deliver To if both inline '| To:' and separate 'Deliver To:' were present
-    if (spec?.isDeliverTo) {
-      const existingTo = collected.find((c) => c.row.label === 'Deliver To')
-      if (existingTo) {
-        if (isEmptyOrPlaceholder(existingTo.row.value) && !isEmptyOrPlaceholder(cleanedValue)) {
-          existingTo.row.value = cleanedValue
-        }
-        continue
-      }
-    }
-
-    collected.push({
-      row: { label: displayLabel, value: cleanedValue },
-      order: spec ? spec.order : 1000 + sequence,
-      sourceIndex: sequence++,
+    entries.push({
+      row: { label: userLabel, value: cleanedValue },
+      isDl: Boolean(behavior?.isDl),
+      isDrivingLicensePhrase: Boolean(behavior?.isDrivingLicensePhrase),
+      hadRawValue: !isEmptyOrPlaceholder(rawValueBeforeFallback),
     })
   }
 
-  collected.sort((a, b) => (a.order !== b.order ? a.order - b.order : a.sourceIndex - b.sourceIndex))
-  return collected.map((c) => c.row)
+  // Only skip a blank duplicate "Driving license Number :" row if another row
+  // already holds a valid driving license value
+  return entries
+    .filter((entry, idx) => {
+      if (entry.isDl && entry.isDrivingLicensePhrase && !entry.hadRawValue) {
+        const anotherDlHasValue = entries.some(
+          (other, otherIdx) =>
+            otherIdx !== idx && other.isDl && !isEmptyOrPlaceholder(other.row.value)
+        )
+        if (anotherDlHasValue) return false
+      }
+      return true
+    })
+    .map((e) => e.row)
 }
 
 /**

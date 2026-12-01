@@ -114,9 +114,9 @@ export async function downloadSampleTemplatePdf({
     security_deposit: 100000,
     advance_amount: 150000,
     delivery_fee: 2500,
-    delivery_location: 'No. 45, Galle Road, Colombo 03',
+    delivery_location: 'BIA Airport',
     pickup_fee: 0,
-    pickup_within_business_hours: true,
+    pickup_within_business_hours: false,
     inventory_remarks: 'Refer delivery and return note',
     prepared_by_profile: {
       signature_url: branding?.officerSignatureUrl || null,

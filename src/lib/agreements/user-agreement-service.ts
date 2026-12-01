@@ -286,8 +286,8 @@ export async function getInitialUserAgreementFormData(
       pickup_time: '09:00 AM',
       dropoff_location: booking.dropoff_location || 'Kohuwala, Sri Lanka',
       delivery_fee_to: booking.pickup_location || 'Kohuwala, Sri Lanka',
-      pickup_fee_from: formatPickupWindow(true),
-      pickup_within_business_hours: true,
+      pickup_fee_from: formatPickupWindow(booking.pickup_fee || 0, (booking.pickup_fee || 0) > 0),
+      pickup_within_business_hours: (booking.pickup_fee || 0) > 0,
     },
 
     special_notes: booking.special_notes || '',

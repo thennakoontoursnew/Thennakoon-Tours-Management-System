@@ -580,23 +580,47 @@ export function UserAgreementWizard({ initialData }: UserAgreementWizardProps) {
                 type="number"
                 min={0}
                 value={form.rental.pickup_fee ?? 0}
-                onChange={(e) =>
+                onChange={(e) => {
+                  const prevFee = Number(form.rental.pickup_fee ?? 0)
+                  const nextFee = Number(e.target.value)
+                  const nextChecked =
+                    nextFee > 0
+                      ? prevFee <= 0
+                        ? true
+                        : form.pickup_delivery.pickup_within_business_hours !== false
+                      : false
                   setForm({
                     ...form,
-                    rental: { ...form.rental, pickup_fee: Number(e.target.value) },
+                    rental: { ...form.rental, pickup_fee: nextFee },
+                    pickup_delivery: {
+                      ...form.pickup_delivery,
+                      pickup_within_business_hours: nextChecked,
+                      pickup_fee_from: `${nextChecked ? '☑' : '☐'} From (8.am to 6.P.M)`,
+                    },
                   })
-                }
+                }}
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white font-mono font-bold"
               />
             </div>
             <div className="flex flex-col justify-end">
               <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Pickup Time Window</label>
-              <label className="inline-flex items-center gap-2.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 cursor-pointer">
+              <label
+                className={`inline-flex items-center gap-2.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 ${
+                  Number(form.rental.pickup_fee ?? 0) > 0
+                    ? 'cursor-pointer'
+                    : 'opacity-60 cursor-not-allowed'
+                }`}
+              >
                 <input
                   type="checkbox"
-                  checked={form.pickup_delivery.pickup_within_business_hours !== false}
+                  disabled={Number(form.rental.pickup_fee ?? 0) <= 0}
+                  checked={
+                    Number(form.rental.pickup_fee ?? 0) > 0 &&
+                    form.pickup_delivery.pickup_within_business_hours !== false
+                  }
                   onChange={(e) => {
-                    const checked = e.target.checked
+                    const checked =
+                      Number(form.rental.pickup_fee ?? 0) > 0 && e.target.checked
                     setForm({
                       ...form,
                       pickup_delivery: {

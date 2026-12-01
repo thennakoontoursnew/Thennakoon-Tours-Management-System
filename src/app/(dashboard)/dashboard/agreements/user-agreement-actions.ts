@@ -152,6 +152,7 @@ export async function createOrUpdateUserAgreementDraft(formData: UserAgreementFo
         null,
       pickup_fee: Number(formData.rental?.pickup_fee ?? 0),
       pickup_within_business_hours:
+        Number(formData.rental?.pickup_fee ?? 0) > 0 &&
         formData.pickup_delivery?.pickup_within_business_hours !== false,
       advance_amount: Number(formData.rental?.advance_paid ?? 0),
       monthly_km_quota: snapshotRes.monthlyKmQuota,
@@ -384,6 +385,7 @@ export async function amendUserAgreementAction(
         null,
       pickup_fee: Number(formData.rental?.pickup_fee ?? 0),
       pickup_within_business_hours:
+        Number(formData.rental?.pickup_fee ?? 0) > 0 &&
         formData.pickup_delivery?.pickup_within_business_hours !== false,
       advance_amount: Number(formData.rental?.advance_paid ?? 0),
       monthly_km_quota: snapshotRes.monthlyKmQuota,

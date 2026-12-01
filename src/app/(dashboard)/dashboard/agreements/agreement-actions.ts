@@ -193,6 +193,7 @@ export async function createAgreementFromBooking(bookingId: string) {
         null,
       pickup_fee: Number(initialForm.rental?.pickup_fee ?? 0),
       pickup_within_business_hours:
+        Number(initialForm.rental?.pickup_fee ?? 0) > 0 &&
         initialForm.pickup_delivery?.pickup_within_business_hours !== false,
       advance_amount: Number(initialForm.rental?.advance_paid ?? 0),
       terms_snapshot: `Standard User Agreement V1 terms applied for ${initialForm.agreement_number}`,
