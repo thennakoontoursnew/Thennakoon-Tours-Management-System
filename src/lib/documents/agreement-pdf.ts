@@ -9,11 +9,16 @@ import { USER_AGREEMENT_COMPANY_REG_NO } from '@/lib/agreements/templates/user-a
 import { formatDateOrdinal } from '@/lib/utils/formatters'
 import { setPdfBrandGoldText } from './pdf-theme'
 import type { AgreementSection } from '@/lib/agreements/section-template-renderer'
-import { stripHtmlToPlainText } from '@/lib/agreements/rich-text-utils'
 import {
   buildMileageTemplateVariables,
   replaceResidualMileageTagsInText,
 } from '@/lib/agreements/template-renderer'
+import {
+  buildUserScheduleTemplateVariables,
+  extractScheduleTableRows,
+  formatScheduleRowDisplayValue,
+  isScheduleSectionTitle,
+} from '@/lib/agreements/schedule-utils'
 import { drawRichPdfBlocks } from './pdf-rich-text'
 
 function formatDateSafe(val: unknown): string {
@@ -22,27 +27,15 @@ function formatDateSafe(val: unknown): string {
 }
 
 /**
- * Extracts key/value rows from an HTML or markdown Schedule section for clean 2-column table rendering.
+ * Normalizes non-WinAnsi symbols (like checkboxes & horizontal ellipsis)
+ * so jsPDF's built-in Helvetica Type1 font renders clean ASCII characters.
  */
-function extractScheduleRows(body: string): Array<[string, string]> {
-  if (!body) return []
-  const liMatches = body.match(/<li\b[^>]*>[\s\S]*?<\/li>/gi)
-  const rawLines = liMatches
-    ? liMatches.map((li) => stripHtmlToPlainText(li))
-    : stripHtmlToPlainText(body).split(/\n+/)
-
-  const rows: Array<[string, string]> = []
-  for (const rawLine of rawLines) {
-    const cleaned = rawLine.replace(/^[-•*]\s*/, '').replace(/\s+/g, ' ').trim()
-    if (!cleaned) continue
-    const colonIdx = cleaned.indexOf(':')
-    if (colonIdx > 0 && colonIdx < 50) {
-      const label = cleaned.slice(0, colonIdx).trim()
-      const value = cleaned.slice(colonIdx + 1).trim() || '—'
-      rows.push([label, value])
-    }
-  }
-  return rows
+function sanitizePdfScheduleCell(text: string): string {
+  return text
+    .replace(/☑/g, '[X]')
+    .replace(/☐/g, '[ ]')
+    .replace(/…/g, '...')
+    .replace(/—/g, '-')
 }
 
 function embedScaledImageAboveLine(
@@ -202,6 +195,9 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
     vehicle: agreement?.vehicle || agreement?.vehicle_snapshot,
     isOwner,
   })
+  const scheduleFallbackVars = isOwner
+    ? undefined
+    : buildUserScheduleTemplateVariables({ agreement })
 
   if (snapshotSections.length > 0) {
     for (const sec of snapshotSections) {
@@ -216,7 +212,7 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
         continue
       }
 
-      const isSchedule = Boolean(sec.is_schedule) || upperTitle.includes('SCHEDULE')
+      const isSchedule = isScheduleSectionTitle(sec.title, sec.is_schedule)
       const resolvedSecTitle = replaceResidualMileageTagsInText(sec.title || '', mileageVars)
       const resolvedSecBody = replaceResidualMileageTagsInText(sec.body || '', mileageVars)
 
@@ -239,7 +235,11 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
       }
 
       if (isSchedule) {
-        const scheduleRows = extractScheduleRows(resolvedSecBody)
+        const extracted = extractScheduleTableRows(resolvedSecBody, scheduleFallbackVars)
+        const scheduleRows: Array<[string, string]> = extracted.map((row) => [
+          sanitizePdfScheduleCell(row.label),
+          sanitizePdfScheduleCell(formatScheduleRowDisplayValue(row)),
+        ])
         if (scheduleRows.length > 0) {
           autoTable(doc, {
             startY: currentY,
@@ -251,10 +251,18 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
             },
             tableWidth: contentWidth,
             theme: 'grid',
+            head: [['Field / Particular', 'Details / Value']],
+            headStyles: {
+              fillColor: [241, 245, 249],
+              textColor: [15, 23, 42],
+              fontStyle: 'bold',
+              fontSize: 8.2,
+              cellPadding: { top: 2.2, right: 3.5, bottom: 2.2, left: 3.5 },
+            },
             styles: {
               font: 'helvetica',
-              fontSize: 8.8,
-              cellPadding: { top: 2.4, right: 3.5, bottom: 2.4, left: 3.5 },
+              fontSize: 8.6,
+              cellPadding: { top: 2.2, right: 3.5, bottom: 2.2, left: 3.5 },
               textColor: [30, 41, 59],
               lineColor: [203, 213, 225],
               lineWidth: 0.25,
@@ -274,7 +282,7 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
               },
             },
             body: scheduleRows,
-            showHead: 'never',
+            showHead: 'everyPage',
           })
           const finalAutoY = (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY
           currentY = (finalAutoY ?? currentY) + 6

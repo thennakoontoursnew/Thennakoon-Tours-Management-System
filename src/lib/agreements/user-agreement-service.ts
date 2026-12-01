@@ -1,4 +1,5 @@
 import { getColomboTodayString } from '@/lib/utils/colombo-date-utils'
+import { formatScheduleOrdinalDay, formatPickupWindow } from './schedule-utils'
 import {
   USER_AGREEMENT_VERSION,
   REQUIRED_USER_AGREEMENT_TOKENS,
@@ -55,6 +56,7 @@ export interface UserAgreementFormData {
   rental: {
     daily_rental_rate: number
     monthly_rental_rate?: number
+    payment_due_date?: string
     security_deposit: number
     advance_paid: number
     balance_due: number
@@ -81,6 +83,7 @@ export interface UserAgreementFormData {
     dropoff_location: string
     delivery_fee_to?: string
     pickup_fee_from?: string
+    pickup_within_business_hours?: boolean
   }
 
   // Section H: Special & Inventory Notes
@@ -228,7 +231,7 @@ export async function getInitialUserAgreementFormData(
       identifier_type: identifierType,
       identifier_no: identifierNo,
       mobile: customer.mobile || '',
-      fixed_line: '',
+      fixed_line: customer.whatsapp && customer.whatsapp !== customer.mobile ? customer.whatsapp : '',
       email: customer.email || '',
       address: customer.address || customer.address_line_1 || 'Sri Lanka',
       nationality: customer.nationality || 'Sri Lankan',
@@ -241,9 +244,9 @@ export async function getInitialUserAgreementFormData(
     vehicle: {
       id: vehicleObj.id,
       vehicle_name: vehicleObj.vehicle_name || 'Vehicle Allocated',
-      make_model: `${vehicleObj.brand || ''} ${vehicleObj.model || ''}`.trim() || vehicleObj.vehicle_name || 'Toyota Axio',
+      make_model: `${vehicleObj.brand || vehicleObj.make || ''} ${vehicleObj.model || ''}`.trim() || vehicleObj.vehicle_name || 'Toyota Axio',
       registration_number: vehicleObj.registration_number || 'TBD',
-      color: vehicleObj.color || 'White',
+      color: vehicleObj.colour || vehicleObj.color || 'White',
       fuel_type: vehicleObj.fuel_type || 'Petrol',
       category_name: vehicleObj.vehicle_category || 'Sedan',
       pickup_odometer: vehicleObj.current_mileage || 0,
@@ -251,7 +254,13 @@ export async function getInitialUserAgreementFormData(
 
     rental: {
       daily_rental_rate: vehicleObj.daily_rate || booking.daily_rate || 7500,
-      monthly_rental_rate: quotation?.monthly_rate || undefined,
+      monthly_rental_rate:
+        quotation?.monthly_rate ??
+        vehicleObj.monthly_rate ??
+        ((vehicleObj.daily_rate || booking.daily_rate)
+          ? (vehicleObj.daily_rate || booking.daily_rate) * 30
+          : undefined),
+      payment_due_date: `${formatScheduleOrdinalDay(booking.rental_start_at || todayStr)} of every month`,
       security_deposit: booking.refundable_deposit || vehicleObj.refundable_deposit || 50000,
       advance_paid: booking.advance_paid || 0,
       balance_due: booking.balance_due || 0,
@@ -276,12 +285,13 @@ export async function getInitialUserAgreementFormData(
       pickup_location: booking.pickup_location || 'Kohuwala, Sri Lanka',
       pickup_time: '09:00 AM',
       dropoff_location: booking.dropoff_location || 'Kohuwala, Sri Lanka',
-      delivery_fee_to: '',
-      pickup_fee_from: '',
+      delivery_fee_to: booking.pickup_location || 'Kohuwala, Sri Lanka',
+      pickup_fee_from: formatPickupWindow(true),
+      pickup_within_business_hours: true,
     },
 
     special_notes: booking.special_notes || '',
-    inventory_remarks: 'Vehicle inspected with spare wheel, jack, and tools.',
+    inventory_remarks: 'Refer delivery and return note',
 
     lessor_representative: {
       id: currentStaff?.id || null,

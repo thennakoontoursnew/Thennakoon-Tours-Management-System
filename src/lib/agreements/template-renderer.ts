@@ -86,17 +86,34 @@ export const MERGE_TAGS_USER_AGREEMENT: MergeTagDefinition[] = [
   // Lessee (Customer)
   { tag: '{{lessee_name}}', label: 'Customer/Lessee Name', category: 'party', description: 'Full legal name of customer' },
   { tag: '{{lessee_nic}}', label: 'Lessee NIC/Passport', category: 'party', description: 'NIC or Passport number' },
+  { tag: '{{lessee_dl_number}}', label: 'Lessee D/L Number', category: 'party', description: 'Driving license number' },
   { tag: '{{lessee_address}}', label: 'Lessee Address', category: 'party', description: 'Residential or company address' },
   { tag: '{{lessee_phone}}', label: 'Lessee Phone', category: 'party', description: 'Contact telephone / mobile' },
+  { tag: '{{lessee_alt_phone}}', label: 'Fixed Line / Relative', category: 'party', description: 'Alternative / relative telephone number' },
+  { tag: '{{lessee_email}}', label: 'Lessee E-mail', category: 'party', description: 'Customer email address' },
 
   // Vehicle
-  { tag: '{{vehicle_model}}', label: 'Vehicle Make & Model', category: 'vehicle', description: 'Make and model of hired vehicle' },
+  { tag: '{{vehicle_make_model}}', label: 'Make & Model', category: 'vehicle', description: 'Vehicle make, model, and year' },
+  { tag: '{{vehicle_model}}', label: 'Vehicle Make & Model (Alias)', category: 'vehicle', description: 'Make and model of hired vehicle' },
   { tag: '{{vehicle_reg_no}}', label: 'Registration Number', category: 'vehicle', description: 'Registration license plate number' },
+  { tag: '{{vehicle_color}}', label: 'Vehicle Color', category: 'vehicle', description: 'Exterior color of vehicle' },
+  { tag: '{{vehicle_fuel_type}}', label: 'Fuel Type', category: 'vehicle', description: 'Petrol / Diesel / Hybrid / Electric' },
+  { tag: '{{odometer_reading}}', label: 'Odometer Reading', category: 'vehicle', description: 'Handover odometer reading (e.g. 45,200 KM)' },
 
-  // Financials
-  { tag: '{{monthly_rental}}', label: 'Monthly/Daily Rental', category: 'financial', description: 'Agreed periodic rental amount' },
+  // Financials & Schedule
+  { tag: '{{monthly_rate}}', label: 'Monthly Rental', category: 'financial', description: 'Formatted monthly rental rate' },
+  { tag: '{{monthly_rental}}', label: 'Monthly/Daily Rental (Alias)', category: 'financial', description: 'Agreed periodic rental amount' },
+  { tag: '{{payment_due_date}}', label: 'Payment Due Date', category: 'financial', description: 'Monthly due date clause (e.g. 25th of every month)' },
+  { tag: '{{daily_rate}}', label: 'Daily Rental Fee', category: 'financial', description: 'Formatted daily rental rate' },
   { tag: '{{total_rental}}', label: 'Total Rental', category: 'financial', description: 'Total rental cost for the period' },
-  { tag: '{{deposit_amount}}', label: 'Security Deposit', category: 'financial', description: 'Refundable security deposit amount' },
+  { tag: '{{security_deposit}}', label: 'Security Deposit', category: 'financial', description: 'Formatted refundable security deposit' },
+  { tag: '{{deposit_amount}}', label: 'Security Deposit (Alias)', category: 'financial', description: 'Refundable security deposit amount' },
+  { tag: '{{advance_paid}}', label: 'Advance Paid', category: 'financial', description: 'Advance payment received' },
+  { tag: '{{end_date}}', label: 'Return Date', category: 'dates', description: 'Formatted rental return date' },
+  { tag: '{{delivery_fee}}', label: 'Deliver Fee', category: 'financial', description: 'Vehicle delivery charge' },
+  { tag: '{{delivery_location}}', label: 'Delivery Location (To)', category: 'notes', description: 'Delivery address / location' },
+  { tag: '{{pickup_fee}}', label: 'Pick Up Fee', category: 'financial', description: 'Vehicle return pickup charge' },
+  { tag: '{{pickup_window}}', label: 'Pickup Hours Window', category: 'notes', description: 'Business hours pickup checkbox status' },
   { tag: '{{monthly_km_quota}}', label: 'Monthly KM Quota', category: 'financial', description: 'Monthly mileage quota for this agreement (e.g. 3,000)' },
   { tag: '{{allowed_km_per_day}}', label: 'Allowed KM / Day', category: 'financial', description: 'Daily allowed kilometers for this agreement (e.g. 100)' },
   { tag: '{{extra_km_charge}}', label: 'Extra KM Charge', category: 'financial', description: 'Extra KM charge per Km for this agreement (e.g. 75)' },
@@ -106,6 +123,7 @@ export const MERGE_TAGS_USER_AGREEMENT: MergeTagDefinition[] = [
   // Signatories & Notes
   { tag: '{{company_rep_name}}', label: 'Company Rep Name', category: 'signatories', description: 'Thennakoon Tours officer' },
   { tag: '{{company_rep_designation}}', label: 'Rep Designation', category: 'signatories', description: 'Officer designation' },
+  { tag: '{{inventory_remarks}}', label: 'Inventory Remarks', category: 'notes', description: 'Vehicle handover inventory remarks' },
   { tag: '{{special_notes}}', label: 'Special Conditions', category: 'notes', description: 'Custom notes or special conditions' },
 ]
 
@@ -315,6 +333,32 @@ export function renderAgreementTemplate(
   }
   if ((!normalizedMap.excess_km_rate || normalizedMap.excess_km_rate === '—') && normalizedMap.extra_km_charge && normalizedMap.extra_km_charge !== '—') {
     normalizedMap.excess_km_rate = normalizedMap.extra_km_charge
+  }
+
+  // Bi-directional aliases for Schedule fields
+  if ((!normalizedMap.vehicle_make_model || normalizedMap.vehicle_make_model === '—') && normalizedMap.vehicle_model && normalizedMap.vehicle_model !== '—') {
+    normalizedMap.vehicle_make_model = normalizedMap.vehicle_model
+  }
+  if ((!normalizedMap.vehicle_model || normalizedMap.vehicle_model === '—') && normalizedMap.vehicle_make_model && normalizedMap.vehicle_make_model !== '—') {
+    normalizedMap.vehicle_model = normalizedMap.vehicle_make_model
+  }
+  if ((!normalizedMap.monthly_rate || normalizedMap.monthly_rate === '—') && normalizedMap.monthly_rental && normalizedMap.monthly_rental !== '—') {
+    normalizedMap.monthly_rate = normalizedMap.monthly_rental
+  }
+  if ((!normalizedMap.monthly_rental || normalizedMap.monthly_rental === '—') && normalizedMap.monthly_rate && normalizedMap.monthly_rate !== '—') {
+    normalizedMap.monthly_rental = normalizedMap.monthly_rate
+  }
+  if ((!normalizedMap.security_deposit || normalizedMap.security_deposit === '—') && normalizedMap.deposit_amount && normalizedMap.deposit_amount !== '—') {
+    normalizedMap.security_deposit = normalizedMap.deposit_amount
+  }
+  if ((!normalizedMap.deposit_amount || normalizedMap.deposit_amount === '—') && normalizedMap.security_deposit && normalizedMap.security_deposit !== '—') {
+    normalizedMap.deposit_amount = normalizedMap.security_deposit
+  }
+  if ((!normalizedMap.end_date || normalizedMap.end_date === '—') && normalizedMap.rental_end && normalizedMap.rental_end !== '—') {
+    normalizedMap.end_date = normalizedMap.rental_end
+  }
+  if ((!normalizedMap.rental_end || normalizedMap.rental_end === '—') && normalizedMap.end_date && normalizedMap.end_date !== '—') {
+    normalizedMap.rental_end = normalizedMap.end_date
   }
 
   // Regex matches {{tag}} or {{ tag }}

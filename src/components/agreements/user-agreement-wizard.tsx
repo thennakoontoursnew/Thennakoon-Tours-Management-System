@@ -221,6 +221,34 @@ export function UserAgreementWizard({ initialData }: UserAgreementWizardProps) {
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
               />
             </div>
+            <div>
+              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Driving License (D/L) Number</label>
+              <input
+                value={form.lessee.driving_license_number || ''}
+                onChange={(e) => setForm({ ...form, lessee: { ...form.lessee, driving_license_number: e.target.value } })}
+                placeholder="e.g. B2481920"
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white font-mono"
+              />
+            </div>
+            <div>
+              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Fixed Line / Relative Phone</label>
+              <input
+                value={form.lessee.fixed_line || ''}
+                onChange={(e) => setForm({ ...form, lessee: { ...form.lessee, fixed_line: e.target.value } })}
+                placeholder="e.g. +94 11 285 4321"
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">E-mail Address</label>
+              <input
+                type="email"
+                value={form.lessee.email || ''}
+                onChange={(e) => setForm({ ...form, lessee: { ...form.lessee, email: e.target.value } })}
+                placeholder="customer@example.com"
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
+              />
+            </div>
             <div className="sm:col-span-2">
               <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Registered Postal Address *</label>
               <input
@@ -304,6 +332,31 @@ export function UserAgreementWizard({ initialData }: UserAgreementWizardProps) {
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white font-mono"
               />
             </div>
+            <div>
+              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Color</label>
+              <input
+                value={form.vehicle.color || ''}
+                onChange={(e) => setForm({ ...form, vehicle: { ...form.vehicle, color: e.target.value } })}
+                placeholder="e.g. Pearl White"
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Fuel Type</label>
+              <input
+                list="wizard-fuel-types"
+                value={form.vehicle.fuel_type || ''}
+                onChange={(e) => setForm({ ...form, vehicle: { ...form.vehicle, fuel_type: e.target.value } })}
+                placeholder="Petrol / Diesel / Hybrid"
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
+              />
+              <datalist id="wizard-fuel-types">
+                <option value="Petrol" />
+                <option value="Diesel" />
+                <option value="Hybrid" />
+                <option value="Electric" />
+              </datalist>
+            </div>
           </div>
         </div>
       )}
@@ -380,6 +433,54 @@ export function UserAgreementWizard({ initialData }: UserAgreementWizardProps) {
               />
               <span className="text-[10px] text-slate-400 mt-0.5 block">Does not alter master vehicle record</span>
             </div>
+            <div>
+              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Monthly Rental (LKR)</label>
+              <input
+                type="number"
+                min={0}
+                value={form.rental.monthly_rental_rate ?? ''}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    rental: {
+                      ...form.rental,
+                      monthly_rental_rate: e.target.value === '' ? undefined : Number(e.target.value),
+                    },
+                  })
+                }
+                placeholder="e.g. 350000"
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white font-mono font-bold"
+              />
+            </div>
+            <div>
+              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Payment Due Date</label>
+              <input
+                value={form.rental.payment_due_date || ''}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    rental: { ...form.rental, payment_due_date: e.target.value },
+                  })
+                }
+                placeholder="e.g. 25th of every month"
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Advance Paid (LKR)</label>
+              <input
+                type="number"
+                min={0}
+                value={form.rental.advance_paid ?? 0}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    rental: { ...form.rental, advance_paid: Number(e.target.value) },
+                  })
+                }
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white font-mono font-bold"
+              />
+            </div>
           </div>
         </div>
       )}
@@ -432,6 +533,143 @@ export function UserAgreementWizard({ initialData }: UserAgreementWizardProps) {
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {/* SECTION G: PICKUP & DELIVERY DETAILS */}
+      {activeSection === 'G' && (
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-4 shadow-xs">
+          <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+            <h2 className="font-bold text-slate-900 dark:text-white text-sm">G. Pickup & Delivery Schedule</h2>
+            <span className="text-[10px] font-bold bg-blue-500/10 text-blue-600 px-2.5 py-0.5 rounded">SCHEDULE</span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+            <div>
+              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Deliver Fee (LKR)</label>
+              <input
+                type="number"
+                min={0}
+                value={form.rental.delivery_fee ?? 0}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    rental: { ...form.rental, delivery_fee: Number(e.target.value) },
+                  })
+                }
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white font-mono font-bold"
+              />
+            </div>
+            <div>
+              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Delivery Location (To)</label>
+              <input
+                value={form.pickup_delivery.delivery_fee_to || ''}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    pickup_delivery: { ...form.pickup_delivery, delivery_fee_to: e.target.value },
+                  })
+                }
+                placeholder="e.g. No. 45, Galle Road, Colombo 03"
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Pick Up Fee (LKR)</label>
+              <input
+                type="number"
+                min={0}
+                value={form.rental.pickup_fee ?? 0}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    rental: { ...form.rental, pickup_fee: Number(e.target.value) },
+                  })
+                }
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white font-mono font-bold"
+              />
+            </div>
+            <div className="flex flex-col justify-end">
+              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Pickup Time Window</label>
+              <label className="inline-flex items-center gap-2.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={form.pickup_delivery.pickup_within_business_hours !== false}
+                  onChange={(e) => {
+                    const checked = e.target.checked
+                    setForm({
+                      ...form,
+                      pickup_delivery: {
+                        ...form.pickup_delivery,
+                        pickup_within_business_hours: checked,
+                        pickup_fee_from: `${checked ? '☑' : '☐'} From (8.am to 6.P.M)`,
+                      },
+                    })
+                  }}
+                  className="rounded border-slate-300 text-amber-500 focus:ring-amber-500"
+                />
+                <span className="font-bold text-slate-800 dark:text-slate-100">From (8.am to 6.P.M)</span>
+              </label>
+            </div>
+            <div>
+              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Standard Pickup Point</label>
+              <input
+                value={form.pickup_delivery.pickup_location || ''}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    pickup_delivery: { ...form.pickup_delivery, pickup_location: e.target.value },
+                  })
+                }
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Return / Drop-off Point</label>
+              <input
+                value={form.pickup_delivery.dropoff_location || ''}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    pickup_delivery: { ...form.pickup_delivery, dropoff_location: e.target.value },
+                  })
+                }
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SECTION H: SPECIAL NOTES & INVENTORY REMARKS */}
+      {activeSection === 'H' && (
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-4 shadow-xs">
+          <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+            <h2 className="font-bold text-slate-900 dark:text-white text-sm">H. Inventory Remarks & Special Conditions</h2>
+            <span className="text-[10px] font-bold bg-blue-500/10 text-blue-600 px-2.5 py-0.5 rounded">SCHEDULE</span>
+          </div>
+
+          <div className="space-y-4 text-xs">
+            <div>
+              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Inventory Remarks (Schedule Row)</label>
+              <input
+                value={form.inventory_remarks || ''}
+                onChange={(e) => setForm({ ...form, inventory_remarks: e.target.value })}
+                placeholder="Refer delivery and return note"
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Special Conditions & Notes</label>
+              <textarea
+                rows={4}
+                value={form.special_notes || ''}
+                onChange={(e) => setForm({ ...form, special_notes: e.target.value })}
+                placeholder="Additional clauses, restrictions, or customer-specific conditions..."
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
+              />
+            </div>
+          </div>
         </div>
       )}
 

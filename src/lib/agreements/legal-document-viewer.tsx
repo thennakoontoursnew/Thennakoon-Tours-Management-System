@@ -2,7 +2,12 @@
 
 import React from 'react'
 import { AgreementSection } from './section-template-renderer'
-import { containsHtmlFormatting, sanitizeRichHtml, stripHtmlToPlainText } from './rich-text-utils'
+import { containsHtmlFormatting, sanitizeRichHtml } from './rich-text-utils'
+import {
+  ScheduleTableRow,
+  isScheduleSectionTitle,
+  extractScheduleTableRows,
+} from './schedule-utils'
 
 interface LegalDocumentViewerProps {
   content?: string
@@ -13,24 +18,7 @@ interface LegalDocumentViewerProps {
   companyRepName?: string | null
   recipientName?: string | null
   recipientRoleLabel?: string
-}
-
-function tryExtractScheduleRows(body: string): Array<[string, string]> | null {
-  if (!body) return null
-  const liMatches = body.match(/<li\b[^>]*>[\s\S]*?<\/li>/gi)
-  const rawLines = liMatches
-    ? liMatches.map((li) => stripHtmlToPlainText(li))
-    : stripHtmlToPlainText(body).split(/\n+/)
-
-  const rows: Array<[string, string]> = []
-  for (const rawLine of rawLines) {
-    const cleaned = rawLine.replace(/^[-•*]\s*/, '').replace(/\s+/g, ' ').trim()
-    if (!cleaned) continue
-    const colonIdx = cleaned.indexOf(':')
-    if (colonIdx <= 0 || colonIdx > 50) return null
-    rows.push([cleaned.slice(0, colonIdx).trim(), cleaned.slice(colonIdx + 1).trim() || '—'])
-  }
-  return rows.length >= 2 ? rows : null
+  scheduleFallbackVars?: Record<string, string>
 }
 
 /**
@@ -46,6 +34,7 @@ export function LegalDocumentViewer({
   companyRepName,
   recipientName,
   recipientRoleLabel = 'Authorized Signatory',
+  scheduleFallbackVars,
 }: LegalDocumentViewerProps) {
   const renderSignatoriesVisualStrip = () => (
     <div className="mt-4 pt-3 grid grid-cols-2 gap-10 font-sans text-[12px] text-slate-900 avoid-break [break-inside:avoid] [page-break-inside:avoid]">
@@ -102,14 +91,16 @@ export function LegalDocumentViewer({
           const isSignatories =
             sec.is_signatories ||
             (sec.title && (sec.title.toUpperCase().includes('SIGNATOR') || sec.title.toUpperCase().includes('WITNESS')))
-          const isSchedule = sec.is_schedule || (sec.title && sec.title.toUpperCase().includes('SCHEDULE'))
+          const isSchedule = isScheduleSectionTitle(sec.title, sec.is_schedule)
 
           return (
             <div
               key={sec.id || sIdx}
               className={`space-y-2 text-justify ${
-                isSignatories || isSchedule
+                isSignatories
                   ? 'pt-3 avoid-break [break-inside:avoid] [page-break-inside:avoid]'
+                  : isSchedule
+                  ? 'pt-3'
                   : ''
               }`}
             >
@@ -119,7 +110,7 @@ export function LegalDocumentViewer({
                 </h2>
               )}
               {isSignatories && renderSignatoriesVisualStrip()}
-              {renderSectionBody(sec.body, Boolean(isSchedule))}
+              {renderSectionBody(sec.body, Boolean(isSchedule), scheduleFallbackVars)}
             </div>
           )
         })}
@@ -145,14 +136,16 @@ export function LegalDocumentViewer({
           const body = firstLineEnd !== -1 ? trimmed.slice(firstLineEnd).trim() : ''
 
           const isSignatories = heading.toUpperCase().includes('SIGNATOR') || heading.toUpperCase().includes('WITNESS')
-          const isSchedule = heading.toUpperCase().includes('SCHEDULE')
+          const isSchedule = isScheduleSectionTitle(heading)
 
           return (
             <div
               key={sIdx}
               className={`space-y-2 text-justify ${
-                isSignatories || isSchedule
+                isSignatories
                   ? 'pt-3 avoid-break [break-inside:avoid] [page-break-inside:avoid]'
+                  : isSchedule
+                  ? 'pt-3'
                   : ''
               }`}
             >
@@ -160,7 +153,7 @@ export function LegalDocumentViewer({
                 {heading}
               </h2>
               {isSignatories && renderSignatoriesVisualStrip()}
-              {renderSectionBody(body, isSchedule)}
+              {renderSectionBody(body, isSchedule, scheduleFallbackVars)}
             </div>
           )
         }
@@ -176,18 +169,45 @@ export function LegalDocumentViewer({
   )
 }
 
-function renderScheduleTable(rows: Array<[string, string]>) {
+function renderScheduleTable(rows: ScheduleTableRow[]) {
   return (
-    <div className="my-2 overflow-hidden rounded border border-slate-300 avoid-break [break-inside:avoid] [page-break-inside:avoid]">
+    <div className="my-2 overflow-hidden rounded border border-slate-300 [break-inside:auto]">
       <table className="w-full border-collapse font-sans text-[12.5px] leading-snug text-slate-900">
+        <thead>
+          <tr className="bg-slate-100 border-b border-slate-300 text-[11px] uppercase tracking-wider text-slate-700">
+            <th className="w-[38%] px-3 py-1.5 text-left font-bold border-r border-slate-300">
+              Field / Particular
+            </th>
+            <th className="px-3 py-1.5 text-left font-bold">Details / Value</th>
+          </tr>
+        </thead>
         <tbody>
-          {rows.map(([label, value], rIdx) => (
-            <tr key={rIdx} className="border-b border-slate-200 last:border-b-0">
-              <td className="w-[38%] bg-slate-50 px-3 py-2 font-bold text-slate-800 border-r border-slate-200 align-top">
-                {label}
+          {rows.map((row, rIdx) => (
+            <tr
+              key={rIdx}
+              className="border-b border-slate-200 last:border-b-0 [break-inside:avoid] [page-break-inside:avoid]"
+            >
+              <td className="w-[38%] bg-slate-50 px-3 py-1.5 font-bold text-slate-800 border-r border-slate-200 align-top">
+                {row.label}
               </td>
-              <td className="bg-white px-3 py-2 text-slate-900 align-top text-left">
-                {value}
+              <td className="bg-white px-3 py-1.5 text-slate-900 align-top text-left">
+                {row.secondaryValue ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span>{row.value}</span>
+                    <span className="border-l border-slate-300 pl-3 text-slate-800">
+                      {row.secondaryLabel ? (
+                        <>
+                          <strong className="font-semibold">{row.secondaryLabel}:</strong>{' '}
+                          {row.secondaryValue}
+                        </>
+                      ) : (
+                        row.secondaryValue
+                      )}
+                    </span>
+                  </div>
+                ) : (
+                  row.value
+                )}
               </td>
             </tr>
           ))}
@@ -197,12 +217,16 @@ function renderScheduleTable(rows: Array<[string, string]>) {
   )
 }
 
-function renderSectionBody(body: string, isSchedule: boolean) {
+function renderSectionBody(
+  body: string,
+  isSchedule: boolean,
+  scheduleFallbackVars?: Record<string, string>
+) {
   if (!body) return null
 
   if (isSchedule) {
-    const scheduleRows = tryExtractScheduleRows(body)
-    if (scheduleRows) {
+    const scheduleRows = extractScheduleTableRows(body, scheduleFallbackVars)
+    if (scheduleRows.length > 0) {
       return renderScheduleTable(scheduleRows)
     }
   }

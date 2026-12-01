@@ -9,6 +9,7 @@ import {
   formatOrdinalDay,
   formatYearOnly,
 } from '@/lib/utils/formatters'
+import { buildUserScheduleTemplateVariables } from '@/lib/agreements/schedule-utils'
 import {
   renderAgreementTemplate,
   DEFAULT_OWNER_AGREEMENT_TEMPLATE_BODY,
@@ -119,9 +120,14 @@ export async function createAgreementFromBooking(bookingId: string) {
       ? userProfile.role.replace(/_/g, ' ').replace(/\b\w/g, (l: string) => l.toUpperCase())
       : 'Authorized Officer'
 
-    const rentalPeriodText = `${initialForm.rental_period_days} Days`
     const userDateSource = initialForm.agreement_date || b.rental_start_at
-    const userVariables: Record<string, any> = {
+    const scheduleVars = buildUserScheduleTemplateVariables({
+      formData: initialForm,
+      customer: b.customer,
+      booking: b,
+    })
+    const userVariables: Record<string, string> = {
+      ...scheduleVars,
       agreement_number: initialForm.agreement_number,
       agreement_date: initialForm.agreement_date,
       agreement_day: formatOrdinalDay(userDateSource),
@@ -131,20 +137,17 @@ export async function createAgreementFromBooking(bookingId: string) {
       end_day: formatOrdinalDay(b.rental_end_at),
       rental_start: b.rental_start_at,
       rental_end: b.rental_end_at,
-      rental_period: rentalPeriodText,
-      lessee_name: initialForm.lessee?.full_name || '',
-      lessee_nic: initialForm.lessee?.identifier_no || initialForm.lessee?.nic || '',
-      lessee_address: initialForm.lessee?.address || '',
-      lessee_phone: initialForm.lessee?.mobile || '',
-      vehicle_model: initialForm.vehicle?.make_model || initialForm.vehicle?.vehicle_name || '',
-      vehicle_reg_no: initialForm.vehicle?.registration_number || '',
-      daily_rate: initialForm.rental?.daily_rental_rate ? String(initialForm.rental.daily_rental_rate) : '',
-      monthly_rental: initialForm.rental?.monthly_rental_rate ? String(initialForm.rental.monthly_rental_rate) : '',
+      lessee_name: initialForm.lessee?.full_name || scheduleVars.lessee_name,
+      lessee_nic: initialForm.lessee?.identifier_no || initialForm.lessee?.nic || scheduleVars.lessee_nic,
+      lessee_address: initialForm.lessee?.address || scheduleVars.lessee_address,
+      lessee_phone: initialForm.lessee?.mobile || scheduleVars.lessee_phone,
+      vehicle_model: initialForm.vehicle?.make_model || initialForm.vehicle?.vehicle_name || scheduleVars.vehicle_make_model,
+      vehicle_reg_no: initialForm.vehicle?.registration_number || scheduleVars.vehicle_reg_no,
+      monthly_rental: initialForm.rental?.monthly_rental_rate ? String(initialForm.rental.monthly_rental_rate) : (initialForm.rental?.daily_rental_rate ? String(initialForm.rental.daily_rental_rate) : ''),
       total_rental: initialForm.rental?.daily_rental_rate ? String(initialForm.rental.daily_rental_rate * initialForm.rental_period_days) : '',
       deposit_amount: initialForm.rental?.security_deposit ? String(initialForm.rental.security_deposit) : '',
       monthly_km_quota: Number(initialForm.rental?.monthly_km_quota ?? 3000).toLocaleString(),
       allowed_km_per_day: Number(initialForm.rental?.allowed_km_per_day ?? 100).toLocaleString(),
-      extra_km_charge: Number(initialForm.rental?.extra_km_rate ?? 75).toLocaleString(),
       km_limit: initialForm.rental?.allowed_km_per_day ? String(initialForm.rental.allowed_km_per_day * initialForm.rental_period_days) : '',
       excess_km_rate: String(initialForm.rental?.extra_km_rate ?? 75),
       company_rep_name: initialForm.lessor_representative?.name || userProfile?.full_name || 'Authorized Officer',
@@ -155,7 +158,7 @@ export async function createAgreementFromBooking(bookingId: string) {
     const resolvedUserSections = resolveAgreementSections(masterUserSections, userVariables)
     const renderedUserSnapshot = sectionsToMarkdown(resolvedUserSections) || renderAgreementTemplate(masterUserTemplateBody, userVariables)
 
-    const payload: any = {
+    const payload: Record<string, unknown> = {
       booking_id: b.id,
       customer_id: b.customer_id,
       agreement_number: initialForm.agreement_number,
@@ -175,7 +178,23 @@ export async function createAgreementFromBooking(bookingId: string) {
       customer_signature_path: initialForm.lessee?.include_signature ? initialForm.lessee?.saved_signature_url || null : null,
       company_signature_path: initialForm.lessor_representative?.signature_url || userProfile?.signature_url || null,
       special_notes: initialForm.special_notes || null,
-      inventory_remarks: initialForm.inventory_remarks || null,
+      inventory_remarks: initialForm.inventory_remarks || 'Refer delivery and return note',
+      lessee_alt_phone: initialForm.lessee?.fixed_line || null,
+      odometer_reading:
+        initialForm.vehicle?.pickup_odometer !== undefined && initialForm.vehicle?.pickup_odometer !== null
+          ? Math.round(Number(initialForm.vehicle.pickup_odometer))
+          : null,
+      payment_due_date:
+        initialForm.rental?.payment_due_date || scheduleVars.payment_due_date || null,
+      delivery_fee: Number(initialForm.rental?.delivery_fee ?? 0),
+      delivery_location:
+        initialForm.pickup_delivery?.delivery_fee_to ||
+        initialForm.pickup_delivery?.pickup_location ||
+        null,
+      pickup_fee: Number(initialForm.rental?.pickup_fee ?? 0),
+      pickup_within_business_hours:
+        initialForm.pickup_delivery?.pickup_within_business_hours !== false,
+      advance_amount: Number(initialForm.rental?.advance_paid ?? 0),
       terms_snapshot: `Standard User Agreement V1 terms applied for ${initialForm.agreement_number}`,
       monthly_km_quota: Number(initialForm.rental?.monthly_km_quota ?? 3000),
       allowed_km_per_day: Number(initialForm.rental?.allowed_km_per_day ?? 100),

@@ -54,14 +54,17 @@ export function getSampleTemplateVariables(
     end_day: '25th',
     payment_day: '25th',
     term_duration: '01 MONTH',
-    rental_period: '30 Days',
+    rental_period: '30 Days (25th November 2026 to 25th December 2026)',
     extension_duration_label: '01 Month',
 
     // Customer / Lessee
     lessee_name: 'Kamal Perera',
     lessee_nic: '199214502345',
+    lessee_dl_number: 'B2481920',
     lessee_address: 'No. 45, Galle Road, Colombo 03',
     lessee_phone: '+94 77 123 4567',
+    lessee_alt_phone: '+94 11 285 4321',
+    lessee_email: 'kamal.perera@example.com',
 
     // Owner / Lessor
     owner_name: 'Nimal Jayawardena',
@@ -74,25 +77,35 @@ export function getSampleTemplateVariables(
     recipient_name: isOwner ? 'Nimal Jayawardena' : 'Kamal Perera',
 
     // Vehicle
-    vehicle_model: 'Toyota Land Cruiser Prado',
+    vehicle_make_model: 'Toyota Land Cruiser Prado (2023)',
+    vehicle_model: 'Toyota Land Cruiser Prado (2023)',
     vehicle_reg_no: 'WP CAB-4589',
     vehicle_name: 'Toyota Land Cruiser Prado (WP CAB-4589)',
     chassis_no: 'KDJ150-0084521',
     engine_no: '1GD-FTV-49102',
+    vehicle_fuel_type: 'Diesel',
     fuel_type: 'Diesel',
+    vehicle_color: 'Pearl White',
     color: 'Pearl White',
+    odometer_reading: '45,200 KM',
 
     // Rates & mileage
     monthly_rate: 'LKR 350,000.00',
     monthly_rental: '350,000',
+    payment_due_date: '25th of every month',
     total_rental: '350,000',
     daily_rate: 'LKR 15,000.00',
     security_deposit: 'LKR 100,000.00',
     deposit_amount: '100,000',
+    advance_paid: 'LKR 150,000.00',
+    delivery_fee: 'LKR 2,500.00',
+    delivery_location: 'No. 45, Galle Road, Colombo 03',
+    pickup_fee: 'LKR 0.00',
+    pickup_window: '☑ From (8.am to 6.P.M)',
     monthly_km_quota: '3,000',
     km_limit: '3,000',
     allowed_km_per_day: '100',
-    extra_km_charge: 'LKR 120.00',
+    extra_km_charge: 'LKR 120.00 / km',
     excess_km_rate: '120',
     service_km: '5,000',
     renewal_charge: '3,000',
@@ -117,6 +130,7 @@ export function getSampleTemplateVariables(
     owner_witness_phone: '+94 77 443 2211',
 
     // Notes
+    inventory_remarks: 'Refer delivery and return note',
     special_remarks: 'Routine maintenance and inspection scheduled every 5,000 Km.',
     special_notes: 'Vehicle must be returned with a full tank of Diesel.',
     custom_notes:

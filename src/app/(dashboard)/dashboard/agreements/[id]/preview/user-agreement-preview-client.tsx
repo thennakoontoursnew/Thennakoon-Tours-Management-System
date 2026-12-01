@@ -35,6 +35,11 @@ import {
   replaceResidualMileageTagsInText,
 } from '@/lib/agreements/template-renderer'
 import {
+  buildUserScheduleTemplateVariables,
+  formatPickupWindow,
+  formatScheduleOrdinalDay,
+} from '@/lib/agreements/schedule-utils'
+import {
   formatMonthName,
   formatOrdinalDay,
   formatYearOnly,
@@ -376,6 +381,12 @@ export function UserAgreementDocument({
   const companySealUrl = companySettings?.company_seal_url || null
   const lesseeDisplayName = lesseeSnap?.company_name || lesseeSnap?.full_name || customer?.full_name || 'Lessee'
   const mileageVars = buildMileageTemplateVariables({ agreement, vehicle, isOwner: false })
+  const scheduleFallbackVars = buildUserScheduleTemplateVariables({
+    agreement,
+    customer,
+    vehicle,
+    booking,
+  })
   const resolvedSections: AgreementSection[] | null =
     agreement.rendered_sections_snapshot && Array.isArray(agreement.rendered_sections_snapshot)
       ? replaceResidualMileageTagsInSections(
@@ -411,6 +422,7 @@ export function UserAgreementDocument({
           companyRepName={lessorRep?.name}
           recipientName={lesseeDisplayName}
           recipientRoleLabel="Signed by THE LESSEE"
+          scheduleFallbackVars={scheduleFallbackVars}
         />
       ) : resolvedContent ? (
         <LegalDocumentViewer
@@ -421,6 +433,7 @@ export function UserAgreementDocument({
           companyRepName={lessorRep?.name}
           recipientName={lesseeDisplayName}
           recipientRoleLabel="Signed by THE LESSEE"
+          scheduleFallbackVars={scheduleFallbackVars}
         />
       ) : isV1 ? (
         <V1UserAgreementContent
@@ -580,10 +593,10 @@ function V1UserAgreementContent({ agreement, customer, vehicle, companySettings 
         ))}
       </div>
 
-      {/* SHEDULE TO AGREEMENT (Preserving exact spelling) */}
+      {/* SCHEDULE TO AGREEMENT */}
       <div className="pt-6 space-y-4 break-inside-avoid page-break-inside-avoid">
         <h2 className="font-bold text-xs uppercase tracking-wider text-slate-950 border-b-2 border-slate-950 pb-1 text-center">
-          {USER_AGREEMENT_SCHEDULE_TITLE}
+          {USER_AGREEMENT_SCHEDULE_TITLE || 'SCHEDULE TO AGREEMENT'}
         </h2>
         <div className="grid grid-cols-2 gap-x-6 gap-y-2 border border-slate-950 p-4 text-xs">
           <div className="flex justify-between border-b border-slate-200 pb-1">
@@ -591,36 +604,32 @@ function V1UserAgreementContent({ agreement, customer, vehicle, companySettings 
             <span className="font-bold text-right">{lesseeName}</span>
           </div>
           <div className="flex justify-between border-b border-slate-200 pb-1">
-            <span className="font-bold text-slate-950">Passport Number:</span>
-            <span className="font-mono text-right">{lessee.passport_number || '........................'}</span>
-          </div>
-          <div className="flex justify-between border-b border-slate-200 pb-1">
-            <span className="font-bold text-slate-950">I.D. number:</span>
+            <span className="font-bold text-slate-950">NIC Number:</span>
             <span className="font-mono font-bold text-right">{lesseeId}</span>
           </div>
           <div className="flex justify-between border-b border-slate-200 pb-1">
-            <span className="font-bold text-slate-950">Mobile number:</span>
-            <span className="text-right">{lessee.mobile || '........................'}</span>
+            <span className="font-bold text-slate-950">D/L Number:</span>
+            <span className="font-mono font-bold text-right">{lessee.driving_license_number || customer?.driving_license_number || '—'}</span>
           </div>
           <div className="flex justify-between border-b border-slate-200 pb-1">
-            <span className="font-bold text-slate-950">Fixed Line/Relative:</span>
-            <span className="text-right">{lessee.fixed_line || lessee.relative_contact || '........................'}</span>
+            <span className="font-bold text-slate-950">Mobile number:</span>
+            <span className="text-right">{lessee.mobile || customer?.mobile || '—'}</span>
+          </div>
+          <div className="flex justify-between border-b border-slate-200 pb-1">
+            <span className="font-bold text-slate-950">Fixed Line / Relative:</span>
+            <span className="text-right">{agreement.lessee_alt_phone || lessee.fixed_line || lessee.relative_contact || '—'}</span>
           </div>
           <div className="flex justify-between border-b border-slate-200 pb-1">
             <span className="font-bold text-slate-950">E-mail address:</span>
-            <span className="text-right">{lessee.email || '........................'}</span>
+            <span className="text-right">{lessee.email || customer?.email || '—'}</span>
           </div>
           <div className="col-span-2 flex justify-between border-b border-slate-200 pb-1">
             <span className="font-bold text-slate-950">Registered post address:</span>
             <span className="text-right">{lesseeAddr}</span>
           </div>
-          <div className="flex justify-between border-b border-slate-200 pb-1">
-            <span className="font-bold text-slate-950">Driving license Number:</span>
-            <span className="font-mono font-bold text-right">{lessee.driving_license_number || '........................'}</span>
-          </div>
-          <div className="flex justify-between border-b border-slate-200 pb-1">
+          <div className="col-span-2 flex justify-between border-b border-slate-200 pb-1">
             <span className="font-bold text-slate-950">License & Insurance of vehicle:</span>
-            <span className="italic text-slate-700 text-right">Received at delivery, Signature...........</span>
+            <span className="italic text-slate-700 text-right">Received at delivery, Signature ………………</span>
           </div>
 
           <div className="col-span-2 border-t-2 border-slate-950 my-2 pt-2 font-black text-slate-950 uppercase text-center tracking-wide">
@@ -633,27 +642,37 @@ function V1UserAgreementContent({ agreement, customer, vehicle, companySettings 
           </div>
           <div className="flex justify-between border-b border-slate-200 pb-1">
             <span className="font-bold text-slate-950">Registration No:</span>
-            <span className="font-mono font-bold text-slate-950 text-right">{veh.registration_number || 'N/A'}</span>
+            <span className="font-mono font-bold text-slate-950 text-right">{veh.registration_number || vehicle?.registration_number || 'N/A'}</span>
           </div>
           <div className="flex justify-between border-b border-slate-200 pb-1">
             <span className="font-bold text-slate-950">Color:</span>
-            <span className="text-right">{veh.color || 'White'}</span>
+            <span className="text-right">{veh.color || vehicle?.colour || vehicle?.color || 'White'}</span>
           </div>
           <div className="flex justify-between border-b border-slate-200 pb-1">
             <span className="font-bold text-slate-950">Fuel Type:</span>
-            <span className="text-right">{veh.fuel_type || 'Petrol'}</span>
+            <span className="text-right">{veh.fuel_type || vehicle?.fuel_type || 'Petrol'}</span>
           </div>
           <div className="flex justify-between border-b border-slate-200 pb-1">
             <span className="font-bold text-slate-950">Odometer Reading:</span>
-            <span className="font-mono text-right">{veh.pickup_odometer || 0} KM</span>
-          </div>
-          <div className="flex justify-between border-b border-slate-200 pb-1">
-            <span className="font-bold text-slate-950">Period:</span>
-            <span className="text-right">{formatDateSafe(agreement.rental_start_at)} to {formatDateSafe(agreement.rental_end_at)}</span>
+            <span className="font-mono text-right">
+              {Number(agreement.odometer_reading ?? veh.pickup_odometer ?? vehicle?.current_mileage ?? 0).toLocaleString()} KM
+            </span>
           </div>
           <div className="flex justify-between border-b border-slate-200 pb-1">
             <span className="font-bold text-slate-950">Monthly Rental:</span>
-            <span className="font-mono text-right">LKR {formatNumberSafe(rental.monthly_rental_rate || 0)}</span>
+            <span className="font-mono text-right">
+              {Number(agreement.monthly_rate ?? rental.monthly_rental_rate ?? 0) > 0
+                ? `LKR ${formatNumberSafe(agreement.monthly_rate ?? rental.monthly_rental_rate)}`
+                : '—'}
+            </span>
+          </div>
+          <div className="flex justify-between border-b border-slate-200 pb-1">
+            <span className="font-bold text-slate-950">Payment Due Date:</span>
+            <span className="text-right">
+              {agreement.payment_due_date ||
+                rental.payment_due_date ||
+                `${formatScheduleOrdinalDay(agreement.rental_start_at || agreement.agreement_date)} of every month`}
+            </span>
           </div>
           <div className="flex justify-between border-b border-slate-200 pb-1">
             <span className="font-bold text-slate-950">Daily Rental Fee:</span>
@@ -664,33 +683,50 @@ function V1UserAgreementContent({ agreement, customer, vehicle, companySettings 
             <span className="font-mono text-right">LKR {formatNumberSafe(rental.security_deposit || 50000)}</span>
           </div>
           <div className="flex justify-between border-b border-slate-200 pb-1">
+            <span className="font-bold text-slate-950">Period:</span>
+            <span className="text-right">{rentalPeriodDays} Days ({formatDateSafe(agreement.rental_start_at)} to {formatDateSafe(agreement.rental_end_at)})</span>
+          </div>
+          <div className="flex justify-between border-b border-slate-200 pb-1">
             <span className="font-bold text-slate-950">Extra Mileage Fee:</span>
-            <span className="font-mono text-right">Rs {mileageVars.extra_km_charge}/=</span>
+            <span className="font-mono text-right">LKR {mileageVars.extra_km_charge} / km</span>
           </div>
           <div className="flex justify-between border-b border-slate-200 pb-1">
             <span className="font-bold text-slate-950">Deliver Fee:</span>
-            <span className="text-right">To: {rental.delivery_fee ? `LKR ${formatNumberSafe(rental.delivery_fee)}` : '........................'}</span>
+            <span className="text-right">
+              LKR {formatNumberSafe(agreement.delivery_fee ?? rental.delivery_fee ?? 0)} | To:{' '}
+              {agreement.delivery_location || agreement.pickup_delivery_snapshot?.delivery_fee_to || '—'}
+            </span>
           </div>
           <div className="flex justify-between border-b border-slate-200 pb-1">
             <span className="font-bold text-slate-950">Pick up fee:</span>
-            <span className="text-right">From (8.am to 6.P.M): {rental.pickup_fee ? `LKR ${formatNumberSafe(rental.pickup_fee)}` : '........................'}</span>
+            <span className="text-right">
+              LKR {formatNumberSafe(agreement.pickup_fee ?? rental.pickup_fee ?? 0)} |{' '}
+              {formatPickupWindow(
+                agreement.pickup_within_business_hours ??
+                  agreement.pickup_delivery_snapshot?.pickup_within_business_hours
+              )}
+            </span>
           </div>
           <div className="flex justify-between border-b border-slate-200 pb-1">
             <span className="font-bold text-slate-950">Advance:</span>
-            <span className="font-mono text-right">LKR {formatNumberSafe(rental.advance_paid || 0)}</span>
+            <span className="font-mono text-right">
+              LKR {formatNumberSafe(agreement.advance_amount ?? rental.advance_paid ?? 0)}
+            </span>
           </div>
           <div className="flex justify-between border-b border-slate-200 pb-1">
-            <span className="font-bold text-slate-950">Time:</span>
-            <span className="text-right">09:00 AM</span>
+            <span className="font-bold text-slate-950">Return Date:</span>
+            <span className="text-right">{formatDateSafe(agreement.rental_end_at)}</span>
           </div>
           <div className="col-span-2 flex justify-between border-b border-slate-200 pb-1">
             <span className="font-bold text-slate-950">Inventory Remarks:</span>
             <span className="text-right">{agreement.inventory_remarks || 'Refer delivery and return note'}</span>
           </div>
-          <div className="col-span-2 flex justify-between border-b border-slate-200 pb-1">
-            <span className="font-bold text-slate-950">Special Note:</span>
-            <span className="text-right">{agreement.special_notes || '........................'}</span>
-          </div>
+          {agreement.special_notes && (
+            <div className="col-span-2 flex justify-between border-b border-slate-200 pb-1">
+              <span className="font-bold text-slate-950">Special Note:</span>
+              <span className="text-right">{agreement.special_notes}</span>
+            </div>
+          )}
         </div>
       </div>
 
@@ -930,15 +966,54 @@ function AmendAgreementModal({
 
   const [lesseeName, setLesseeName] = useState(agreement.lessee_snapshot?.full_name || '')
   const [lesseeNic, setLesseeNic] = useState(agreement.lessee_snapshot?.identifier_no || '')
+  const [lesseeDlNumber, setLesseeDlNumber] = useState(agreement.lessee_snapshot?.driving_license_number || '')
   const [lesseeMobile, setLesseeMobile] = useState(agreement.lessee_snapshot?.mobile || '')
+  const [lesseeAltPhone, setLesseeAltPhone] = useState(
+    agreement.lessee_alt_phone ?? agreement.lessee_snapshot?.fixed_line ?? ''
+  )
+  const [lesseeEmail, setLesseeEmail] = useState(agreement.lessee_snapshot?.email || '')
   const [lesseeAddress, setLesseeAddress] = useState(agreement.lessee_snapshot?.address || '')
 
   const [vehMakeModel, setVehMakeModel] = useState(agreement.vehicle_snapshot?.make_model || '')
   const [vehRegNo, setVehRegNo] = useState(agreement.vehicle_snapshot?.registration_number || '')
-  const [vehOdometer, setVehOdometer] = useState(agreement.vehicle_snapshot?.pickup_odometer || 0)
+  const [vehColor, setVehColor] = useState(agreement.vehicle_snapshot?.color || 'White')
+  const [vehFuelType, setVehFuelType] = useState(agreement.vehicle_snapshot?.fuel_type || 'Petrol')
+  const [vehOdometer, setVehOdometer] = useState(
+    agreement.odometer_reading ?? agreement.vehicle_snapshot?.pickup_odometer ?? 0
+  )
 
   const [dailyRate, setDailyRate] = useState(agreement.rental_snapshot?.daily_rental_rate ?? 7500)
+  const [monthlyRate, setMonthlyRate] = useState<string>(
+    agreement.monthly_rate !== undefined && agreement.monthly_rate !== null
+      ? String(agreement.monthly_rate)
+      : agreement.rental_snapshot?.monthly_rental_rate !== undefined &&
+          agreement.rental_snapshot?.monthly_rental_rate !== null
+        ? String(agreement.rental_snapshot.monthly_rental_rate)
+        : ''
+  )
+  const [paymentDueDate, setPaymentDueDate] = useState(
+    agreement.payment_due_date ??
+      agreement.rental_snapshot?.payment_due_date ??
+      `${formatScheduleOrdinalDay(agreement.rental_start_at || agreement.agreement_date)} of every month`
+  )
   const [securityDeposit, setSecurityDeposit] = useState(agreement.rental_snapshot?.security_deposit ?? 50000)
+  const [advancePaid, setAdvancePaid] = useState(
+    agreement.advance_amount ?? agreement.rental_snapshot?.advance_paid ?? 0
+  )
+  const [deliveryFee, setDeliveryFee] = useState(
+    agreement.delivery_fee ?? agreement.rental_snapshot?.delivery_fee ?? 0
+  )
+  const [deliveryLocation, setDeliveryLocation] = useState(
+    agreement.delivery_location ?? agreement.pickup_delivery_snapshot?.delivery_fee_to ?? ''
+  )
+  const [pickupFee, setPickupFee] = useState(
+    agreement.pickup_fee ?? agreement.rental_snapshot?.pickup_fee ?? 0
+  )
+  const [pickupWithinHours, setPickupWithinHours] = useState<boolean>(
+    agreement.pickup_within_business_hours ??
+      agreement.pickup_delivery_snapshot?.pickup_within_business_hours ??
+      true
+  )
   const [monthlyKmQuota, setMonthlyKmQuota] = useState(
     agreement.monthly_km_quota ?? agreement.rental_snapshot?.monthly_km_quota ?? 3000
   )
@@ -952,6 +1027,9 @@ function AmendAgreementModal({
     agreement.extra_km_charge ?? agreement.rental_snapshot?.extra_km_rate ?? 75
   )
 
+  const [inventoryRemarks, setInventoryRemarks] = useState(
+    agreement.inventory_remarks || 'Refer delivery and return note'
+  )
   const [specialNotes, setSpecialNotes] = useState(agreement.special_notes || '')
 
   const handleSaveAmendment = async () => {
@@ -977,27 +1055,42 @@ function AmendAgreementModal({
         ...agreement.lessee_snapshot,
         full_name: lesseeName,
         identifier_no: lesseeNic,
+        driving_license_number: lesseeDlNumber,
         mobile: lesseeMobile,
+        fixed_line: lesseeAltPhone,
+        email: lesseeEmail,
         address: lesseeAddress,
       },
       vehicle: {
         ...agreement.vehicle_snapshot,
         make_model: vehMakeModel,
         registration_number: vehRegNo,
+        color: vehColor,
+        fuel_type: vehFuelType,
         pickup_odometer: Number(vehOdometer),
       },
       rental: {
         ...agreement.rental_snapshot,
         daily_rental_rate: Number(dailyRate),
+        monthly_rental_rate: monthlyRate === '' ? undefined : Number(monthlyRate),
+        payment_due_date: paymentDueDate,
         security_deposit: Number(securityDeposit),
+        advance_paid: Number(advancePaid),
+        delivery_fee: Number(deliveryFee),
+        pickup_fee: Number(pickupFee),
         monthly_km_quota: Number(monthlyKmQuota),
         allowed_km_per_day: Number(allowedKmPerDay),
         extra_km_rate: Number(extraKmRate),
       },
       nominated_drivers: agreement.nominated_drivers_snapshot || [],
-      pickup_delivery: agreement.pickup_delivery_snapshot || { pickup_location: 'Nugegoda' },
+      pickup_delivery: {
+        ...(agreement.pickup_delivery_snapshot || { pickup_location: 'Kohuwala, Sri Lanka', dropoff_location: 'Kohuwala, Sri Lanka' }),
+        delivery_fee_to: deliveryLocation,
+        pickup_fee_from: formatPickupWindow(pickupWithinHours),
+        pickup_within_business_hours: pickupWithinHours,
+      },
       special_notes: specialNotes,
-      inventory_remarks: agreement.inventory_remarks || 'Refer delivery note',
+      inventory_remarks: inventoryRemarks || 'Refer delivery and return note',
       lessor_representative: agreement.lessor_representative_snapshot || { name: 'Authorized Officer' },
       witnesses: agreement.witnesses_snapshot || { witness_1: {}, witness_2: {} },
       variables: {
@@ -1085,6 +1178,15 @@ function AmendAgreementModal({
               />
             </div>
             <div>
+              <label className="font-bold text-slate-300 block mb-1">D/L Number</label>
+              <input
+                value={lesseeDlNumber}
+                onChange={(e) => setLesseeDlNumber(e.target.value)}
+                placeholder="e.g. B2481920"
+                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-white font-mono"
+              />
+            </div>
+            <div>
               <label className="font-bold text-slate-300 block mb-1">Mobile Phone</label>
               <input
                 value={lesseeMobile}
@@ -1093,6 +1195,24 @@ function AmendAgreementModal({
               />
             </div>
             <div>
+              <label className="font-bold text-slate-300 block mb-1">Fixed Line / Relative</label>
+              <input
+                value={lesseeAltPhone}
+                onChange={(e) => setLesseeAltPhone(e.target.value)}
+                placeholder="e.g. +94 11 285 4321"
+                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-white"
+              />
+            </div>
+            <div>
+              <label className="font-bold text-slate-300 block mb-1">E-mail Address</label>
+              <input
+                type="email"
+                value={lesseeEmail}
+                onChange={(e) => setLesseeEmail(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-white"
+              />
+            </div>
+            <div className="sm:col-span-2">
               <label className="font-bold text-slate-300 block mb-1">Registered Address</label>
               <input
                 value={lesseeAddress}
@@ -1117,12 +1237,58 @@ function AmendAgreementModal({
               />
             </div>
             <div>
+              <label className="font-bold text-slate-300 block mb-1">Vehicle Color</label>
+              <input
+                value={vehColor}
+                onChange={(e) => setVehColor(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-white"
+              />
+            </div>
+            <div>
+              <label className="font-bold text-slate-300 block mb-1">Fuel Type</label>
+              <input
+                value={vehFuelType}
+                onChange={(e) => setVehFuelType(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-white"
+              />
+            </div>
+            <div>
+              <label className="font-bold text-slate-300 block mb-1">Odometer Reading (KM)</label>
+              <input
+                type="number"
+                min={0}
+                value={vehOdometer}
+                onChange={(e) => setVehOdometer(Number(e.target.value))}
+                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-white font-mono"
+              />
+            </div>
+            <div>
               <label className="font-bold text-slate-300 block mb-1">Daily Rental Tariff (LKR)</label>
               <input
                 type="number"
                 value={dailyRate}
                 onChange={(e) => setDailyRate(Number(e.target.value))}
                 className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-white font-mono"
+              />
+            </div>
+            <div>
+              <label className="font-bold text-slate-300 block mb-1">Monthly Rental (LKR)</label>
+              <input
+                type="number"
+                min={0}
+                value={monthlyRate}
+                onChange={(e) => setMonthlyRate(e.target.value)}
+                placeholder="e.g. 350000"
+                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-white font-mono"
+              />
+            </div>
+            <div>
+              <label className="font-bold text-slate-300 block mb-1">Payment Due Date</label>
+              <input
+                value={paymentDueDate}
+                onChange={(e) => setPaymentDueDate(e.target.value)}
+                placeholder="e.g. 25th of every month"
+                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-white"
               />
             </div>
             <div>
@@ -1133,6 +1299,56 @@ function AmendAgreementModal({
                 onChange={(e) => setSecurityDeposit(Number(e.target.value))}
                 className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-emerald-400 font-mono font-bold"
               />
+            </div>
+            <div>
+              <label className="font-bold text-slate-300 block mb-1">Advance Paid (LKR)</label>
+              <input
+                type="number"
+                min={0}
+                value={advancePaid}
+                onChange={(e) => setAdvancePaid(Number(e.target.value))}
+                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-white font-mono"
+              />
+            </div>
+            <div>
+              <label className="font-bold text-slate-300 block mb-1">Deliver Fee (LKR)</label>
+              <input
+                type="number"
+                min={0}
+                value={deliveryFee}
+                onChange={(e) => setDeliveryFee(Number(e.target.value))}
+                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-white font-mono"
+              />
+            </div>
+            <div>
+              <label className="font-bold text-slate-300 block mb-1">Delivery Location (To)</label>
+              <input
+                value={deliveryLocation}
+                onChange={(e) => setDeliveryLocation(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-white"
+              />
+            </div>
+            <div>
+              <label className="font-bold text-slate-300 block mb-1">Pick Up Fee (LKR)</label>
+              <input
+                type="number"
+                min={0}
+                value={pickupFee}
+                onChange={(e) => setPickupFee(Number(e.target.value))}
+                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-white font-mono"
+              />
+            </div>
+            <div className="flex flex-col justify-end">
+              <label className="font-bold text-slate-300 block mb-1">Pickup Time Window</label>
+              <label className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={pickupWithinHours}
+                  onChange={(e) => setPickupWithinHours(e.target.checked)}
+                  className="rounded border-slate-600 text-amber-400"
+                />
+                <span className="text-white font-medium">From (8.am to 6.P.M)</span>
+              </label>
             </div>
             <div>
               <label className="font-bold text-slate-300 block mb-1">Monthly KM Quota</label>
@@ -1162,6 +1378,14 @@ function AmendAgreementModal({
                 value={extraKmRate}
                 onChange={(e) => setExtraKmRate(Number(e.target.value))}
                 className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-white font-mono"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="font-bold text-slate-300 block mb-1">Inventory Remarks</label>
+              <input
+                value={inventoryRemarks}
+                onChange={(e) => setInventoryRemarks(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-white"
               />
             </div>
             <div className="sm:col-span-2">

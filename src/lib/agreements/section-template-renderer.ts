@@ -246,8 +246,40 @@ Now it is hereby agreed between The Lessor and The Lessee as follows:`,
     body: `{{special_notes}}`,
   },
   {
-    id: 'sec_user_signatories',
+    id: 'sec_user_schedule',
     order: 8,
+    title: 'SCHEDULE TO AGREEMENT',
+    is_schedule: true,
+    body: `<ul>
+<li><b>Lessee Name &amp; Surname:</b> {{lessee_name}}</li>
+<li><b>NIC Number:</b> {{lessee_nic}}</li>
+<li><b>D/L Number:</b> {{lessee_dl_number}}</li>
+<li><b>Mobile number:</b> {{lessee_phone}}</li>
+<li><b>Fixed Line / Relative:</b> {{lessee_alt_phone}}</li>
+<li><b>E-mail address:</b> {{lessee_email}}</li>
+<li><b>Registered post address:</b> {{lessee_address}}</li>
+<li><b>License &amp; Insurance of vehicle:</b> Received at delivery, Signature ………………</li>
+<li><b>Make &amp; Model:</b> {{vehicle_make_model}}</li>
+<li><b>Registration No:</b> {{vehicle_reg_no}}</li>
+<li><b>Color:</b> {{vehicle_color}}</li>
+<li><b>Fuel Type:</b> {{vehicle_fuel_type}}</li>
+<li><b>Odometer Reading:</b> {{odometer_reading}}</li>
+<li><b>Monthly Rental:</b> {{monthly_rate}}</li>
+<li><b>Payment Due Date:</b> {{payment_due_date}}</li>
+<li><b>Daily Rental Fee:</b> {{daily_rate}}</li>
+<li><b>Security Deposit:</b> {{security_deposit}}</li>
+<li><b>Period:</b> {{rental_period}}</li>
+<li><b>Extra Mileage Fee:</b> {{extra_km_charge}}</li>
+<li><b>Deliver Fee:</b> {{delivery_fee}} | To: {{delivery_location}}</li>
+<li><b>Pick up fee:</b> {{pickup_fee}} | {{pickup_window}}</li>
+<li><b>Advance:</b> {{advance_paid}}</li>
+<li><b>Return Date:</b> {{end_date}}</li>
+<li><b>Inventory Remarks:</b> {{inventory_remarks}}</li>
+</ul>`,
+  },
+  {
+    id: 'sec_user_signatories',
+    order: 9,
     title: 'SIGNATORIES',
     is_signatories: true,
     body: `For and on behalf of THENNAKOON TOURS (PVT) LTD:

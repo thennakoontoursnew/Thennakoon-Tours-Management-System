@@ -19,6 +19,7 @@ import {
   formatOrdinalDay,
   formatYearOnly,
 } from '@/lib/utils/formatters'
+import { buildUserScheduleTemplateVariables } from '@/lib/agreements/schedule-utils'
 
 async function resolveUserAgreementSnapshots(
   supabase: Awaited<ReturnType<typeof createClient>>,
@@ -46,8 +47,10 @@ async function resolveUserAgreementSnapshots(
   const allowedKmPerDay = Number(formData.rental?.allowed_km_per_day ?? 100)
   const extraKmCharge = Number(formData.rental?.extra_km_rate ?? 75)
   const totalDays = Number(formData.rental_period_days || 1)
+  const scheduleVars = buildUserScheduleTemplateVariables({ formData })
 
   const userVariables: Record<string, string> = {
+    ...scheduleVars,
     agreement_number: formData.agreement_number || '',
     agreement_date: formData.agreement_date || '',
     agreement_day: formatOrdinalDay(dateSource),
@@ -57,15 +60,13 @@ async function resolveUserAgreementSnapshots(
     end_day: formatOrdinalDay(formData.rental_end_at),
     rental_start: formData.rental_start_at || '',
     rental_end: formData.rental_end_at || '',
-    rental_period: `${totalDays} Days`,
-    lessee_name: formData.lessee?.company_name || formData.lessee?.full_name || '',
-    lessee_nic: formData.lessee?.identifier_no || formData.lessee?.nic || '',
-    lessee_address: formData.lessee?.address || '',
-    lessee_phone: formData.lessee?.mobile || '',
-    vehicle_model: formData.vehicle?.make_model || formData.vehicle?.vehicle_name || '',
-    vehicle_reg_no: formData.vehicle?.registration_number || '',
-    daily_rate: formData.rental?.daily_rental_rate ? String(formData.rental.daily_rental_rate) : '',
-    monthly_rental: formData.rental?.monthly_rental_rate ? String(formData.rental.monthly_rental_rate) : '',
+    lessee_name: formData.lessee?.company_name || formData.lessee?.full_name || scheduleVars.lessee_name,
+    lessee_nic: formData.lessee?.identifier_no || formData.lessee?.nic || scheduleVars.lessee_nic,
+    lessee_address: formData.lessee?.address || scheduleVars.lessee_address,
+    lessee_phone: formData.lessee?.mobile || scheduleVars.lessee_phone,
+    vehicle_model: formData.vehicle?.make_model || formData.vehicle?.vehicle_name || scheduleVars.vehicle_make_model,
+    vehicle_reg_no: formData.vehicle?.registration_number || scheduleVars.vehicle_reg_no,
+    monthly_rental: formData.rental?.monthly_rental_rate ? String(formData.rental.monthly_rental_rate) : (formData.rental?.daily_rental_rate ? String(formData.rental.daily_rental_rate) : ''),
     total_rental: formData.rental?.daily_rental_rate
       ? String(formData.rental.daily_rental_rate * totalDays)
       : '',
@@ -75,7 +76,6 @@ async function resolveUserAgreementSnapshots(
         : '',
     monthly_km_quota: monthlyKmQuota.toLocaleString(),
     allowed_km_per_day: allowedKmPerDay.toLocaleString(),
-    extra_km_charge: extraKmCharge.toLocaleString(),
     excess_km_rate: extraKmCharge.toLocaleString(),
     km_limit: String(allowedKmPerDay * totalDays),
     company_rep_name: formData.lessor_representative?.name || 'Authorized Officer',
@@ -93,6 +93,7 @@ async function resolveUserAgreementSnapshots(
     monthlyKmQuota,
     allowedKmPerDay,
     extraKmCharge,
+    paymentDueDate: scheduleVars.payment_due_date,
   }
 }
 
@@ -136,7 +137,23 @@ export async function createOrUpdateUserAgreementDraft(formData: UserAgreementFo
         : null,
       company_signature_path: formData.lessor_representative?.signature_url || null,
       special_notes: formData.special_notes || null,
-      inventory_remarks: formData.inventory_remarks || null,
+      inventory_remarks: formData.inventory_remarks || 'Refer delivery and return note',
+      lessee_alt_phone: formData.lessee?.fixed_line || null,
+      odometer_reading:
+        formData.vehicle?.pickup_odometer !== undefined && formData.vehicle?.pickup_odometer !== null
+          ? Math.round(Number(formData.vehicle.pickup_odometer))
+          : null,
+      payment_due_date:
+        formData.rental?.payment_due_date || snapshotRes.paymentDueDate || null,
+      delivery_fee: Number(formData.rental?.delivery_fee ?? 0),
+      delivery_location:
+        formData.pickup_delivery?.delivery_fee_to ||
+        formData.pickup_delivery?.pickup_location ||
+        null,
+      pickup_fee: Number(formData.rental?.pickup_fee ?? 0),
+      pickup_within_business_hours:
+        formData.pickup_delivery?.pickup_within_business_hours !== false,
+      advance_amount: Number(formData.rental?.advance_paid ?? 0),
       monthly_km_quota: snapshotRes.monthlyKmQuota,
       allowed_km_per_day: snapshotRes.allowedKmPerDay,
       extra_km_charge: snapshotRes.extraKmCharge,
@@ -352,7 +369,23 @@ export async function amendUserAgreementAction(
         : null,
       company_signature_path: formData.lessor_representative?.signature_url || null,
       special_notes: formData.special_notes || null,
-      inventory_remarks: formData.inventory_remarks || null,
+      inventory_remarks: formData.inventory_remarks || 'Refer delivery and return note',
+      lessee_alt_phone: formData.lessee?.fixed_line || null,
+      odometer_reading:
+        formData.vehicle?.pickup_odometer !== undefined && formData.vehicle?.pickup_odometer !== null
+          ? Math.round(Number(formData.vehicle.pickup_odometer))
+          : null,
+      payment_due_date:
+        formData.rental?.payment_due_date || snapshotRes.paymentDueDate || null,
+      delivery_fee: Number(formData.rental?.delivery_fee ?? 0),
+      delivery_location:
+        formData.pickup_delivery?.delivery_fee_to ||
+        formData.pickup_delivery?.pickup_location ||
+        null,
+      pickup_fee: Number(formData.rental?.pickup_fee ?? 0),
+      pickup_within_business_hours:
+        formData.pickup_delivery?.pickup_within_business_hours !== false,
+      advance_amount: Number(formData.rental?.advance_paid ?? 0),
       monthly_km_quota: snapshotRes.monthlyKmQuota,
       allowed_km_per_day: snapshotRes.allowedKmPerDay,
       extra_km_charge: snapshotRes.extraKmCharge,
