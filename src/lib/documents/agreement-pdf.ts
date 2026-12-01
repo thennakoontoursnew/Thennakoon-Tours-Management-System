@@ -12,6 +12,7 @@ import type { AgreementSection } from '@/lib/agreements/section-template-rendere
 import {
   buildMileageTemplateVariables,
   replaceResidualMileageTagsInText,
+  replaceSigningLocationInText,
 } from '@/lib/agreements/template-renderer'
 import {
   buildUserScheduleTemplateVariables,
@@ -214,6 +215,7 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
     ? undefined
     : buildUserScheduleTemplateVariables({ agreement })
   const agreementDrivers = isOwner ? undefined : resolveAgreementPermittedDrivers(agreement)
+  let deferredSigningAttestation: string | null = null
 
   if (snapshotSections.length > 0) {
     for (const sec of snapshotSections) {
@@ -233,8 +235,33 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
         !isOwner &&
         !isSchedule &&
         isPermittedDriversSection(sec.title, sec.body)
-      const resolvedSecTitle = replaceResidualMileageTagsInText(sec.title || '', mileageVars)
-      const resolvedSecBody = replaceResidualMileageTagsInText(sec.body || '', mileageVars)
+      const baseTitle = replaceResidualMileageTagsInText(sec.title || '', mileageVars)
+      const baseBody = replaceResidualMileageTagsInText(sec.body || '', mileageVars)
+      const resolvedSecTitle =
+        !isOwner && userExecution
+          ? replaceSigningLocationInText(baseTitle, userExecution.signingLocation)
+          : baseTitle
+      const resolvedSecBody =
+        !isOwner && userExecution
+          ? replaceSigningLocationInText(baseBody, userExecution.signingLocation)
+          : baseBody
+
+      const plainAttestationCheck = resolvedSecBody
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/&nbsp;/gi, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+      if (
+        !isOwner &&
+        !isSchedule &&
+        !isDrivers &&
+        plainAttestationCheck.length > 0 &&
+        plainAttestationCheck.length < 400 &&
+        /^Sign\s+before\s+us\s+on\s+this/i.test(plainAttestationCheck)
+      ) {
+        deferredSigningAttestation = resolvedSecBody
+        continue
+      }
 
       // Keep heading paired with at least the start of its body / schedule (break-after: avoid)
       const headingMinHeight = isSchedule || isDrivers ? 28 : 18
@@ -554,6 +581,8 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
       ['Witness 2', userExecution.witness2, witness2SigImg, rightColX],
     ]
 
+    let maxWitnessBottomY = witnessColsTopY
+
     for (const [wTitle, wData, wSigImg, colX] of witnessEntries) {
       doc.setFont('helvetica', 'bold')
       doc.setFontSize(8.8)
@@ -605,6 +634,29 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
           wRowY += 8.5
         }
       }
+
+      if (wRowY > maxWitnessBottomY) {
+        maxWitnessBottomY = wRowY
+      }
+    }
+
+    if (deferredSigningAttestation) {
+      let attY = maxWitnessBottomY + 4
+      if (attY + 12 > pageBottomY) {
+        doc.addPage()
+        attY = topMarginOnNewPage
+      }
+      drawRichPdfBlocks(doc, deferredSigningAttestation, {
+        x: marginLeft,
+        startY: attY,
+        maxWidth: contentWidth,
+        lineHeight: 4.8,
+        blockSpacing: 2.2,
+        fontSize: 9.2,
+        textColor: [15, 23, 42],
+        pageBottomY,
+        topMarginOnNewPage,
+      })
     }
   } else {
     if (currentY + 40 > pageBottomY) {

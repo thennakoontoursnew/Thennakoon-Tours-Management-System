@@ -35,6 +35,8 @@ import {
   buildMileageTemplateVariables,
   replaceResidualMileageTagsInSections,
   replaceResidualMileageTagsInText,
+  replaceSigningLocationInSections,
+  replaceSigningLocationInText,
 } from '@/lib/agreements/template-renderer'
 import {
   DEFAULT_LESSOR_BRANCH_ADDRESS,
@@ -162,6 +164,7 @@ export function UserAgreementPreviewClient({
         witness_2_address: selectedVersion.witness_2_address ?? agreement.witness_2_address,
         witness_2_mobile: selectedVersion.witness_2_mobile ?? agreement.witness_2_mobile,
         witness_2_signature_url: selectedVersion.witness_2_signature_url ?? agreement.witness_2_signature_url,
+        signing_location: selectedVersion.signing_location ?? agreement.signing_location,
         special_notes: selectedVersion.special_notes ?? agreement.special_notes,
       }
     : agreement
@@ -383,13 +386,19 @@ export function UserAgreementDocument({
   const permittedDrivers = resolveAgreementPermittedDrivers(agreement)
   const resolvedSections: AgreementSection[] | null =
     agreement.rendered_sections_snapshot && Array.isArray(agreement.rendered_sections_snapshot)
-      ? replaceResidualMileageTagsInSections(
-          agreement.rendered_sections_snapshot as AgreementSection[],
-          mileageVars
+      ? replaceSigningLocationInSections(
+          replaceResidualMileageTagsInSections(
+            agreement.rendered_sections_snapshot as AgreementSection[],
+            mileageVars
+          ),
+          executionBlock.signingLocation
         )
       : null
   const resolvedContent = agreement.rendered_content_snapshot
-    ? replaceResidualMileageTagsInText(agreement.rendered_content_snapshot, mileageVars)
+    ? replaceSigningLocationInText(
+        replaceResidualMileageTagsInText(agreement.rendered_content_snapshot, mileageVars),
+        executionBlock.signingLocation
+      )
     : null
 
   return (
@@ -778,7 +787,8 @@ function V1UserAgreementContent({ agreement, customer, vehicle, companySettings 
       {/* CLOSING ATTESTATION */}
       <div className="pt-4 text-xs break-inside-avoid page-break-inside-avoid">
         <p className="text-slate-950 font-bold text-center">
-          Sign before us on this {formatDateLegal(agreement.agreement_date || new Date())} at Kohuwala/Thennakoon Tours head office.
+          Sign before us on this {formatDateLegal(agreement.agreement_date || new Date())} at{' '}
+          {resolveUserAgreementExecutionBlock(agreement, companySettings).signingLocation}.
         </p>
       </div>
     </div>
@@ -1003,6 +1013,7 @@ function AmendAgreementModal({
   const [lessee2SignatureUrl, setLessee2SignatureUrl] = useState<string | null>(
     initialExecution.lessee2SignatureUrl
   )
+  const [signingLocation, setSigningLocation] = useState(initialExecution.signingLocation)
   const [witnesses, setWitnesses] = useState<WitnessesFormGroup>({
     witness_1: {
       name: initialExecution.witness1.name,
@@ -1109,6 +1120,7 @@ function AmendAgreementModal({
       },
       special_notes: specialNotes,
       inventory_remarks: inventoryRemarks || 'Refer delivery and return note',
+      signing_location: signingLocation.trim() || DEFAULT_LESSOR_BRANCH_ADDRESS,
       lessor_representative: {
         ...(agreement.lessor_representative_snapshot || {}),
         id: lessorOfficerId,
@@ -1570,6 +1582,28 @@ function AmendAgreementModal({
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="sm:col-span-2">
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="font-bold text-slate-300 text-[10px]">
+                      Signing / Execution Location
+                    </label>
+                    {signingLocation !== DEFAULT_LESSOR_BRANCH_ADDRESS && (
+                      <button
+                        type="button"
+                        onClick={() => setSigningLocation(DEFAULT_LESSOR_BRANCH_ADDRESS)}
+                        className="text-[10px] font-bold text-amber-400 hover:underline cursor-pointer"
+                      >
+                        Reset to Kohuwala Office
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    value={signingLocation}
+                    onChange={(e) => setSigningLocation(e.target.value)}
+                    placeholder={DEFAULT_LESSOR_BRANCH_ADDRESS}
+                    className="w-full px-3 py-1.5 rounded-xl bg-slate-800 border border-slate-700 text-white text-xs"
+                  />
+                </div>
                 <div>
                   <label className="font-bold text-slate-400 block mb-1 text-[10px]">Lessor Officer NIC</label>
                   <input

@@ -82,11 +82,17 @@ async function resolveUserAgreementSnapshots(
     companySettings?.address ||
     companySettings?.default_agreement_location ||
     DEFAULT_LESSOR_BRANCH_ADDRESS
+  const resolvedSigningLocation =
+    formData.signing_location?.trim() ||
+    companySettings?.address?.trim() ||
+    DEFAULT_LESSOR_BRANCH_ADDRESS
 
   const userVariables: Record<string, string> = {
     ...scheduleVars,
     nominated_drivers_block: driversBlockHtml,
     permitted_drivers: driversBlockHtml,
+    signing_location: resolvedSigningLocation,
+    execution_location: resolvedSigningLocation,
     agreement_number: formData.agreement_number || '',
     agreement_date: formData.agreement_date || '',
     agreement_day: formatOrdinalDay(dateSource),
@@ -140,6 +146,7 @@ async function resolveUserAgreementSnapshots(
     resolvedLessorOfficerDesignation,
     resolvedLessorOfficerNic,
     resolvedLessorOfficerAddress,
+    resolvedSigningLocation,
   }
 }
 
@@ -217,10 +224,12 @@ export async function createOrUpdateUserAgreementDraft(formData: UserAgreementFo
         nominated_drivers: snapshotRes.cleanDrivers,
         witness_1: normalizedWitnesses.witness_1,
         witness_2: normalizedWitnesses.witness_2,
+        signing_location: snapshotRes.resolvedSigningLocation,
       },
       company_snapshot: { name: 'Thennakoon Tours (Pvt) Ltd', reg_no: USER_AGREEMENT_COMPANY_REG_NO },
       nominated_drivers: snapshotRes.cleanDrivers,
       nominated_drivers_snapshot: snapshotRes.cleanDrivers,
+      signing_location: snapshotRes.resolvedSigningLocation,
       witnesses_snapshot: normalizedWitnesses,
       witness_1_name: normalizedWitnesses.witness_1.name || null,
       witness_1_id: normalizedWitnesses.witness_1.id_no || null,
@@ -386,6 +395,7 @@ export async function generateAndLockUserAgreement(formData: UserAgreementFormDa
         include_lessor_signature: locked.include_lessor_signature ?? true,
         lessee_1_signature_url: locked.lessee_1_signature_url,
         lessee_2_signature_url: locked.lessee_2_signature_url,
+        signing_location: locked.signing_location,
         special_notes: locked.special_notes,
         inventory_remarks: locked.inventory_remarks,
         amendment_reason: 'Initial Agreement Generated (Revision 1)',
@@ -482,6 +492,7 @@ export async function amendUserAgreementAction(
         include_lessor_signature: currentAgr.include_lessor_signature ?? true,
         lessee_1_signature_url: currentAgr.lessee_1_signature_url,
         lessee_2_signature_url: currentAgr.lessee_2_signature_url,
+        signing_location: currentAgr.signing_location,
         special_notes: currentAgr.special_notes,
         inventory_remarks: currentAgr.inventory_remarks,
         amendment_reason: currentAgr.amendment_reason || `Baseline Revision ${currentVersionNum}`,
@@ -554,10 +565,12 @@ export async function amendUserAgreementAction(
         nominated_drivers: snapshotRes.cleanDrivers,
         witness_1: normalizedWitnesses.witness_1,
         witness_2: normalizedWitnesses.witness_2,
+        signing_location: snapshotRes.resolvedSigningLocation,
       },
       company_snapshot: { name: 'Thennakoon Tours (Pvt) Ltd', reg_no: USER_AGREEMENT_COMPANY_REG_NO },
       nominated_drivers: snapshotRes.cleanDrivers,
       nominated_drivers_snapshot: snapshotRes.cleanDrivers,
+      signing_location: snapshotRes.resolvedSigningLocation,
       witnesses_snapshot: normalizedWitnesses,
       witness_1_name: normalizedWitnesses.witness_1.name || null,
       witness_1_id: normalizedWitnesses.witness_1.id_no || null,
@@ -634,10 +647,12 @@ export async function amendUserAgreementAction(
         nominated_drivers: snapshotRes.cleanDrivers,
         witness_1: normalizedWitnesses.witness_1,
         witness_2: normalizedWitnesses.witness_2,
+        signing_location: snapshotRes.resolvedSigningLocation,
       },
       company_snapshot: { name: 'Thennakoon Tours (Pvt) Ltd', reg_no: USER_AGREEMENT_COMPANY_REG_NO },
       nominated_drivers: snapshotRes.cleanDrivers,
       nominated_drivers_snapshot: snapshotRes.cleanDrivers,
+      signing_location: snapshotRes.resolvedSigningLocation,
       witnesses_snapshot: normalizedWitnesses,
       witness_1_name: normalizedWitnesses.witness_1.name || null,
       witness_1_id: normalizedWitnesses.witness_1.id_no || null,

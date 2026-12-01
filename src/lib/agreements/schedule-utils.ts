@@ -165,6 +165,7 @@ export interface UserAgreementExecutionBlock {
   includeLessorSignature: boolean
   lessee1SignatureUrl: string | null
   lessee2SignatureUrl: string | null
+  signingLocation: string
   witness1: WitnessExecutionInfo
   witness2: WitnessExecutionInfo
 }
@@ -271,6 +272,15 @@ export function resolveUserAgreementExecutionBlock(
     signatureUrl: firstString(ag.witness_2_signature_url, w2Snap.signature_url) || null,
   }
 
+  const signingLocation =
+    firstString(
+      ag.signing_location,
+      agVars.signing_location,
+      rep.signing_location,
+      cs.address,
+      DEFAULT_LESSOR_BRANCH_ADDRESS
+    ) || DEFAULT_LESSOR_BRANCH_ADDRESS
+
   return {
     lessorOfficerId,
     lessorOfficerNic,
@@ -281,6 +291,7 @@ export function resolveUserAgreementExecutionBlock(
     includeLessorSignature,
     lessee1SignatureUrl,
     lessee2SignatureUrl,
+    signingLocation,
     witness1,
     witness2,
   }
@@ -696,6 +707,22 @@ export function buildUserScheduleTemplateVariables({
       DEFAULT_WITNESS_DOTTED_LINE,
     witness_2_address: firstString(ag.witness_2_address, fdW2.address, agW2.address) || DEFAULT_WITNESS_DOTTED_LINE,
     witness_2_mobile: firstString(ag.witness_2_mobile, fdW2.mobile, agW2.mobile) || DEFAULT_WITNESS_DOTTED_LINE,
+    signing_location:
+      firstString(
+        fd.signing_location,
+        ag.signing_location,
+        agRep.signing_location,
+        cs.address,
+        DEFAULT_LESSOR_BRANCH_ADDRESS
+      ) || DEFAULT_LESSOR_BRANCH_ADDRESS,
+    execution_location:
+      firstString(
+        fd.signing_location,
+        ag.signing_location,
+        agRep.signing_location,
+        cs.address,
+        DEFAULT_LESSOR_BRANCH_ADDRESS
+      ) || DEFAULT_LESSOR_BRANCH_ADDRESS,
   }
 }
 

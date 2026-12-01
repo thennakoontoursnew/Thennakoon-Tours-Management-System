@@ -294,6 +294,12 @@ Now it is hereby agreed between The Lessor and The Lessee as follows:`,
 <p>NIC : {{lessor_officer_nic}}<br />Designation : {{lessor_officer_designation}}<br />Name : {{lessor_officer_name}}<br />Address : {{lessor_officer_address}}</p>
 <p><strong>The Lessee----01</strong> &nbsp;|&nbsp; <strong>The Lessee----02</strong></p>`,
   },
+  {
+    id: 'sec_user_signing_attestation',
+    order: 11,
+    title: '',
+    body: `<p>Sign before us on this <b>{{agreement_date}}</b> at {{signing_location}}.</p>`,
+  },
 ]
 
 /**

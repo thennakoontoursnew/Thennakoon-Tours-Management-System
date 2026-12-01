@@ -4,6 +4,10 @@ import React from 'react'
 import { AgreementSection } from './section-template-renderer'
 import { containsHtmlFormatting, sanitizeRichHtml } from './rich-text-utils'
 import {
+  replaceSigningLocationInSections,
+  replaceSigningLocationInText,
+} from './template-renderer'
+import {
   ScheduleTableRow,
   PermittedDriver,
   UserAgreementExecutionBlock,
@@ -255,7 +259,10 @@ export function LegalDocumentViewer({
     Boolean(title && (title.toUpperCase().includes('SIGNATOR') || title.toUpperCase().includes('WITNESS')))
 
   if (sections && Array.isArray(sections) && sections.length > 0) {
-    const sorted = [...sections].sort((a, b) => (a.order || 0) - (b.order || 0))
+    const locationAdjusted = executionBlock?.signingLocation
+      ? replaceSigningLocationInSections(sections, executionBlock.signingLocation)
+      : sections
+    const sorted = [...locationAdjusted].sort((a, b) => (a.order || 0) - (b.order || 0))
     const hasExplicitSignatories = sorted.some((s) => isSignatoriesHeader(s.title, s.is_signatories))
 
     return (
@@ -319,8 +326,12 @@ export function LegalDocumentViewer({
 
   if (!content) return null
 
+  const locationAdjustedContent = executionBlock?.signingLocation
+    ? replaceSigningLocationInText(content, executionBlock.signingLocation)
+    : content
+
   // Split content into major sections by "### "
-  const rawSections = content.split(/\n(?=###\s+)/)
+  const rawSections = locationAdjustedContent.split(/\n(?=###\s+)/)
   const hasContentSignatories = rawSections.some((section) => {
     const t = section.trim()
     if (!t.startsWith('### ')) return false

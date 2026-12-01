@@ -761,6 +761,34 @@ export function UserAgreementWizard({ initialData }: UserAgreementWizardProps) {
           </div>
 
           <div className="space-y-4">
+            <div className="p-3.5 rounded-xl bg-amber-500/5 border border-amber-500/20 space-y-1.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="font-bold text-slate-800 dark:text-slate-100">
+                  Signing / Execution Location (Printed on Closing Attestation Line)
+                </label>
+                {form.signing_location !== DEFAULT_LESSOR_BRANCH_ADDRESS && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setForm({ ...form, signing_location: DEFAULT_LESSOR_BRANCH_ADDRESS })
+                    }
+                    className="text-[11px] font-bold text-amber-600 dark:text-amber-400 hover:underline cursor-pointer"
+                  >
+                    Reset to Default Kohuwala Office
+                  </button>
+                )}
+              </div>
+              <input
+                value={form.signing_location ?? DEFAULT_LESSOR_BRANCH_ADDRESS}
+                onChange={(e) => setForm({ ...form, signing_location: e.target.value })}
+                placeholder={DEFAULT_LESSOR_BRANCH_ADDRESS}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-medium"
+              />
+              <p className="text-[10.5px] text-slate-500">
+                Auto-fills with the Kohuwala Head Office address. Edit if signed at a different branch, hotel, or airport (updates <code>{'{{signing_location}}'}</code> cleanly).
+              </p>
+            </div>
+
             <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-300">
               1. The Lessor / on behalf of the Lessor
             </h3>

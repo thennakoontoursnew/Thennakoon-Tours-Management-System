@@ -138,6 +138,8 @@ export function getSampleTemplateVariables(
     lessor_officer_address:
       branding?.officerAddress ||
       '146/5A, Dutugamunu Street, Caldera Gardens, Kohuwala, Sri Lanka',
+    signing_location: '146/5A, Dutugamunu Street, Caldera Gardens, Kohuwala, Sri Lanka',
+    execution_location: '146/5A, Dutugamunu Street, Caldera Gardens, Kohuwala, Sri Lanka',
     company_rep_name: branding?.officerName || 'H B N K Dissanayaka',
     company_rep_designation: branding?.officerDesignation || 'Technical Officer',
     company_rep_nic: branding?.officerNic || '881843935V',

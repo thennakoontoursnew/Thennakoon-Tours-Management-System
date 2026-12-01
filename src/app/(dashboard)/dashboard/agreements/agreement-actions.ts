@@ -190,6 +190,14 @@ export async function createAgreementFromBooking(bookingId: string) {
       lessor_officer_designation: resolvedOfficerDesignation,
       lessor_officer_name: resolvedOfficerName,
       lessor_officer_address: resolvedOfficerAddress,
+      signing_location:
+        initialForm.signing_location ||
+        companySettings?.address ||
+        DEFAULT_LESSOR_BRANCH_ADDRESS,
+      execution_location:
+        initialForm.signing_location ||
+        companySettings?.address ||
+        DEFAULT_LESSOR_BRANCH_ADDRESS,
       company_rep_name: resolvedOfficerName,
       company_rep_designation: resolvedOfficerDesignation,
       company_rep_nic: resolvedOfficerNic || '........................',
@@ -219,10 +227,18 @@ export async function createAgreementFromBooking(bookingId: string) {
         nominated_drivers: cleanDrivers,
         witness_1: initialForm.witnesses?.witness_1 || { name: '', id_no: '', address: '', mobile: '', signature_url: null },
         witness_2: initialForm.witnesses?.witness_2 || { name: '', id_no: '', address: '', mobile: '', signature_url: null },
+        signing_location:
+          initialForm.signing_location ||
+          companySettings?.address ||
+          DEFAULT_LESSOR_BRANCH_ADDRESS,
       },
       company_snapshot: { name: 'Thennakoon Tours (Pvt) Ltd', reg_no: USER_AGREEMENT_COMPANY_REG_NO },
       nominated_drivers: cleanDrivers,
       nominated_drivers_snapshot: cleanDrivers,
+      signing_location:
+        initialForm.signing_location ||
+        companySettings?.address ||
+        DEFAULT_LESSOR_BRANCH_ADDRESS,
       witnesses_snapshot: initialForm.witnesses,
       witness_1_name: initialForm.witnesses?.witness_1?.name?.trim() || null,
       witness_1_id: initialForm.witnesses?.witness_1?.id_no?.trim() || null,

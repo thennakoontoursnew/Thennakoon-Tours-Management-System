@@ -132,6 +132,9 @@ export async function downloadSampleTemplatePdf({
     include_lessor_signature: Boolean(branding?.officerSignatureUrl),
     lessee_1_signature_url: null,
     lessee_2_signature_url: null,
+    signing_location:
+      companySettings?.address ||
+      '146/5A, Dutugamunu Street, Caldera Gardens, Kohuwala, Sri Lanka',
     witness_1_name: null,
     witness_1_id: null,
     witness_1_address: null,

@@ -125,6 +125,8 @@ export const MERGE_TAGS_USER_AGREEMENT: MergeTagDefinition[] = [
   { tag: '{{lessor_officer_designation}}', label: 'Lessor Officer Designation', category: 'signatories', description: 'Logged-in Lessor officer job designation' },
   { tag: '{{lessor_officer_name}}', label: 'Lessor Officer Name', category: 'signatories', description: 'Authorized Lessor officer full name' },
   { tag: '{{lessor_officer_address}}', label: 'Lessor / Branch Address', category: 'signatories', description: 'Officer personal or company branch address' },
+  { tag: '{{signing_location}}', label: 'Signing / Execution Location', category: 'signatories', description: 'Place where agreement is signed (defaults to Kohuwala office address)' },
+  { tag: '{{execution_location}}', label: 'Execution Location (Alias)', category: 'signatories', description: 'Alias for {{signing_location}}' },
   { tag: '{{witness_1_name}}', label: 'Witness 1 Name', category: 'signatories', description: 'First execution witness full name' },
   { tag: '{{witness_1_id}}', label: 'Witness 1 ID No.', category: 'signatories', description: 'First witness NIC / ID number' },
   { tag: '{{witness_1_address}}', label: 'Witness 1 Address', category: 'signatories', description: 'First witness address' },
@@ -398,9 +400,15 @@ export function renderAgreementTemplate(
   if ((!normalizedMap.company_rep_nic || normalizedMap.company_rep_nic === '—') && normalizedMap.lessor_officer_nic && normalizedMap.lessor_officer_nic !== '—') {
     normalizedMap.company_rep_nic = normalizedMap.lessor_officer_nic
   }
+  if ((!normalizedMap.signing_location || normalizedMap.signing_location === '—') && normalizedMap.execution_location && normalizedMap.execution_location !== '—') {
+    normalizedMap.signing_location = normalizedMap.execution_location
+  }
+  if ((!normalizedMap.execution_location || normalizedMap.execution_location === '—') && normalizedMap.signing_location && normalizedMap.signing_location !== '—') {
+    normalizedMap.execution_location = normalizedMap.signing_location
+  }
 
   // Regex matches {{tag}} or {{ tag }}
-  return templateBody.replace(/{{\s*([a-zA-Z0-9_-]+)\s*}}/g, (_match, rawKey) => {
+  const rendered = templateBody.replace(/{{\s*([a-zA-Z0-9_-]+)\s*}}/g, (_match, rawKey) => {
     const key = rawKey.toLowerCase()
     if (key in normalizedMap) {
       return normalizedMap[key]
@@ -408,6 +416,62 @@ export function renderAgreementTemplate(
     // Clean default for unpopulated tags rather than leaving raw brackets
     return '—'
   })
+
+  const customLocation = normalizedMap.signing_location
+  if (customLocation && customLocation !== '—') {
+    return replaceSigningLocationInText(rendered, customLocation)
+  }
+
+  return rendered
+}
+
+export const DEFAULT_SIGNING_LOCATION =
+  '146/5A, Dutugamunu Street, Caldera Gardens, Kohuwala, Sri Lanka'
+
+const STATIC_SIGNING_ADDRESS_AFTER_AT_RE =
+  /(Sign\s+before\s+us\s+on\s+this\b[\s\S]{0,180}?\bat(?:<[^>]+>|\s|&nbsp;)+)((?:<(?:span|b|strong|em|u|i)(?:\s[^>]*)?>)*)(?:No\.?\s*)?146\s*\/\s*5A\s*,?(?:<[^>]+>|\s|&nbsp;)*Dutugamunu(?:<[^>]+>|\s|&nbsp;)*[Ss]treet\s*,?(?:<[^>]+>|\s|&nbsp;)*Caldera(?:<[^>]+>|\s|&nbsp;)*Gardens\s*,?(?:<[^>]+>|\s|&nbsp;)*Kohuwala(?:\s*,?(?:<[^>]+>|\s|&nbsp;)*Sri\s+Lanka)?/gi
+
+/**
+ * Replaces residual {{signing_location}} / {{execution_location}} tokens and, when a custom
+ * signing location is supplied, updates hardcoded default Kohuwala office addresses after
+ * "Sign before us on this ... at " without altering Interpretation or Lessor Officer addresses.
+ */
+export function replaceSigningLocationInText(
+  text: string,
+  signingLocation?: string | null
+): string {
+  if (!text || !signingLocation || !signingLocation.trim()) return text
+  const cleanLocation = signingLocation.trim()
+  let next = text.replace(/{{\s*(?:signing_location|execution_location)\s*}}/gi, cleanLocation)
+  if (cleanLocation.toLowerCase() !== DEFAULT_SIGNING_LOCATION.toLowerCase()) {
+    next = next.replace(
+      STATIC_SIGNING_ADDRESS_AFTER_AT_RE,
+      (_match, prefix: string, openTags: string) => `${prefix}${openTags}${cleanLocation}`
+    )
+  }
+  return next
+}
+
+/**
+ * Applies `replaceSigningLocationInText` across structured agreement section snapshots.
+ */
+export function replaceSigningLocationInSections<T extends MileageSectionLike>(
+  sections: T[],
+  signingLocation?: string | null
+): T[] {
+  if (!signingLocation || !signingLocation.trim()) return sections
+  return sections.map((sec) => ({
+    ...sec,
+    ...(typeof sec.title === 'string'
+      ? { title: replaceSigningLocationInText(sec.title, signingLocation) }
+      : {}),
+    ...(typeof sec.body === 'string'
+      ? { body: replaceSigningLocationInText(sec.body, signingLocation) }
+      : {}),
+    ...(typeof sec.content === 'string'
+      ? { content: replaceSigningLocationInText(sec.content, signingLocation) }
+      : {}),
+  }))
 }
 
 export interface MileageResolutionContext {

@@ -95,6 +95,7 @@ export interface UserAgreementFormData {
   // Section H: Special & Inventory Notes
   special_notes?: string
   inventory_remarks?: string
+  signing_location?: string
 
   // Section I: Lessor Representative
   lessor_representative: {
@@ -296,6 +297,8 @@ export async function getInitialUserAgreementFormData(
 
     special_notes: booking.special_notes || '',
     inventory_remarks: 'Refer delivery and return note',
+    signing_location:
+      companySettings?.address || DEFAULT_LESSOR_BRANCH_ADDRESS,
 
     lessor_representative: {
       id: currentStaff?.id || currentUserId || null,
