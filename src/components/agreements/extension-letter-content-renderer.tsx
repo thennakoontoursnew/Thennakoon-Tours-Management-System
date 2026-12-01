@@ -49,7 +49,7 @@ export function ExtensionLetterContentRenderer({
   if (blocks.length === 0) return null
 
   return (
-    <div className="rich-legal-content space-y-4 text-[13.5px] leading-[1.75] text-slate-800 [&_ul]:list-disc [&_ul]:pl-6 [&_ul]:my-1.5 [&_ol]:pl-6 [&_ol]:my-1.5 [&_li]:my-0.5 [&_b]:font-bold [&_strong]:font-bold">
+    <div className="rich-legal-content space-y-4 text-[13.5px] leading-[1.75] text-slate-800 [&_ul]:list-disc [&_ul]:pl-6 [&_ul]:my-1.5 [&_ol]:pl-6 [&_ol]:my-1.5 [&_ol_ol]:pl-6 [&_ul_ul]:pl-6 [&_ol_ol_ol]:pl-6 [&_li]:my-0.5 [&_b]:font-bold [&_strong]:font-bold">
       {blocks.map((block, idx) => {
         if (block.type === 'ref_date_row') {
           return (

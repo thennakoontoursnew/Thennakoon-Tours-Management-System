@@ -97,26 +97,6 @@ export function ExtensionLetterPreviewClient({
           size: A4 portrait;
           margin: 0;
         }
-        .rich-legal-content ul {
-          list-style-type: disc;
-          margin-left: 1.5rem;
-        }
-        .rich-legal-content ol {
-          list-style-type: decimal;
-          margin-left: 1.5rem;
-        }
-        .rich-legal-content ol[type="1"] {
-          list-style-type: decimal !important;
-        }
-        .rich-legal-content ol[type="A" s] {
-          list-style-type: upper-alpha !important;
-        }
-        .rich-legal-content ol[type="a" s] {
-          list-style-type: lower-alpha !important;
-        }
-        .rich-legal-content ol[type="i" s] {
-          list-style-type: lower-roman !important;
-        }
         @media print {
           html,
           body {
@@ -135,26 +115,6 @@ export function ExtensionLetterPreviewClient({
           main {
             padding: 0 !important;
             margin: 0 !important;
-          }
-          .rich-legal-content ul {
-            list-style-type: disc !important;
-            margin-left: 1.5rem !important;
-          }
-          .rich-legal-content ol {
-            list-style-type: decimal !important;
-            margin-left: 1.5rem !important;
-          }
-          .rich-legal-content ol[type="1"] {
-            list-style-type: decimal !important;
-          }
-          .rich-legal-content ol[type="A" s] {
-            list-style-type: upper-alpha !important;
-          }
-          .rich-legal-content ol[type="a" s] {
-            list-style-type: lower-alpha !important;
-          }
-          .rich-legal-content ol[type="i" s] {
-            list-style-type: lower-roman !important;
           }
         }
       `}</style>

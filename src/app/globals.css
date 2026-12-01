@@ -119,6 +119,54 @@ body {
   margin-left: 0;
 }
 
+.rich-legal-content ol ol,
+.rich-legal-content ul ul,
+.rich-legal-content ol ul,
+.rich-legal-content ul ol,
+.rich-clause-editor ol ol,
+.rich-clause-editor ul ul,
+.rich-clause-editor ol ul,
+.rich-clause-editor ul ol {
+  padding-left: 1.5rem !important;
+  margin-top: 0.25rem;
+  margin-bottom: 0.25rem;
+}
+
+.rich-legal-content ol ol ol,
+.rich-clause-editor ol ol ol {
+  padding-left: 1.5rem !important;
+}
+
+.rich-legal-content [data-indent="1"],
+.rich-clause-editor [data-indent="1"] {
+  margin-left: 1.5rem !important;
+}
+
+.rich-legal-content [data-indent="2"],
+.rich-clause-editor [data-indent="2"] {
+  margin-left: 3rem !important;
+}
+
+.rich-legal-content [data-indent="3"],
+.rich-clause-editor [data-indent="3"] {
+  margin-left: 4.5rem !important;
+}
+
+.rich-legal-content [data-indent="4"],
+.rich-clause-editor [data-indent="4"] {
+  margin-left: 6rem !important;
+}
+
+.rich-legal-content [data-indent="5"],
+.rich-clause-editor [data-indent="5"] {
+  margin-left: 7.5rem !important;
+}
+
+.rich-legal-content [data-indent="6"],
+.rich-clause-editor [data-indent="6"] {
+  margin-left: 9rem !important;
+}
+
 .rich-legal-content ol[type="1"],
 .rich-clause-editor ol[type="1"] {
   list-style-type: decimal !important;
@@ -137,4 +185,37 @@ body {
 .rich-legal-content ol[type="i" s],
 .rich-clause-editor ol[type="i" s] {
   list-style-type: lower-roman !important;
+}
+
+@media print {
+  .rich-legal-content ol,
+  .rich-legal-content ul {
+    padding-left: 1.5rem !important;
+  }
+
+  .rich-legal-content ol ol,
+  .rich-legal-content ul ul,
+  .rich-legal-content ol ul,
+  .rich-legal-content ul ol,
+  .rich-legal-content ol ol ol {
+    padding-left: 1.5rem !important;
+    margin-top: 0.25rem !important;
+    margin-bottom: 0.25rem !important;
+  }
+
+  .rich-legal-content [data-indent="1"] {
+    margin-left: 1.5rem !important;
+  }
+
+  .rich-legal-content [data-indent="2"] {
+    margin-left: 3rem !important;
+  }
+
+  .rich-legal-content [data-indent="3"] {
+    margin-left: 4.5rem !important;
+  }
+
+  .rich-legal-content [data-indent="4"] {
+    margin-left: 6rem !important;
+  }
 }

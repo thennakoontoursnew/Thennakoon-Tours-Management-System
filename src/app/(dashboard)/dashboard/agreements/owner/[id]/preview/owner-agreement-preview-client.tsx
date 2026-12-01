@@ -175,30 +175,8 @@ export function OwnerAgreementPreviewClient({
 
   return (
     <div className="min-h-screen bg-slate-900 text-slate-100 p-3 sm:p-6 md:p-8 flex flex-col items-center">
-      {/* Print CSS forcing clean document rendering without web chrome */}
+      {/* Print CSS forcing clean document rendering without web chrome (rich-legal-content governed by globals.css) */}
       <style jsx global>{`
-        .rich-legal-content ul {
-          list-style-type: disc;
-          padding-left: 1.5rem;
-          margin-left: 0;
-        }
-        .rich-legal-content ol {
-          list-style-type: decimal;
-          padding-left: 1.5rem;
-          margin-left: 0;
-        }
-        .rich-legal-content ol[type="1"] {
-          list-style-type: decimal !important;
-        }
-        .rich-legal-content ol[type="A" s] {
-          list-style-type: upper-alpha !important;
-        }
-        .rich-legal-content ol[type="a" s] {
-          list-style-type: lower-alpha !important;
-        }
-        .rich-legal-content ol[type="i" s] {
-          list-style-type: lower-roman !important;
-        }
         @media print {
           @page {
             size: legal portrait;
@@ -224,28 +202,6 @@ export function OwnerAgreementPreviewClient({
           h1, h2, h3 {
             break-after: avoid !important;
             page-break-after: avoid !important;
-          }
-          .rich-legal-content ul {
-            list-style-type: disc !important;
-            padding-left: 1.5rem !important;
-            margin-left: 0 !important;
-          }
-          .rich-legal-content ol {
-            list-style-type: decimal !important;
-            padding-left: 1.5rem !important;
-            margin-left: 0 !important;
-          }
-          .rich-legal-content ol[type="1"] {
-            list-style-type: decimal !important;
-          }
-          .rich-legal-content ol[type="A" s] {
-            list-style-type: upper-alpha !important;
-          }
-          .rich-legal-content ol[type="a" s] {
-            list-style-type: lower-alpha !important;
-          }
-          .rich-legal-content ol[type="i" s] {
-            list-style-type: lower-roman !important;
           }
         }
       `}</style>

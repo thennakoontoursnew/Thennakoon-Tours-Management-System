@@ -4,6 +4,7 @@ import {
   parseRichContentToPdfBlocks,
   type PdfRichBlock,
   type PdfTextSegment,
+  type RichTextAlign,
 } from '@/lib/agreements/rich-text-utils'
 
 export interface DrawRichPdfOptions {
@@ -29,13 +30,36 @@ interface WordToken {
   newline?: boolean
 }
 
+interface WrappedLine {
+  tokens: WordToken[]
+  hardBreak: boolean
+}
+
+function getTokenFontStyle(token: WordToken): 'bolditalic' | 'bold' | 'italic' | 'normal' {
+  if (token.bold && token.italic) return 'bolditalic'
+  if (token.bold) return 'bold'
+  if (token.italic) return 'italic'
+  return 'normal'
+}
+
+function measureTokenWidth(
+  doc: jsPDF,
+  token: WordToken,
+  fontFamily: string,
+  fontSize?: number
+): number {
+  if (fontSize) doc.setFontSize(fontSize)
+  doc.setFont(fontFamily, getTokenFontStyle(token))
+  return doc.getTextWidth(token.text)
+}
+
 function tokenizeSegmentsForLines(
   doc: jsPDF,
   segments: PdfTextSegment[],
   maxWidth: number,
   fontFamily: string,
   fontSize?: number
-): WordToken[][] {
+): WrappedLine[] {
   if (fontSize) {
     doc.setFontSize(fontSize)
   }
@@ -64,7 +88,7 @@ function tokenizeSegmentsForLines(
     }
   }
 
-  const lines: WordToken[][] = []
+  const lines: WrappedLine[] = []
   let currentLine: WordToken[] = []
   let currentWidth = 0
 
@@ -73,7 +97,7 @@ function tokenizeSegmentsForLines(
       while (currentLine.length > 0 && /^\s+$/.test(currentLine[currentLine.length - 1].text)) {
         currentLine.pop()
       }
-      lines.push(currentLine)
+      lines.push({ tokens: currentLine, hardBreak: true })
       currentLine = []
       currentWidth = 0
       continue
@@ -82,23 +106,14 @@ function tokenizeSegmentsForLines(
     const isWhitespace = /^\s+$/.test(token.text)
     if (isWhitespace && currentLine.length === 0) continue
 
-    const style =
-      token.bold && token.italic
-        ? 'bolditalic'
-        : token.bold
-        ? 'bold'
-        : token.italic
-        ? 'italic'
-        : 'normal'
-    doc.setFont(fontFamily, style)
-    const tokenWidth = doc.getTextWidth(token.text)
+    const tokenWidth = measureTokenWidth(doc, token, fontFamily, fontSize)
 
     if (!isWhitespace && tokenWidth > maxWidth) {
       if (currentLine.length > 0) {
         while (currentLine.length > 0 && /^\s+$/.test(currentLine[currentLine.length - 1].text)) {
           currentLine.pop()
         }
-        if (currentLine.length > 0) lines.push(currentLine)
+        if (currentLine.length > 0) lines.push({ tokens: currentLine, hardBreak: false })
         currentLine = []
         currentWidth = 0
       }
@@ -111,7 +126,7 @@ function tokenizeSegmentsForLines(
           underline: token.underline,
         }
         if (cIdx < chunks.length - 1) {
-          lines.push([chunkToken])
+          lines.push({ tokens: [chunkToken], hardBreak: false })
         } else {
           currentLine = [chunkToken]
           currentWidth = doc.getTextWidth(chunk)
@@ -124,7 +139,7 @@ function tokenizeSegmentsForLines(
       while (currentLine.length > 0 && /^\s+$/.test(currentLine[currentLine.length - 1].text)) {
         currentLine.pop()
       }
-      lines.push(currentLine)
+      lines.push({ tokens: currentLine, hardBreak: false })
       currentLine = [token]
       currentWidth = tokenWidth
     } else {
@@ -137,15 +152,71 @@ function tokenizeSegmentsForLines(
     while (currentLine.length > 0 && /^\s+$/.test(currentLine[currentLine.length - 1].text)) {
       currentLine.pop()
     }
-    if (currentLine.length > 0) lines.push(currentLine)
+    if (currentLine.length > 0) lines.push({ tokens: currentLine, hardBreak: true })
   }
 
   return lines
 }
 
+function drawAlignedLine(
+  doc: jsPDF,
+  line: WrappedLine,
+  isLastLineInBlock: boolean,
+  drawX: number,
+  y: number,
+  availWidth: number,
+  align: RichTextAlign,
+  fontFamily: string,
+  fontSize: number | undefined,
+  textColor: [number, number, number]
+) {
+  const tokenWidths = line.tokens.map((tok) => measureTokenWidth(doc, tok, fontFamily, fontSize))
+  const totalWidth = tokenWidths.reduce((sum, w) => sum + w, 0)
+
+  let cursorX = drawX
+  let extraSpacePerGap = 0
+
+  if (align === 'center') {
+    cursorX = drawX + Math.max(0, (availWidth - totalWidth) / 2)
+  } else if (align === 'right') {
+    cursorX = drawX + Math.max(0, availWidth - totalWidth)
+  } else if (align === 'justify' && !isLastLineInBlock && !line.hardBreak) {
+    const gapIndices: number[] = []
+    line.tokens.forEach((tok, idx) => {
+      if (/^\s+$/.test(tok.text)) gapIndices.push(idx)
+    })
+    const remaining = availWidth - totalWidth
+    if (gapIndices.length > 0 && remaining > 0 && remaining < availWidth * 0.45) {
+      extraSpacePerGap = remaining / gapIndices.length
+    }
+  }
+
+  for (let tIdx = 0; tIdx < line.tokens.length; tIdx++) {
+    const token = line.tokens[tIdx]
+    const tokenWidth = tokenWidths[tIdx]
+    const isWhitespace = /^\s+$/.test(token.text)
+
+    if (!isWhitespace) {
+      if (fontSize) doc.setFontSize(fontSize)
+      doc.setFont(fontFamily, getTokenFontStyle(token))
+      doc.setTextColor(textColor[0], textColor[1], textColor[2])
+      doc.text(token.text, cursorX, y)
+
+      if (token.underline && token.text.trim().length > 0) {
+        doc.setDrawColor(textColor[0], textColor[1], textColor[2])
+        doc.setLineWidth(0.22)
+        doc.line(cursorX, y + 0.9, cursorX + tokenWidth, y + 0.9)
+      }
+    }
+
+    cursorX += tokenWidth + (isWhitespace ? extraSpacePerGap : 0)
+  }
+}
+
 /**
  * Renders structured PdfRichBlock[] (paragraphs, unordered bullet lists, ordered numbered lists,
- * and bold/italic/underline inline spans) onto jsPDF cleanly with optional multi-page pagination.
+ * hierarchical indent levels, text alignment, and bold/italic/underline inline spans) onto jsPDF
+ * cleanly with multi-page pagination.
  */
 export function drawRichPdfBlocks(
   doc: jsPDF,
@@ -183,7 +254,7 @@ export function drawRichPdfBlocks(
     const isNextSameListType =
       nextBlock && (nextBlock.type === 'bullet_item' || nextBlock.type === 'ordered_item')
 
-    const levelOffset = (block.indentLevel || 0) * 6
+    const levelOffset = (block.indentLevel || 0) * 7
     const orderedLabel =
       block.type === 'ordered_item'
         ? formatOrderedListLabel(block.index, block.listType)
@@ -202,6 +273,7 @@ export function drawRichPdfBlocks(
     const indentX = levelOffset + baseIndent
     const drawX = options.x + indentX
     const availWidth = Math.max(20, options.maxWidth - indentX)
+    const blockAlign: RichTextAlign = block.textAlign || 'left'
 
     const lines = tokenizeSegmentsForLines(doc, block.segments, availWidth, fontFamily, options.fontSize)
     if (lines.length === 0) continue
@@ -221,32 +293,18 @@ export function drawRichPdfBlocks(
         }
       }
 
-      const lineTokens = lines[lIdx]
-      let cursorX = drawX
-
-      for (const token of lineTokens) {
-        const style =
-          token.bold && token.italic
-            ? 'bolditalic'
-            : token.bold
-            ? 'bold'
-            : token.italic
-            ? 'italic'
-            : 'normal'
-
-        if (options.fontSize) doc.setFontSize(options.fontSize)
-        doc.setFont(fontFamily, style)
-        doc.setTextColor(textColor[0], textColor[1], textColor[2])
-        doc.text(token.text, cursorX, y)
-
-        const tokenWidth = doc.getTextWidth(token.text)
-        if (token.underline && token.text.trim().length > 0) {
-          doc.setDrawColor(textColor[0], textColor[1], textColor[2])
-          doc.setLineWidth(0.22)
-          doc.line(cursorX, y + 0.9, cursorX + tokenWidth, y + 0.9)
-        }
-        cursorX += tokenWidth
-      }
+      drawAlignedLine(
+        doc,
+        lines[lIdx],
+        lIdx === lines.length - 1,
+        drawX,
+        y,
+        availWidth,
+        blockAlign,
+        fontFamily,
+        options.fontSize,
+        textColor
+      )
 
       y += options.lineHeight
     }

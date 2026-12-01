@@ -110,28 +110,6 @@ export function TemplatePreviewModal({
       aria-label="Template Sample Preview"
     >
       <style jsx global>{`
-        .rich-legal-content ul {
-          list-style-type: disc;
-          padding-left: 1.5rem;
-          margin-left: 0;
-        }
-        .rich-legal-content ol {
-          list-style-type: decimal;
-          padding-left: 1.5rem;
-          margin-left: 0;
-        }
-        .rich-legal-content ol[type="1"] {
-          list-style-type: decimal !important;
-        }
-        .rich-legal-content ol[type="A" s] {
-          list-style-type: upper-alpha !important;
-        }
-        .rich-legal-content ol[type="a" s] {
-          list-style-type: lower-alpha !important;
-        }
-        .rich-legal-content ol[type="i" s] {
-          list-style-type: lower-roman !important;
-        }
         @media print {
           @page {
             ${printPageSizeRule}
@@ -192,28 +170,6 @@ export function TemplatePreviewModal({
           .template-sample-print-area table {
             break-inside: avoid !important;
             page-break-inside: avoid !important;
-          }
-          .template-sample-print-area .rich-legal-content ul {
-            list-style-type: disc !important;
-            padding-left: 1.5rem !important;
-            margin-left: 0 !important;
-          }
-          .template-sample-print-area .rich-legal-content ol {
-            list-style-type: decimal !important;
-            padding-left: 1.5rem !important;
-            margin-left: 0 !important;
-          }
-          .template-sample-print-area .rich-legal-content ol[type="1"] {
-            list-style-type: decimal !important;
-          }
-          .template-sample-print-area .rich-legal-content ol[type="A" s] {
-            list-style-type: upper-alpha !important;
-          }
-          .template-sample-print-area .rich-legal-content ol[type="a" s] {
-            list-style-type: lower-alpha !important;
-          }
-          .template-sample-print-area .rich-legal-content ol[type="i" s] {
-            list-style-type: lower-roman !important;
           }
         }
       `}</style>

@@ -14,6 +14,12 @@ import {
   Underline,
   List,
   ListOrdered,
+  ListIndentIncrease,
+  ListIndentDecrease,
+  TextAlignStart,
+  TextAlignCenter,
+  TextAlignEnd,
+  TextAlignJustify,
   RemoveFormatting,
 } from 'lucide-react'
 import {
@@ -23,6 +29,7 @@ import {
   sanitizeRichHtml,
   stripHtmlToPlainText,
   type OrderedListStyleType,
+  type RichTextAlign,
 } from '@/lib/agreements/rich-text-utils'
 
 export interface RichClauseEditorHandle {
@@ -53,6 +60,24 @@ const ORDERED_LIST_STYLES: Array<{
   { type: 'i', label: 'i, ii', title: 'Lowercase Roman Numerals (i., ii., iii.)' },
 ]
 
+const ORDERED_STYLE_HIERARCHY_RANK: Record<OrderedListStyleType, number> = {
+  '1': 0,
+  A: 0,
+  a: 1,
+  i: 2,
+}
+
+const ALIGNMENT_BUTTONS: Array<{
+  align: RichTextAlign
+  title: string
+  Icon: typeof TextAlignStart
+}> = [
+  { align: 'left', title: 'Align Left', Icon: TextAlignStart },
+  { align: 'center', title: 'Align Center', Icon: TextAlignCenter },
+  { align: 'right', title: 'Align Right', Icon: TextAlignEnd },
+  { align: 'justify', title: 'Justify', Icon: TextAlignJustify },
+]
+
 interface ActiveFormatState {
   bold: boolean
   italic: boolean
@@ -61,6 +86,7 @@ interface ActiveFormatState {
   orderedList: boolean
   olStart: number | null
   olType: OrderedListStyleType
+  textAlign: RichTextAlign
 }
 
 const DEFAULT_ACTIVE_STATE: ActiveFormatState = {
@@ -71,6 +97,7 @@ const DEFAULT_ACTIVE_STATE: ActiveFormatState = {
   orderedList: false,
   olStart: null,
   olType: '1',
+  textAlign: 'left',
 }
 
 function findAncestorElement<T extends HTMLElement>(
@@ -99,6 +126,91 @@ function findAncestorUnorderedList(node: Node | null, root: HTMLElement | null):
 
 function findAncestorListItem(node: Node | null, root: HTMLElement | null): HTMLLIElement | null {
   return findAncestorElement<HTMLLIElement>(node, root, 'LI')
+}
+
+const BLOCK_TAG_NAMES = new Set(['P', 'LI', 'DIV', 'H1', 'H2', 'H3', 'H4'])
+
+function findAncestorBlock(node: Node | null, root: HTMLElement | null): HTMLElement | null {
+  if (!node || !root) return null
+  let cur: Node | null = node
+  while (cur && cur !== root) {
+    if (cur.nodeType === Node.ELEMENT_NODE && BLOCK_TAG_NAMES.has(cur.nodeName)) {
+      return cur as HTMLElement
+    }
+    cur = cur.parentNode
+  }
+  return null
+}
+
+function getListNestingDepth(listEl: HTMLElement, root: HTMLElement): number {
+  let depth = 0
+  let cur: Node | null = listEl.parentNode
+  while (cur && cur !== root) {
+    if (cur.nodeType === Node.ELEMENT_NODE && (cur.nodeName === 'OL' || cur.nodeName === 'UL')) {
+      depth++
+    }
+    cur = cur.parentNode
+  }
+  return depth
+}
+
+function getChildOrderedStyleForDepth(
+  parentType: OrderedListStyleType,
+  childDepth: number
+): OrderedListStyleType {
+  if (parentType === 'a' || childDepth >= 2) return 'i'
+  return 'a'
+}
+
+function normalizeCssAlignValue(raw?: string | null): RichTextAlign | null {
+  const lower = (raw || '').trim().toLowerCase()
+  if (lower === 'left' || lower === 'start') return 'left'
+  if (lower === 'center') return 'center'
+  if (lower === 'right' || lower === 'end') return 'right'
+  if (lower === 'justify') return 'justify'
+  return null
+}
+
+function detectBlockAlignment(
+  root: HTMLElement,
+  sel: Selection | null
+): RichTextAlign {
+  if (!sel || sel.rangeCount === 0) return 'left'
+  const block = findAncestorBlock(sel.anchorNode, root)
+  if (!block) return 'left'
+  const explicit =
+    normalizeCssAlignValue(block.style?.textAlign) ||
+    normalizeCssAlignValue(block.getAttribute('align'))
+  if (explicit) return explicit
+  if (typeof window !== 'undefined') {
+    const computed = normalizeCssAlignValue(window.getComputedStyle(block).textAlign)
+    if (computed) return computed
+  }
+  return 'left'
+}
+
+function readElementIndentLevel(el: HTMLElement): number {
+  const rawDataIndent = Number(el.getAttribute('data-indent') || '0')
+  if (Number.isInteger(rawDataIndent) && rawDataIndent > 0) {
+    return Math.min(4, rawDataIndent)
+  }
+  const ml = el.style?.marginLeft || ''
+  const remMatch = ml.match(/^(\d+(?:\.\d+)?)\s*(?:rem|em)$/i)
+  if (remMatch) return Math.min(4, Math.max(0, Math.round(Number(remMatch[1]) / 1.5)))
+  const pxMatch = ml.match(/^(\d+(?:\.\d+)?)\s*px$/i)
+  if (pxMatch) return Math.min(4, Math.max(0, Math.round(Number(pxMatch[1]) / 24)))
+  return 0
+}
+
+function setElementIndentLevel(el: HTMLElement, level: number) {
+  const clamped = Math.min(4, Math.max(0, Math.floor(level)))
+  if (clamped > 0) {
+    el.setAttribute('data-indent', String(clamped))
+    el.style.marginLeft = `${clamped * 1.5}rem`
+  } else {
+    el.removeAttribute('data-indent')
+    el.style.marginLeft = ''
+  }
 }
 
 function detectOrderedListElementType(ol: HTMLOListElement): OrderedListStyleType {
@@ -293,6 +405,7 @@ export const RichClauseEditor = forwardRef<RichClauseEditorHandle, RichClauseEdi
             orderedList: orderedActive,
             olStart: detectedStart,
             olType: detectedType,
+            textAlign: detectBlockAlignment(el, sel),
           })
           if (detectedStart !== null) {
             setStartInputText(String(detectedStart))
@@ -404,6 +517,276 @@ export const RichClauseEditor = forwardRef<RichClauseEditorHandle, RichClauseEdi
       }
     }
 
+    const nestListItemIntoPreviousSibling = (
+      li: HTMLLIElement,
+      root: HTMLElement,
+      childTypeOverride?: OrderedListStyleType
+    ): boolean => {
+      const parentList = li.parentElement
+      if (!parentList || (parentList.nodeName !== 'OL' && parentList.nodeName !== 'UL')) {
+        return false
+      }
+      const prevLi = li.previousElementSibling
+      if (!prevLi || prevLi.nodeName !== 'LI') {
+        return false
+      }
+
+      const sel = typeof window !== 'undefined' ? window.getSelection() : null
+      const activeRange = sel && sel.rangeCount > 0 ? sel.getRangeAt(0).cloneRange() : null
+
+      const parentIsOl = parentList.nodeName === 'OL'
+      const targetTag = childTypeOverride || parentIsOl ? 'OL' : 'UL'
+      const parentType: OrderedListStyleType = parentIsOl
+        ? detectOrderedListElementType(parentList as HTMLOListElement)
+        : '1'
+      const childDepth = getListNestingDepth(parentList, root) + 1
+      const targetType =
+        childTypeOverride ?? getChildOrderedStyleForDepth(parentType, childDepth)
+
+      let nestedList =
+        prevLi.lastElementChild && prevLi.lastElementChild.nodeName === targetTag
+          ? (prevLi.lastElementChild as HTMLElement)
+          : null
+
+      if (!nestedList) {
+        nestedList = document.createElement(targetTag.toLowerCase())
+        if (targetTag === 'OL') {
+          applyOlAttributes(nestedList as HTMLOListElement, targetType, 1)
+        }
+        prevLi.appendChild(nestedList)
+      } else if (targetTag === 'OL' && childTypeOverride) {
+        const startAttr = Number(nestedList.getAttribute('start') || '1') || 1
+        applyOlAttributes(nestedList as HTMLOListElement, targetType, startAttr)
+      }
+
+      setElementIndentLevel(li, 0)
+      nestedList.appendChild(li)
+
+      if (sel) {
+        try {
+          if (activeRange && li.contains(activeRange.startContainer)) {
+            sel.removeAllRanges()
+            sel.addRange(activeRange)
+          } else {
+            const endInside = document.createRange()
+            endInside.selectNodeContents(li)
+            endInside.collapse(false)
+            sel.removeAllRanges()
+            sel.addRange(endInside)
+          }
+        } catch {
+          // Ignore range restoration fallback
+        }
+      }
+
+      if (targetTag === 'OL') {
+        updateSelectedOrderedType(targetType)
+      }
+      return true
+    }
+
+    const outdentListItem = (li: HTMLLIElement, root: HTMLElement) => {
+      const manualIndent = readElementIndentLevel(li)
+      if (manualIndent > 0) {
+        setElementIndentLevel(li, manualIndent - 1)
+        return
+      }
+
+      const parentList = li.parentElement
+      if (!parentList || (parentList.nodeName !== 'OL' && parentList.nodeName !== 'UL')) return
+
+      const outerLi = findAncestorListItem(parentList.parentNode, root)
+      if (!outerLi || !outerLi.parentElement) {
+        const listIndent = readElementIndentLevel(parentList)
+        if (listIndent > 0) {
+          setElementIndentLevel(parentList, listIndent - 1)
+          return
+        }
+        try {
+          document.execCommand(
+            parentList.nodeName === 'OL' ? 'insertOrderedList' : 'insertUnorderedList',
+            false
+          )
+        } catch {
+          // Ignore browser fallback
+        }
+        return
+      }
+
+      const outerList = outerLi.parentElement
+      const sel = typeof window !== 'undefined' ? window.getSelection() : null
+      const activeRange = sel && sel.rangeCount > 0 ? sel.getRangeAt(0).cloneRange() : null
+
+      // Preserve any following <li> siblings inside a nested child list on `li`
+      const followingSiblings: HTMLLIElement[] = []
+      let sibling = li.nextElementSibling
+      while (sibling) {
+        if (sibling.nodeName === 'LI') {
+          followingSiblings.push(sibling as HTMLLIElement)
+        }
+        sibling = sibling.nextElementSibling
+      }
+      if (followingSiblings.length > 0) {
+        const trailingList = document.createElement(parentList.nodeName.toLowerCase())
+        if (parentList.nodeName === 'OL') {
+          applyOlAttributes(
+            trailingList as HTMLOListElement,
+            detectOrderedListElementType(parentList as HTMLOListElement),
+            1
+          )
+        }
+        for (const sib of followingSiblings) {
+          trailingList.appendChild(sib)
+        }
+        li.appendChild(trailingList)
+      }
+
+      outerList.insertBefore(li, outerLi.nextSibling)
+      if (parentList.children.length === 0) {
+        parentList.remove()
+      }
+
+      if (sel && activeRange && li.contains(activeRange.startContainer)) {
+        try {
+          sel.removeAllRanges()
+          sel.addRange(activeRange)
+        } catch {
+          // Ignore range restoration fallback
+        }
+      }
+    }
+
+    const collectTargetBlocksAtSelection = (
+      root: HTMLElement,
+      range: Range | null
+    ): HTMLElement[] => {
+      const found: HTMLElement[] = []
+      const seen = new Set<HTMLElement>()
+      const addIfBlock = (node: Node | null) => {
+        const block = findAncestorBlock(node, root)
+        if (block && !seen.has(block)) {
+          seen.add(block)
+          found.push(block)
+        }
+      }
+
+      if (range) {
+        addIfBlock(range.startContainer)
+        addIfBlock(range.endContainer)
+        const allBlocks = Array.from(root.querySelectorAll<HTMLElement>('p, li, div, h1, h2, h3, h4'))
+        for (const blk of allBlocks) {
+          if (!seen.has(blk) && range.intersectsNode(blk)) {
+            // Avoid matching outer wrapper block when specific inner blocks are selected
+            const hasInnerSelectedBlock = allBlocks.some(
+              (other) => other !== blk && blk.contains(other) && range.intersectsNode(other)
+            )
+            if (!hasInnerSelectedBlock) {
+              seen.add(blk)
+              found.push(blk)
+            }
+          }
+        }
+      }
+
+      if (found.length === 0) {
+        try {
+          document.execCommand('formatBlock', false, '<p>')
+          const selAfter = window.getSelection()
+          if (selAfter && selAfter.rangeCount > 0) {
+            addIfBlock(selAfter.anchorNode)
+          }
+        } catch {
+          // Ignore formatBlock fallback
+        }
+      }
+
+      if (found.length === 0 && range) {
+        const p = document.createElement('p')
+        const targetNode = findDirectChildOfRoot(range.startContainer, root)
+        if (targetNode && targetNode.parentNode === root && !BLOCK_TAG_NAMES.has(targetNode.nodeName)) {
+          root.insertBefore(p, targetNode)
+          p.appendChild(targetNode)
+          found.push(p)
+        } else if (root.childNodes.length === 0) {
+          p.appendChild(document.createElement('br'))
+          root.appendChild(p)
+          const sel = window.getSelection()
+          if (sel) {
+            const newRange = document.createRange()
+            newRange.setStart(p, 0)
+            newRange.collapse(true)
+            sel.removeAllRanges()
+            sel.addRange(newRange)
+          }
+          found.push(p)
+        }
+      }
+
+      return found
+    }
+
+    const handleIndent = () => {
+      const el = editorRef.current
+      if (!el || typeof document === 'undefined' || typeof window === 'undefined') return
+      const range = restoreOrCreateEndRange()
+      const sel = window.getSelection()
+      const li =
+        (range && findAncestorListItem(range.startContainer, el)) ||
+        findAncestorListItem(sel?.anchorNode || null, el)
+
+      if (li) {
+        const nested = nestListItemIntoPreviousSibling(li, el)
+        if (!nested) {
+          setElementIndentLevel(li, readElementIndentLevel(li) + 1)
+        }
+      } else {
+        const blocks = collectTargetBlocksAtSelection(el, range)
+        for (const blk of blocks) {
+          setElementIndentLevel(blk, readElementIndentLevel(blk) + 1)
+        }
+      }
+
+      saveSelectionRange()
+      refreshActiveFormats()
+      emitNormalizedHtml()
+    }
+
+    const handleOutdent = () => {
+      const el = editorRef.current
+      if (!el || typeof document === 'undefined' || typeof window === 'undefined') return
+      const range = restoreOrCreateEndRange()
+      const sel = window.getSelection()
+      const li =
+        (range && findAncestorListItem(range.startContainer, el)) ||
+        findAncestorListItem(sel?.anchorNode || null, el)
+
+      if (li) {
+        outdentListItem(li, el)
+      } else {
+        const blocks = collectTargetBlocksAtSelection(el, range)
+        for (const blk of blocks) {
+          setElementIndentLevel(blk, readElementIndentLevel(blk) - 1)
+        }
+      }
+
+      saveSelectionRange()
+      refreshActiveFormats()
+      emitNormalizedHtml()
+    }
+
+    const handleTextAlign = (align: RichTextAlign) => {
+      const el = editorRef.current
+      if (!el || typeof document === 'undefined' || typeof window === 'undefined') return
+      const range = restoreOrCreateEndRange()
+      const blocks = collectTargetBlocksAtSelection(el, range)
+      for (const blk of blocks) {
+        blk.style.textAlign = align
+      }
+      saveSelectionRange()
+      refreshActiveFormats()
+      emitNormalizedHtml()
+    }
+
     const applyOrderedStyleAtSelection = (nextType: OrderedListStyleType, range: Range | null) => {
       const el = editorRef.current
       if (!el || typeof document === 'undefined' || typeof window === 'undefined') return
@@ -414,6 +797,26 @@ export const RichClauseEditor = forwardRef<RichClauseEditorHandle, RichClauseEdi
         findOrderedListAtSelection(el, sel)
 
       if (existingOl) {
+        const currentType = detectOrderedListElementType(existingOl)
+        const currentLi =
+          (range && findAncestorListItem(range.startContainer, el)) ||
+          findAncestorListItem(sel?.anchorNode || null, el)
+
+        // When inside a parent list and switching down the legal hierarchy (1/A -> a -> i),
+        // nest the sub-item cleanly under its preceding sibling list item!
+        if (
+          currentLi &&
+          currentLi.parentElement === existingOl &&
+          currentLi.previousElementSibling?.nodeName === 'LI' &&
+          ORDERED_STYLE_HIERARCHY_RANK[nextType] > ORDERED_STYLE_HIERARCHY_RANK[currentType]
+        ) {
+          const nested = nestListItemIntoPreviousSibling(currentLi, el, nextType)
+          if (nested) {
+            setStartInputText('1')
+            return
+          }
+        }
+
         const nextSeqStart = computeNextOrderedStartForCursor(
           el,
           range,
@@ -646,6 +1049,16 @@ export const RichClauseEditor = forwardRef<RichClauseEditorHandle, RichClauseEdi
     )
 
     const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+      if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault()
+        if (e.shiftKey) {
+          handleOutdent()
+        } else {
+          handleIndent()
+        }
+        return
+      }
+
       if ((e.ctrlKey || e.metaKey) && !e.altKey) {
         const key = e.key.toLowerCase()
         if (key === 'b' || key === 'i' || key === 'u') {
@@ -840,6 +1253,71 @@ export const RichClauseEditor = forwardRef<RichClauseEditorHandle, RichClauseEdi
               type="button"
               onMouseDown={(e) => {
                 e.preventDefault()
+                handleOutdent()
+              }}
+              onClick={(e) => {
+                if (e.detail === 0) handleOutdent()
+              }}
+              title="Outdent / Decrease Level (Shift+Tab)"
+              className={toolbarBtnClass(false)}
+            >
+              <ListIndentDecrease size={14} />
+            </button>
+            <button
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault()
+                handleIndent()
+              }}
+              onClick={(e) => {
+                if (e.detail === 0) handleIndent()
+              }}
+              title="Indent / Nest Sub-clause (Tab)"
+              className={toolbarBtnClass(false)}
+            >
+              <ListIndentIncrease size={14} />
+            </button>
+
+            <span className="h-4 w-px bg-slate-300 dark:bg-slate-700 mx-1" />
+
+            <div
+              role="group"
+              aria-label="Text alignment"
+              className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-0.5 gap-0.5"
+            >
+              {ALIGNMENT_BUTTONS.map(({ align, title, Icon }) => {
+                const isSelected = activeFormats.textAlign === align
+                return (
+                  <button
+                    key={align}
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault()
+                      handleTextAlign(align)
+                    }}
+                    onClick={(e) => {
+                      if (e.detail === 0) handleTextAlign(align)
+                    }}
+                    title={title}
+                    aria-pressed={isSelected}
+                    className={`p-1 rounded-md transition-all cursor-pointer ${
+                      isSelected
+                        ? 'bg-amber-100 text-amber-800 dark:bg-amber-500/25 dark:text-amber-300 shadow-2xs'
+                        : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    <Icon size={13.5} />
+                  </button>
+                )
+              })}
+            </div>
+
+            <span className="h-4 w-px bg-slate-300 dark:bg-slate-700 mx-1" />
+
+            <button
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault()
                 runFormatCommand('removeFormat')
               }}
               onClick={(e) => {
@@ -853,7 +1331,7 @@ export const RichClauseEditor = forwardRef<RichClauseEditorHandle, RichClauseEdi
           </div>
 
           <span className="text-[10px] text-slate-400 hidden sm:inline">
-            Shortcuts: Ctrl+B / Ctrl+I / Ctrl+U
+            Shortcuts: Ctrl+B/I/U • Tab / Shift+Tab
           </span>
         </div>
 
@@ -887,7 +1365,7 @@ export const RichClauseEditor = forwardRef<RichClauseEditorHandle, RichClauseEdi
               emitNormalizedHtml()
             }}
             onPaste={handlePaste}
-            className={`rich-clause-editor w-full ${minHeightClass} p-4 text-sm leading-relaxed text-slate-900 dark:text-slate-100 outline-none [&_ul]:list-disc [&_ul]:pl-6 [&_ul]:my-1.5 [&_ol]:pl-6 [&_ol]:my-1.5 [&_li]:my-0.5 [&_p]:my-1.5 [&_p:first-child]:mt-0 [&_p:last-child]:mb-0`}
+            className={`rich-clause-editor w-full ${minHeightClass} p-4 text-sm leading-relaxed text-slate-900 dark:text-slate-100 outline-none [&_ul]:list-disc [&_ul]:pl-6 [&_ul]:my-1.5 [&_ol]:pl-6 [&_ol]:my-1.5 [&_ol_ol]:pl-6 [&_ul_ul]:pl-6 [&_li]:my-0.5 [&_p]:my-1.5 [&_p:first-child]:mt-0 [&_p:last-child]:mb-0`}
           />
         </div>
       </div>

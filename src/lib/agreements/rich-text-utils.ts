@@ -5,9 +5,10 @@
  */
 
 const ALLOWED_HTML_TAG_REGEX =
-  /<\/?(?:b|strong|i|em|u|ul|ol|li|p|br|div|span|h1|h2|h3)\b[^>]*>/i
+  /<\/?(?:b|strong|i|em|u|ul|ol|li|p|br|div|span|h1|h2|h3|h4)\b[^>]*>/i
 
 export type OrderedListStyleType = '1' | 'A' | 'a' | 'i'
+export type RichTextAlign = 'left' | 'center' | 'right' | 'justify'
 
 export const ORDERED_LIST_STYLE_CSS: Record<OrderedListStyleType, string> = {
   '1': 'decimal',
@@ -115,6 +116,99 @@ function extractOlAttributes(attrs: string): {
   return { listType: '1', hasExplicitType: false, hasStyle: false, start }
 }
 
+interface SafeBlockLayout {
+  textAlign?: RichTextAlign
+  marginLeft?: string
+  paddingLeft?: string
+  dataIndent?: number
+  indentLevel: number
+}
+
+function clampCssLength(rawVal: string, maxPx = 240, maxRem = 15): { css: string; levels: number } | null {
+  const m = rawVal.trim().match(/^(\d+(?:\.\d+)?)\s*(px|rem|em)$/i)
+  if (!m) return null
+  const num = Number(m[1])
+  const unit = m[2].toLowerCase()
+  if (!Number.isFinite(num) || num <= 0) return null
+  if (unit === 'px') {
+    const clamped = Math.min(maxPx, Math.round(num))
+    return { css: `${clamped}px`, levels: Math.min(6, Math.max(0, Math.round(clamped / 24))) }
+  }
+  const clamped = Math.min(maxRem, Math.round(num * 100) / 100)
+  return { css: `${clamped}${unit}`, levels: Math.min(6, Math.max(0, Math.round(clamped / 1.5))) }
+}
+
+function extractSafeBlockLayout(attrs: string): SafeBlockLayout {
+  let textAlign: RichTextAlign | undefined
+  let marginLeft: string | undefined
+  let paddingLeft: string | undefined
+  let dataIndent: number | undefined
+  let styleLevels = 0
+
+  const styleMatch = attrs.match(/style\s*=\s*["']([^"']*)["']/i)
+  const styleVal = styleMatch?.[1] || ''
+
+  const textAlignMatch = styleVal.match(/text-align\s*:\s*(left|center|right|justify)\b/i)
+  if (textAlignMatch) {
+    textAlign = textAlignMatch[1].toLowerCase() as RichTextAlign
+  } else {
+    const alignAttrMatch = attrs.match(/\balign\s*=\s*(?:"(left|center|right|justify)"|'(left|center|right|justify)'|(left|center|right|justify))/i)
+    const rawAlign = alignAttrMatch?.[1] || alignAttrMatch?.[2] || alignAttrMatch?.[3]
+    if (rawAlign) {
+      textAlign = rawAlign.toLowerCase() as RichTextAlign
+    }
+  }
+
+  const mlMatch = styleVal.match(/margin-left\s*:\s*([^;]+)/i)
+  if (mlMatch) {
+    const parsed = clampCssLength(mlMatch[1])
+    if (parsed) {
+      marginLeft = parsed.css
+      styleLevels = Math.max(styleLevels, parsed.levels)
+    }
+  }
+
+  const plMatch = styleVal.match(/padding-left\s*:\s*([^;]+)/i)
+  if (plMatch) {
+    const parsed = clampCssLength(plMatch[1])
+    if (parsed) {
+      paddingLeft = parsed.css
+      styleLevels = Math.max(styleLevels, parsed.levels)
+    }
+  }
+
+  const indentMatch = attrs.match(/\bdata-indent\s*=\s*(?:"(\d+)"|'(\d+)'|(\d+))/i)
+  if (indentMatch) {
+    const rawIndent = Number(indentMatch[1] || indentMatch[2] || indentMatch[3])
+    if (Number.isInteger(rawIndent) && rawIndent > 0) {
+      dataIndent = Math.min(6, rawIndent)
+    }
+  }
+
+  const indentLevel = dataIndent ?? styleLevels
+  return { textAlign, marginLeft, paddingLeft, dataIndent, indentLevel }
+}
+
+function buildSafeBlockAttributes(
+  layout: SafeBlockLayout,
+  extraStyles: string[] = [],
+  extraAttrs: string[] = []
+): string {
+  const styleParts = [...extraStyles]
+  if (layout.textAlign) styleParts.push(`text-align: ${layout.textAlign}`)
+  if (layout.marginLeft) styleParts.push(`margin-left: ${layout.marginLeft}`)
+  if (layout.paddingLeft) styleParts.push(`padding-left: ${layout.paddingLeft}`)
+
+  const attrParts = [...extraAttrs]
+  if (layout.dataIndent && layout.dataIndent > 0) {
+    attrParts.push(`data-indent="${layout.dataIndent}"`)
+  }
+  if (styleParts.length > 0) {
+    attrParts.push(`style="${styleParts.join('; ')};"`)
+  }
+  return attrParts.length > 0 ? ` ${attrParts.join(' ')}` : ''
+}
+
 function parseOlOpenTag(olHtmlOrOpenTag: string): {
   listType: OrderedListStyleType
   hasExplicitType: boolean
@@ -210,6 +304,7 @@ export function sanitizeRichHtml(rawHtml?: string | null): string {
     'h1',
     'h2',
     'h3',
+    'h4',
   ])
 
   const spanCloseStack: string[] = []
@@ -258,29 +353,40 @@ export function sanitizeRichHtml(rawHtml?: string | null): string {
     }
 
     if (tag === 'div') {
-      return isClosing ? '</p>' : '<p>'
+      if (isClosing) return '</p>'
+      const layout = extractSafeBlockLayout(attrs)
+      return `<p${buildSafeBlockAttributes(layout)}>`
     }
 
-    if (tag === 'h1' || tag === 'h2' || tag === 'h3') {
-      return isClosing ? '</b></p>' : '<p><b>'
+    if (tag === 'h1' || tag === 'h2' || tag === 'h3' || tag === 'h4') {
+      if (isClosing) return '</b></p>'
+      const layout = extractSafeBlockLayout(attrs)
+      return `<p${buildSafeBlockAttributes(layout)}><b>`
     }
 
-    if (tag === 'ol' && !isClosing) {
+    if (tag === 'ol') {
+      if (isClosing) return '</ol>'
       const { listType, hasExplicitType, hasStyle, start } = extractOlAttributes(attrs)
-      const attrParts: string[] = []
+      const layout = extractSafeBlockLayout(attrs)
+      const extraAttrs: string[] = []
+      const extraStyles: string[] = []
       if (hasExplicitType || hasStyle || listType !== '1') {
-        attrParts.push(`type="${listType}"`)
+        extraAttrs.push(`type="${listType}"`)
+        extraStyles.push(`list-style-type: ${ORDERED_LIST_STYLE_CSS[listType]}`)
       }
       if (start > 1) {
-        attrParts.push(`start="${start}"`)
+        extraAttrs.push(`start="${start}"`)
       }
-      if (hasExplicitType || hasStyle || listType !== '1') {
-        attrParts.push(`style="list-style-type: ${ORDERED_LIST_STYLE_CSS[listType]};"`)
-      }
-      return attrParts.length > 0 ? `<ol ${attrParts.join(' ')}>` : '<ol>'
+      return `<ol${buildSafeBlockAttributes(layout, extraStyles, extraAttrs)}>`
     }
 
-    // Strip all attributes from allowed tags (<b>, <strong>, <i>, <em>, <u>, <ul>, <ol>, <li>, <p>)
+    if (tag === 'p' || tag === 'li' || tag === 'ul') {
+      if (isClosing) return `</${tag}>`
+      const layout = extractSafeBlockLayout(attrs)
+      return `<${tag}${buildSafeBlockAttributes(layout)}>`
+    }
+
+    // Strip all attributes from inline tags (<b>, <strong>, <i>, <em>, <u>)
     return isClosing ? `</${tag}>` : `<${tag}>`
   })
 
@@ -410,7 +516,7 @@ export function stripHtmlToPlainText(value?: string | null): string {
   return decodeHtmlEntities(
     String(value)
       .replace(/<br\s*\/?>/gi, '\n')
-      .replace(/<\/(p|div|li|h1|h2|h3)>/gi, '\n')
+      .replace(/<\/(p|div|li|h1|h2|h3|h4)>/gi, '\n')
       .replace(/<[^>]+>/g, '')
   )
     .replace(/\n{3,}/g, '\n\n')
@@ -425,28 +531,32 @@ export interface PdfTextSegment {
 }
 
 export type PdfRichBlock =
-  | { type: 'paragraph'; segments: PdfTextSegment[]; indentLevel?: number }
-  | { type: 'bullet_item'; segments: PdfTextSegment[]; indentLevel?: number }
+  | { type: 'paragraph'; segments: PdfTextSegment[]; indentLevel?: number; textAlign?: RichTextAlign }
+  | { type: 'bullet_item'; segments: PdfTextSegment[]; indentLevel?: number; textAlign?: RichTextAlign }
   | {
       type: 'ordered_item'
       index: number
       listType: OrderedListStyleType
       segments: PdfTextSegment[]
       indentLevel?: number
+      textAlign?: RichTextAlign
     }
 
 function extractDirectLiContents(listInnerHtml: string): string[] {
   const items: string[] = []
   let cursor = 0
-  const openLiRegex = /<li\b[^>]*>/gi
+  const openChildRegex = /<(li|ul|ol)\b[^>]*>/gi
   while (cursor < listInnerHtml.length) {
-    openLiRegex.lastIndex = cursor
-    const match = openLiRegex.exec(listInnerHtml)
+    openChildRegex.lastIndex = cursor
+    const match = openChildRegex.exec(listInnerHtml)
     if (!match) break
+    const childTag = match[1].toLowerCase() as 'li' | 'ul' | 'ol'
     const contentStart = match.index + match[0].length
-    const closeEnd = findMatchingClosingTagEnd(listInnerHtml, contentStart, 'li')
-    const inner = listInnerHtml.slice(contentStart, closeEnd).replace(/<\/li>\s*$/i, '').trim()
-    items.push(inner)
+    const closeEnd = findMatchingClosingTagEnd(listInnerHtml, contentStart, childTag)
+    if (childTag === 'li') {
+      const inner = listInnerHtml.slice(contentStart, closeEnd).replace(/<\/li>\s*$/i, '').trim()
+      items.push(inner)
+    }
     cursor = closeEnd
   }
   return items
@@ -458,28 +568,84 @@ function extractListBlocks(
   olType: OrderedListStyleType,
   innerHtml: string,
   indentLevel: number,
-  out: PdfRichBlock[]
+  out: PdfRichBlock[],
+  listAlign?: RichTextAlign
 ) {
-  const directItems = extractDirectLiContents(innerHtml)
-  directItems.forEach((liHtml, idx) => {
-    const nestedRegex = /<(ul|ol)(?:\s[^>]*)?>/gi
-    let cursor = 0
-    const textParts: string[] = []
-    const nestedLists: Array<{ tag: 'ul' | 'ol'; html: string }> = []
+  let cursor = 0
+  let itemIdx = 0
+  const openChildRegex = /<(li|ul|ol)(?:\s+([^>]*))?>/gi
 
-    while (cursor < liHtml.length) {
-      nestedRegex.lastIndex = cursor
-      const nMatch = nestedRegex.exec(liHtml)
-      if (!nMatch) break
-      const before = liHtml.slice(cursor, nMatch.index).trim()
-      if (before) textParts.push(before)
-      const childTag = nMatch[1].toLowerCase() as 'ul' | 'ol'
-      const closeEnd = findMatchingClosingTagEnd(liHtml, nMatch.index + nMatch[0].length, childTag)
-      nestedLists.push({ tag: childTag, html: liHtml.slice(nMatch.index, closeEnd) })
+  while (cursor < innerHtml.length) {
+    openChildRegex.lastIndex = cursor
+    const match = openChildRegex.exec(innerHtml)
+    if (!match) break
+
+    const childTag = match[1].toLowerCase() as 'li' | 'ul' | 'ol'
+    const childAttrs = match[2] || ''
+    const contentStart = match.index + match[0].length
+    const closeEnd = findMatchingClosingTagEnd(innerHtml, contentStart, childTag)
+
+    // Direct nested sibling <ul>/<ol> directly inside a parent list -> indentLevel + 1
+    if (childTag === 'ul' || childTag === 'ol') {
+      const childLayout = extractSafeBlockLayout(childAttrs)
+      const childInner = innerHtml
+        .slice(contentStart, closeEnd)
+        .replace(new RegExp(`</${childTag}>\\s*$`, 'i'), '')
+      if (childTag === 'ul') {
+        extractListBlocks(
+          'ul',
+          1,
+          '1',
+          childInner,
+          Math.max(indentLevel + 1, childLayout.indentLevel),
+          out,
+          childLayout.textAlign ?? listAlign
+        )
+      } else {
+        const meta = extractOlAttributes(childAttrs)
+        extractListBlocks(
+          'ol',
+          meta.start,
+          meta.listType,
+          childInner,
+          Math.max(indentLevel + 1, childLayout.indentLevel),
+          out,
+          childLayout.textAlign ?? listAlign
+        )
+      }
       cursor = closeEnd
+      continue
     }
 
-    const trailing = liHtml.slice(cursor).trim()
+    // Standard <li> item
+    const liInner = innerHtml.slice(contentStart, closeEnd).replace(/<\/li>\s*$/i, '').trim()
+    const liLayout = extractSafeBlockLayout(childAttrs)
+    const effectiveIndent = Math.min(6, Math.max(indentLevel, liLayout.indentLevel))
+    const effectiveAlign = liLayout.textAlign ?? listAlign
+
+    const nestedRegex = /<(ul|ol)(?:\s+([^>]*))?>/gi
+    let liCursor = 0
+    const textParts: string[] = []
+    const nestedLists: Array<{ tag: 'ul' | 'ol'; attrs: string; inner: string }> = []
+
+    while (liCursor < liInner.length) {
+      nestedRegex.lastIndex = liCursor
+      const nMatch = nestedRegex.exec(liInner)
+      if (!nMatch) break
+      const before = liInner.slice(liCursor, nMatch.index).trim()
+      if (before) textParts.push(before)
+      const nestedTag = nMatch[1].toLowerCase() as 'ul' | 'ol'
+      const nestedAttrs = nMatch[2] || ''
+      const nContentStart = nMatch.index + nMatch[0].length
+      const nCloseEnd = findMatchingClosingTagEnd(liInner, nContentStart, nestedTag)
+      const nInner = liInner
+        .slice(nContentStart, nCloseEnd)
+        .replace(new RegExp(`</${nestedTag}>\\s*$`, 'i'), '')
+      nestedLists.push({ tag: nestedTag, attrs: nestedAttrs, inner: nInner })
+      liCursor = nCloseEnd
+    }
+
+    const trailing = liInner.slice(liCursor).trim()
     if (trailing) textParts.push(trailing)
 
     const ownContent = textParts
@@ -490,29 +656,48 @@ function extractListBlocks(
     const segments = parseInlineFragmentToPdfSegments(ownContent)
     if (segments.length > 0) {
       if (listTag === 'ul') {
-        out.push({ type: 'bullet_item', segments, indentLevel })
+        out.push({
+          type: 'bullet_item',
+          segments,
+          indentLevel: effectiveIndent,
+          textAlign: effectiveAlign,
+        })
       } else {
         out.push({
           type: 'ordered_item',
-          index: olStartNum + idx,
+          index: olStartNum + itemIdx,
           listType: olType,
           segments,
-          indentLevel,
+          indentLevel: effectiveIndent,
+          textAlign: effectiveAlign,
         })
       }
+      itemIdx++
+    } else if (nestedLists.length === 0) {
+      itemIdx++
     }
 
     for (const child of nestedLists) {
+      const childLayout = extractSafeBlockLayout(child.attrs)
+      const nextIndent = Math.min(6, Math.max(effectiveIndent + 1, childLayout.indentLevel))
       if (child.tag === 'ul') {
-        const childInner = child.html.replace(/^<ul[^>]*>|<\/ul>$/gi, '')
-        extractListBlocks('ul', 1, '1', childInner, indentLevel + 1, out)
+        extractListBlocks('ul', 1, '1', child.inner, nextIndent, out, childLayout.textAlign ?? effectiveAlign)
       } else {
-        const childMeta = parseOlOpenTag(child.html) || { listType: '1' as OrderedListStyleType, start: 1 }
-        const childInner = child.html.replace(/^<ol[^>]*>|<\/ol>$/gi, '')
-        extractListBlocks('ol', childMeta.start, childMeta.listType, childInner, indentLevel + 1, out)
+        const meta = extractOlAttributes(child.attrs)
+        extractListBlocks(
+          'ol',
+          meta.start,
+          meta.listType,
+          child.inner,
+          nextIndent,
+          out,
+          childLayout.textAlign ?? effectiveAlign
+        )
       }
     }
-  })
+
+    cursor = closeEnd
+  }
 }
 
 function parseInlineFragmentToPdfSegments(fragmentHtml: string): PdfTextSegment[] {
@@ -599,23 +784,43 @@ export function parseRichContentToPdfBlocks(input?: string | null): PdfRichBlock
     const trimmed = block.trim()
     if (!trimmed) continue
 
-    if (/^<ul(?:\s[^>]*)?>/i.test(trimmed)) {
+    const ulOpenMatch = trimmed.match(/^<ul(?:\s+([^>]*))?>/i)
+    if (ulOpenMatch) {
+      const ulLayout = extractSafeBlockLayout(ulOpenMatch[1] || '')
       const inner = trimmed.replace(/^<ul[^>]*>|<\/ul>$/gi, '')
-      extractListBlocks('ul', 1, '1', inner, 0, results)
+      extractListBlocks('ul', 1, '1', inner, ulLayout.indentLevel, results, ulLayout.textAlign)
       continue
     }
 
-    const olMeta = parseOlOpenTag(trimmed)
-    if (olMeta) {
+    const olOpenMatch = trimmed.match(/^<ol(?:\s+([^>]*))?>/i)
+    if (olOpenMatch) {
+      const olAttrs = olOpenMatch[1] || ''
+      const olMeta = extractOlAttributes(olAttrs)
+      const olLayout = extractSafeBlockLayout(olAttrs)
       const inner = trimmed.replace(/^<ol[^>]*>|<\/ol>$/gi, '')
-      extractListBlocks('ol', olMeta.start, olMeta.listType, inner, 0, results)
+      extractListBlocks(
+        'ol',
+        olMeta.start,
+        olMeta.listType,
+        inner,
+        olLayout.indentLevel,
+        results,
+        olLayout.textAlign
+      )
       continue
     }
 
+    const paraOpenMatch = trimmed.match(/^<(?:p|div)(?:\s+([^>]*))?>/i)
+    const paraLayout = extractSafeBlockLayout(paraOpenMatch?.[1] || '')
     const innerPara = trimmed.replace(/^<(?:p|div)[^>]*>|<\/(?:p|div)>$/gi, '')
     const segments = parseInlineFragmentToPdfSegments(innerPara)
     if (segments.length > 0) {
-      results.push({ type: 'paragraph', segments })
+      results.push({
+        type: 'paragraph',
+        segments,
+        indentLevel: paraLayout.indentLevel || undefined,
+        textAlign: paraLayout.textAlign,
+      })
     }
   }
 
