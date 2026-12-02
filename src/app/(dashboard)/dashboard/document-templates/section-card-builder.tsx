@@ -27,6 +27,7 @@ import { TemplatePreviewModal } from '@/components/templates/TemplatePreviewModa
 import { RichClauseEditor, type RichClauseEditorHandle } from '@/components/templates/RichClauseEditor'
 import { getNextOrderedListStart, sanitizeRichHtml } from '@/lib/agreements/rich-text-utils'
 import { updateDocumentTemplate, resetDocumentTemplateToDefault } from './template-actions'
+import { toast as appToast } from '@/components/ui/app-toast'
 import {
   Plus,
   Trash2,
@@ -322,37 +323,49 @@ export default function SectionCardBuilder({
 
   // 8. Save Template Action
   const handleSave = async () => {
+    if (saving || resetting) return
     setSaving(true)
     setToast(null)
 
-    const normalizedSections = getFlushedSections()
-    const res = await updateDocumentTemplate(template.document_type, {
-      display_name: displayName,
-      sections_json: normalizedSections,
-      body_content: sectionsToMarkdown(normalizedSections),
-    })
+    try {
+      const normalizedSections = getFlushedSections()
+      const res = await updateDocumentTemplate(template.document_type, {
+        display_name: displayName,
+        sections_json: normalizedSections,
+        body_content: sectionsToMarkdown(normalizedSections),
+      })
 
-    setSaving(false)
-    if (res.success) {
-      const savedTemplate = (res as { template?: { sections_json?: AgreementSection[]; display_name?: string } })
-        .template
-      if (
-        savedTemplate?.sections_json &&
-        Array.isArray(savedTemplate.sections_json) &&
-        savedTemplate.sections_json.length > 0
-      ) {
-        setSections(savedTemplate.sections_json)
+      if (res.success) {
+        const savedTemplate = (res as { template?: { sections_json?: AgreementSection[]; display_name?: string } })
+          .template
+        if (
+          savedTemplate?.sections_json &&
+          Array.isArray(savedTemplate.sections_json) &&
+          savedTemplate.sections_json.length > 0
+        ) {
+          setSections(savedTemplate.sections_json)
+        }
+        setToast({ type: 'success', text: 'Master Agreement Template saved successfully!' })
+        appToast.success('Master Agreement Template saved successfully!')
+        router.refresh()
+        setTimeout(() => setToast(null), 4000)
+      } else {
+        const msg = res.error || 'Failed to save template.'
+        setToast({ type: 'error', text: msg })
+        appToast.error(msg)
       }
-      setToast({ type: 'success', text: 'Master Agreement Template saved successfully!' })
-      router.refresh()
-      setTimeout(() => setToast(null), 4000)
-    } else {
-      setToast({ type: 'error', text: res.error || 'Failed to save template.' })
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unexpected error while saving template.'
+      setToast({ type: 'error', text: msg })
+      appToast.error(msg)
+    } finally {
+      setSaving(false)
     }
   }
 
   // 9. Reset to Official Default Legal Clauses
   const handleReset = async () => {
+    if (saving || resetting) return
     const confirmMsg =
       'Are you sure you want to restore the official Thennakoon Tours legal agreement clauses and merge tags? Any custom modifications will be replaced by the system defaults.'
 
@@ -361,23 +374,33 @@ export default function SectionCardBuilder({
     setResetting(true)
     setToast(null)
 
-    const res = await resetDocumentTemplateToDefault(template.document_type)
-    setResetting(false)
+    try {
+      const res = await resetDocumentTemplateToDefault(template.document_type)
 
-    if (res.success && res.template) {
-      const restored = normalizeSectionsForBuilder(
-        res.template.sections_json && res.template.sections_json.length > 0
-          ? res.template.sections_json
-          : defaultSections
-      )
-      setSections(restored)
-      setDisplayName(res.template.display_name || displayName)
-      setActiveCardId(restored[0]?.id || null)
-      setToast({ type: 'success', text: 'Template successfully reset to official Thennakoon Tours legal defaults!' })
-      router.refresh()
-      setTimeout(() => setToast(null), 4000)
-    } else {
-      setToast({ type: 'error', text: res.error || 'Failed to reset template.' })
+      if (res.success && res.template) {
+        const restored = normalizeSectionsForBuilder(
+          res.template.sections_json && res.template.sections_json.length > 0
+            ? res.template.sections_json
+            : defaultSections
+        )
+        setSections(restored)
+        setDisplayName(res.template.display_name || displayName)
+        setActiveCardId(restored[0]?.id || null)
+        setToast({ type: 'success', text: 'Template successfully reset to official Thennakoon Tours legal defaults!' })
+        appToast.success('Template reset to official legal defaults.')
+        router.refresh()
+        setTimeout(() => setToast(null), 4000)
+      } else {
+        const msg = res.error || 'Failed to reset template.'
+        setToast({ type: 'error', text: msg })
+        appToast.error(msg)
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unexpected error while resetting template.'
+      setToast({ type: 'error', text: msg })
+      appToast.error(msg)
+    } finally {
+      setResetting(false)
     }
   }
 

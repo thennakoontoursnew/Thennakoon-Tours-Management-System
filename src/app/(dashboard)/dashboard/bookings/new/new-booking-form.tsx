@@ -7,6 +7,7 @@ import { createBooking, checkAvailabilityAction } from '../booking-actions'
 import { ArrowLeft, Save, AlertCircle, CheckCircle, Phone, FileText, ExternalLink, ShieldCheck, DollarSign } from 'lucide-react'
 import { SUPPORTED_CURRENCIES, CURRENCY_SYMBOLS, DEFAULT_EXCHANGE_RATES } from '@/lib/utils/formatters'
 import { getSuggestedVehicleRate, ServiceRateMode } from '@/lib/fleet/rate-helpers'
+import { toast } from '@/components/ui/app-toast'
 
 interface Props {
   customers: any[]
@@ -65,60 +66,84 @@ export default function NewBookingForm({ customers, vehicles, initialCustomerId,
     }
   }
 
+  const safeNum = (v: unknown, fallback = 0) => {
+    const n = Number(v)
+    return Number.isFinite(n) ? n : fallback
+  }
+
   const handleCheckAvailability = async () => {
     if (!selectedVehicleId) return
     setAvailStatus('Checking availability...')
-    const res = await checkAvailabilityAction(selectedVehicleId, `${formData.rental_start_at}:00Z`, `${formData.rental_end_at}:00Z`)
-    if (res.isAvailable) {
-      setAvailStatus('✓ Vehicle is AVAILABLE for selected rental period.')
-    } else {
-      setAvailStatus(`✕ CONFLICT: ${res.conflictReason}`)
+    try {
+      const res = await checkAvailabilityAction(selectedVehicleId, `${formData.rental_start_at}:00Z`, `${formData.rental_end_at}:00Z`)
+      if (res.isAvailable) {
+        setAvailStatus('✓ Vehicle is AVAILABLE for selected rental period.')
+      } else {
+        setAvailStatus(`✕ CONFLICT: ${res.conflictReason}`)
+      }
+    } catch {
+      setAvailStatus('Could not verify availability right now. Please try again.')
     }
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (loading) return
     if (!formData.customer_id || !selectedVehicleId) {
-      setError('Please select both a customer and a vehicle.')
+      const msg = 'Please select both a customer and a vehicle.'
+      setError(msg)
+      toast.error(msg)
       return
     }
 
     setLoading(true)
     setError(null)
 
-    const vehicleMaster = vehicles.find((v) => v.id === selectedVehicleId)
+    try {
+      const vehicleMaster = vehicles.find((v) => v.id === selectedVehicleId)
 
-    const payload = {
-      ...formData,
-      rental_start_at: `${formData.rental_start_at}:00Z`,
-      rental_end_at: `${formData.rental_end_at}:00Z`,
-      passenger_count: Number(formData.passenger_count),
-      discount_amount: Number(formData.discount_amount),
-      tax_amount: Number(formData.tax_amount),
-      refundable_deposit: Number(vehicleMaster?.refundable_deposit || 0),
-      advance_required: Number(formData.advance_required),
-      vehicles: [
-        {
-          vehicle_id: selectedVehicleId,
-          rental_start_at: `${formData.rental_start_at}:00Z`,
-          rental_end_at: `${formData.rental_end_at}:00Z`,
-          vehicle_rate: Number(vehicleRate || vehicleMaster?.daily_rate || 0),
-          driver_charge: 0,
-          deposit_amount: Number(vehicleMaster?.refundable_deposit || 0),
-          allowed_km: vehicleMaster?.allowed_km_per_day ? Number(vehicleMaster.allowed_km_per_day) : undefined,
-          extra_km_charge: vehicleMaster?.extra_km_charge ? Number(vehicleMaster.extra_km_charge) : undefined,
-        },
-      ],
-    }
+      const payload = {
+        ...formData,
+        rental_start_at: `${formData.rental_start_at}:00Z`,
+        rental_end_at: `${formData.rental_end_at}:00Z`,
+        passenger_count: Math.max(1, safeNum(formData.passenger_count, 1)),
+        exchange_rate: safeNum(formData.exchange_rate, 1.0) || 1.0,
+        discount_amount: Math.max(0, safeNum(formData.discount_amount, 0)),
+        tax_amount: Math.max(0, safeNum(formData.tax_amount, 0)),
+        refundable_deposit: Math.max(0, safeNum(formData.refundable_deposit || vehicleMaster?.refundable_deposit, 0)),
+        advance_required: Math.max(0, safeNum(formData.advance_required, 0)),
+        vehicles: [
+          {
+            vehicle_id: selectedVehicleId,
+            rental_start_at: `${formData.rental_start_at}:00Z`,
+            rental_end_at: `${formData.rental_end_at}:00Z`,
+            vehicle_rate: Math.max(0, safeNum(vehicleRate || vehicleMaster?.daily_rate, 0)),
+            driver_charge: 0,
+            deposit_amount: Math.max(0, safeNum(vehicleMaster?.refundable_deposit, 0)),
+            allowed_km: vehicleMaster?.allowed_km_per_day ? safeNum(vehicleMaster.allowed_km_per_day, 0) : undefined,
+            extra_km_charge: vehicleMaster?.extra_km_charge ? safeNum(vehicleMaster.extra_km_charge, 0) : undefined,
+          },
+        ],
+      }
 
-    const res = await createBooking(payload as any)
-    if (!res.success) {
-      setError(res.error || 'Failed to create booking.')
+      const res = await createBooking(payload as any)
+      if (!res.success || !res.bookingId) {
+        const msg = res.error || 'Failed to create booking.'
+        setError(msg)
+        toast.error(msg)
+        return
+      }
+
+      toast.success('Booking created successfully.')
+      router.refresh()
+      router.push(`/dashboard/bookings/${res.bookingId}`)
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unexpected error creating booking.'
+      setError(msg)
+      toast.error(msg)
+    } finally {
       setLoading(false)
-      return
     }
-
-    router.push(`/dashboard/bookings/${res.bookingId}`)
   }
 
   return (

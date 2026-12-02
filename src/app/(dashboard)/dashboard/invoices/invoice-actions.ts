@@ -363,27 +363,90 @@ export async function createInvoiceFromBooking(bookingId: string, customInvoiceN
 
     if (bError || !b) return { success: false, error: 'Booking not found.' }
 
-    // Create invoice line items from booking vehicles
-    const items = (b.booking_vehicles || []).map((bv: Record<string, unknown>) => {
-      const vObj = bv.vehicle && typeof bv.vehicle === 'object' ? (bv.vehicle as Record<string, unknown>) : null
-      const vName = vObj && typeof vObj.vehicle_name === 'string' ? vObj.vehicle_name : 'Vehicle'
-      const vReg = vObj && typeof vObj.registration_number === 'string' ? vObj.registration_number : 'N/A'
-      return {
-        description: `Vehicle Rental: ${vName} (${vReg})`,
-        quantity: 1,
-        unit_price: Number(bv.vehicle_rate || 0) + Number(bv.driver_charge || 0),
-        vehicle_id: (bv.vehicle_id as string) || null,
+    // Fetch originating quotation & quotation items if booking was converted from a quotation
+    let quotationHeader: { additional_charges?: number | null; tax_rate?: number | null } | null = null
+    let quotationItems: Record<string, unknown>[] = []
+    if (b.quotation_id) {
+      const [{ data: qRow }, { data: qItems }] = await Promise.all([
+        supabase
+          .from('quotations')
+          .select('additional_charges, tax_rate')
+          .eq('id', b.quotation_id)
+          .maybeSingle(),
+        supabase
+          .from('quotation_items')
+          .select('*')
+          .eq('quotation_id', b.quotation_id)
+          .order('display_order', { ascending: true }),
+      ])
+      quotationHeader = qRow
+      quotationItems = (qItems as Record<string, unknown>[]) || []
+    }
+
+    const items: Array<{ description: string; quantity: number; unit_price: number; vehicle_id: string | null }> = []
+
+    if (quotationItems.length > 0) {
+      for (const qi of quotationItems) {
+        const days = Math.max(1, Number(qi.number_of_days || 1))
+        const units = Math.max(1, Number(qi.quantity || 1))
+        const unitRate = Number(qi.unit_rate || 0)
+        const baseDesc = typeof qi.description === 'string' && qi.description.trim()
+          ? qi.description.trim()
+          : `Vehicle Rental (${typeof qi.vehicle_name_snapshot === 'string' ? qi.vehicle_name_snapshot : 'Vehicle'})`
+        items.push({
+          description: days > 1 ? `${baseDesc} (${days} days)` : baseDesc,
+          quantity: days * units,
+          unit_price: unitRate,
+          vehicle_id: (qi.vehicle_id as string) || null,
+        })
+        if (Number(qi.driver_charge || 0) > 0) {
+          items.push({
+            description: `Chauffeur / Driver Charge (${baseDesc})`,
+            quantity: 1,
+            unit_price: Number(qi.driver_charge),
+            vehicle_id: (qi.vehicle_id as string) || null,
+          })
+        }
+        if (Number(qi.additional_charge || 0) > 0) {
+          items.push({
+            description: `Additional Charge (${baseDesc})`,
+            quantity: 1,
+            unit_price: Number(qi.additional_charge),
+            vehicle_id: (qi.vehicle_id as string) || null,
+          })
+        }
       }
-    })
+    } else {
+      for (const bv of (b.booking_vehicles || []) as Record<string, unknown>[]) {
+        const vObj = bv.vehicle && typeof bv.vehicle === 'object' ? (bv.vehicle as Record<string, unknown>) : null
+        const vName = vObj && typeof vObj.vehicle_name === 'string' ? vObj.vehicle_name : 'Vehicle'
+        const vReg = vObj && typeof vObj.registration_number === 'string' ? vObj.registration_number : 'N/A'
+        items.push({
+          description: `Vehicle Rental: ${vName} (${vReg})`,
+          quantity: 1,
+          unit_price: Number(bv.vehicle_rate || 0) + Number(bv.driver_charge || 0),
+          vehicle_id: (bv.vehicle_id as string) || null,
+        })
+      }
+    }
 
     if (items.length === 0) {
       items.push({
         description: `Booking ${b.booking_number} Rental Service`,
         quantity: 1,
-        unit_price: Number(b.subtotal),
+        unit_price: Number(b.subtotal || 0),
         vehicle_id: null,
       })
     }
+
+    const itemsSubtotal = items.reduce((acc, it) => acc + it.quantity * it.unit_price, 0)
+    const bookingTaxBase = Math.max(1, itemsSubtotal - Number(b.discount_amount || 0) + Number(quotationHeader?.additional_charges || 0))
+    const resolvedTaxRate =
+      quotationHeader?.tax_rate !== undefined && quotationHeader?.tax_rate !== null
+        ? Number(quotationHeader.tax_rate)
+        : Number(b.tax_amount || 0) > 0
+        ? Math.round(((Number(b.tax_amount) / bookingTaxBase) * 100) * 100) / 100
+        : 0
 
     return await createInvoice({
       booking_id: b.id,
@@ -393,14 +456,14 @@ export async function createInvoiceFromBooking(bookingId: string, customInvoiceN
       invoice_date: new Date().toISOString().split('T')[0],
       currency: b.currency || 'LKR',
       exchange_rate: Number(b.exchange_rate || 1.0),
-      discount_amount: b.discount_amount,
-      additional_charges: 0,
-      tax_rate: 0,
-      refundable_deposit: b.refundable_deposit,
-      total_deductions: b.advance_paid,
-      deduction_items: b.advance_paid > 0 ? [{ description: 'Advance Payment Credit', amount: Number(b.advance_paid), sort_order: 0 }] : [],
+      discount_amount: Number(b.discount_amount || 0),
+      additional_charges: Number(quotationHeader?.additional_charges || 0),
+      tax_rate: Number.isFinite(resolvedTaxRate) ? resolvedTaxRate : 0,
+      refundable_deposit: Number(b.refundable_deposit || 0),
+      total_deductions: Number(b.advance_paid || 0),
+      deduction_items: Number(b.advance_paid || 0) > 0 ? [{ description: 'Advance Payment Credit', amount: Number(b.advance_paid), sort_order: 0 }] : [],
       status: 'draft',
-      items,
+      items: items.map((it, idx) => ({ ...it, display_order: idx })),
     })
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : 'Invoice creation failed.'

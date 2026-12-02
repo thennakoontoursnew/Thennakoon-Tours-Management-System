@@ -266,22 +266,22 @@ export async function getInitialUserAgreementFormData(
     },
 
     rental: {
-      daily_rental_rate: vehicleObj.daily_rate || booking.daily_rate || 7500,
+      daily_rental_rate: Number(vehicleObj.daily_rate || firstBV?.vehicle_rate || 7500),
       monthly_rental_rate:
-        quotation?.monthly_rate ??
-        vehicleObj.monthly_rate ??
-        ((vehicleObj.daily_rate || booking.daily_rate)
-          ? (vehicleObj.daily_rate || booking.daily_rate) * 30
-          : undefined),
+        vehicleObj.monthly_rate != null && Number(vehicleObj.monthly_rate) > 0
+          ? Number(vehicleObj.monthly_rate)
+          : Number(vehicleObj.daily_rate || firstBV?.vehicle_rate || 0) > 0
+          ? Number(vehicleObj.daily_rate || firstBV?.vehicle_rate) * 30
+          : undefined,
       payment_due_date: `${formatScheduleOrdinalDay(booking.rental_start_at || todayStr)} of every month`,
-      security_deposit: booking.refundable_deposit || vehicleObj.refundable_deposit || 50000,
-      advance_paid: booking.advance_paid || 0,
-      balance_due: booking.balance_due || 0,
+      security_deposit: Number(booking.refundable_deposit ?? firstBV?.deposit_amount ?? vehicleObj.refundable_deposit ?? 50000),
+      advance_paid: Number(booking.advance_paid || 0),
+      balance_due: Number(booking.balance_due || 0),
       monthly_km_quota: resolvedMonthlyKmQuota,
       allowed_km_per_day: resolvedAllowedKmPerDay,
       extra_km_rate: resolvedExtraKmRate,
-      delivery_fee: booking.delivery_fee || 0,
-      pickup_fee: booking.pickup_fee || 0,
+      delivery_fee: Number(quotation?.additional_charges || 0),
+      pickup_fee: 0,
     },
 
     nominated_drivers: [],
@@ -291,11 +291,11 @@ export async function getInitialUserAgreementFormData(
       pickup_time: '09:00 AM',
       dropoff_location: booking.dropoff_location || 'Kohuwala, Sri Lanka',
       delivery_fee_to: booking.pickup_location || 'Kohuwala, Sri Lanka',
-      pickup_fee_from: formatPickupWindow(booking.pickup_fee || 0, (booking.pickup_fee || 0) > 0),
-      pickup_within_business_hours: (booking.pickup_fee || 0) > 0,
+      pickup_fee_from: formatPickupWindow(0, false),
+      pickup_within_business_hours: false,
     },
 
-    special_notes: booking.special_notes || '',
+    special_notes: booking.special_requests || booking.notes || '',
     inventory_remarks: 'Refer delivery and return note',
     signing_location:
       companySettings?.address || DEFAULT_LESSOR_BRANCH_ADDRESS,

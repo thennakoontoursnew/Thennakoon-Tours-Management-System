@@ -7,6 +7,7 @@ import { createQuotation } from '../quotation-actions'
 import { normalizeNewlines, calculateRentalDays, SUPPORTED_CURRENCIES, CURRENCY_SYMBOLS, DEFAULT_EXCHANGE_RATES } from '@/lib/utils/formatters'
 import { getSuggestedVehicleRate, ServiceRateMode } from '@/lib/fleet/rate-helpers'
 import QuickCustomerModal from './quick-customer-modal'
+import { toast } from '@/components/ui/app-toast'
 import {
   ArrowLeft,
   Save,
@@ -43,6 +44,14 @@ export default function NewQuotationForm({ customers: initialCustomers, vehicles
   const [actionType, setActionType] = useState<'draft' | 'preview'>('draft')
   const [error, setError] = useState<string | null>(null)
 
+  const matchedLeadVehicle = initialLead?.interested_vehicle_name
+    ? vehicles.find(
+        (v) =>
+          v.vehicle_name?.toLowerCase().includes(String(initialLead.interested_vehicle_name).toLowerCase()) ||
+          v.registration_number?.toLowerCase().includes(String(initialLead.interested_vehicle_name).toLowerCase())
+      )
+    : null
+
   const [formData, setFormData] = useState({
     customer_id: initialCustomerId || initialLead?.customer_id || '',
     quotation_date: new Date().toISOString().split('T')[0],
@@ -58,7 +67,7 @@ export default function NewQuotationForm({ customers: initialCustomers, vehicles
     discount_type: 'none',
     discount_value: 0,
     tax_rate: 0,
-    refundable_deposit: 0,
+    refundable_deposit: Number(matchedLeadVehicle?.refundable_deposit || 0),
     additional_charges: 0,
     notes: initialLead?.notes || '',
     // 12 Explicit Snapshot Fields (pre-normalized)
@@ -87,19 +96,35 @@ export default function NewQuotationForm({ customers: initialCustomers, vehicles
   }, [formData.rental_start_date, formData.rental_end_date])
 
   const [items, setItems] = useState<any[]>([
-    {
-      vehicle_id: '',
-      rental_mode: 'self_drive' as ServiceRateMode,
-      description: 'Vehicle Rental Service',
-      quantity: 1,
-      number_of_days: rentalDays,
-      unit_rate: 0,
-      driver_charge: 0,
-      additional_charge: 0,
-      deposit_amount: 0,
-      allowed_km: 100,
-      extra_km_charge: 50,
-    },
+    matchedLeadVehicle
+      ? {
+          vehicle_id: matchedLeadVehicle.id,
+          rental_mode: 'self_drive' as ServiceRateMode,
+          description: `${matchedLeadVehicle.vehicle_name} [${matchedLeadVehicle.registration_number}] — Self-Drive${
+            matchedLeadVehicle.extra_km_charge ? ` (Rs.${matchedLeadVehicle.extra_km_charge}/- per extra kilometer)` : ''
+          }`,
+          quantity: 1,
+          number_of_days: rentalDays,
+          unit_rate: getSuggestedVehicleRate(matchedLeadVehicle, 'self_drive'),
+          driver_charge: 0,
+          additional_charge: 0,
+          deposit_amount: Number(matchedLeadVehicle.refundable_deposit || 0),
+          allowed_km: Number(matchedLeadVehicle.allowed_km_per_day || 100),
+          extra_km_charge: Number(matchedLeadVehicle.extra_km_charge || 50),
+        }
+      : {
+          vehicle_id: '',
+          rental_mode: 'self_drive' as ServiceRateMode,
+          description: 'Vehicle Rental Service',
+          quantity: 1,
+          number_of_days: rentalDays,
+          unit_rate: 0,
+          driver_charge: 0,
+          additional_charge: 0,
+          deposit_amount: 0,
+          allowed_km: 100,
+          extra_km_charge: 50,
+        },
   ])
 
   // Update item days when rentalDays change
@@ -199,70 +224,90 @@ export default function NewQuotationForm({ customers: initialCustomers, vehicles
 
   const handleSubmit = async (e: React.FormEvent, type: 'draft' | 'preview') => {
     e.preventDefault()
+    if (loading) return
     if (!formData.customer_id) {
-      setError('Please select or add a customer.')
+      const msg = 'Please select or add a customer.'
+      setError(msg)
+      toast.error(msg)
       return
     }
+    const safeNum = (v: unknown, fallback = 0) => {
+      const n = Number(v)
+      return Number.isFinite(n) ? n : fallback
+    }
+
     setLoading(true)
     setActionType(type)
     setError(null)
 
-    const payload = {
-      customer_id: formData.customer_id,
-      quotation_date: formData.quotation_date,
-      rental_start_date: formData.rental_start_date,
-      rental_end_date: formData.rental_end_date,
-      pickup_location: formData.pickup_location,
-      dropoff_location: formData.dropoff_location,
-      destination: formData.destination,
-      passenger_count: Number(formData.passenger_count || 1),
-      purpose: formData.purpose,
-      currency: formData.currency,
-      exchange_rate: Number(formData.exchange_rate || 1.0),
-      discount_type: formData.discount_type as any,
-      discount_value: Number(formData.discount_value || 0),
-      tax_rate: Number(formData.tax_rate || 0),
-      refundable_deposit: Number(formData.refundable_deposit || 0),
-      additional_charges: Number(formData.additional_charges || 0),
-      notes: formData.notes,
-      // 12 Normalized Snapshot Fields
-      special_notes: normalizeNewlines(formData.special_notes),
-      important_message: normalizeNewlines(formData.important_message),
-      bank_account_name_snapshot: formData.bank_account_name_snapshot,
-      bank_name_snapshot: formData.bank_name_snapshot,
-      bank_branch_snapshot: formData.bank_branch_snapshot,
-      bank_account_number_snapshot: formData.bank_account_number_snapshot,
-      bank_swift_code_snapshot: formData.bank_swift_code_snapshot,
-      payment_instructions_snapshot: normalizeNewlines(formData.payment_instructions_snapshot),
-      prepared_by_name_snapshot: formData.prepared_by_name_snapshot,
-      prepared_by_designation_snapshot: formData.prepared_by_designation_snapshot,
-      company_name_snapshot: formData.company_name_snapshot,
-      terms_and_conditions_snapshot: normalizeNewlines(formData.terms_and_conditions_snapshot),
-      terms_and_conditions: normalizeNewlines(formData.terms_and_conditions_snapshot),
-      items: items.map(({ rental_mode, ...it }) => ({
-        ...it,
-        quantity: Number(it.quantity || 1),
-        number_of_days: Number(it.number_of_days || 1),
-        unit_rate: Number(it.unit_rate || 0),
-        driver_charge: Number(it.driver_charge || 0),
-        additional_charge: Number(it.additional_charge || 0),
-        deposit_amount: Number(it.deposit_amount || 0),
-        allowed_km: Number(it.allowed_km || 0),
-        extra_km_charge: Number(it.extra_km_charge || 0),
-      })),
-    }
+    try {
+      const payload = {
+        customer_id: formData.customer_id,
+        quotation_date: formData.quotation_date,
+        rental_start_date: formData.rental_start_date,
+        rental_end_date: formData.rental_end_date,
+        pickup_location: formData.pickup_location,
+        dropoff_location: formData.dropoff_location,
+        destination: formData.destination,
+        passenger_count: Math.max(1, safeNum(formData.passenger_count, 1)),
+        purpose: formData.purpose,
+        currency: formData.currency,
+        exchange_rate: safeNum(formData.exchange_rate, 1.0) || 1.0,
+        discount_type: formData.discount_type as any,
+        discount_value: Math.max(0, safeNum(formData.discount_value, 0)),
+        tax_rate: Math.max(0, safeNum(formData.tax_rate, 0)),
+        refundable_deposit: Math.max(0, safeNum(formData.refundable_deposit, 0)),
+        additional_charges: Math.max(0, safeNum(formData.additional_charges, 0)),
+        notes: formData.notes,
+        // 12 Normalized Snapshot Fields
+        special_notes: normalizeNewlines(formData.special_notes),
+        important_message: normalizeNewlines(formData.important_message),
+        bank_account_name_snapshot: formData.bank_account_name_snapshot,
+        bank_name_snapshot: formData.bank_name_snapshot,
+        bank_branch_snapshot: formData.bank_branch_snapshot,
+        bank_account_number_snapshot: formData.bank_account_number_snapshot,
+        bank_swift_code_snapshot: formData.bank_swift_code_snapshot,
+        payment_instructions_snapshot: normalizeNewlines(formData.payment_instructions_snapshot),
+        prepared_by_name_snapshot: formData.prepared_by_name_snapshot,
+        prepared_by_designation_snapshot: formData.prepared_by_designation_snapshot,
+        company_name_snapshot: formData.company_name_snapshot,
+        terms_and_conditions_snapshot: normalizeNewlines(formData.terms_and_conditions_snapshot),
+        terms_and_conditions: normalizeNewlines(formData.terms_and_conditions_snapshot),
+        items: items.map(({ rental_mode, ...it }) => ({
+          ...it,
+          vehicle_id: it.vehicle_id || null,
+          quantity: Math.max(1, safeNum(it.quantity, 1)),
+          number_of_days: Math.max(1, safeNum(it.number_of_days, 1)),
+          unit_rate: Math.max(0, safeNum(it.unit_rate, 0)),
+          driver_charge: Math.max(0, safeNum(it.driver_charge, 0)),
+          additional_charge: Math.max(0, safeNum(it.additional_charge, 0)),
+          deposit_amount: Math.max(0, safeNum(it.deposit_amount, 0)),
+          allowed_km: Math.max(0, safeNum(it.allowed_km, 0)),
+          extra_km_charge: Math.max(0, safeNum(it.extra_km_charge, 0)),
+        })),
+      }
 
-    const res = await createQuotation(payload as any)
-    if (!res.success) {
-      setError(res.error || 'Failed to create quotation.')
+      const res = await createQuotation(payload as any)
+      if (!res.success || !res.quotationId) {
+        const msg = res.error || 'Failed to create quotation.'
+        setError(msg)
+        toast.error(msg)
+        return
+      }
+
+      toast.success('Quotation saved successfully.')
+      router.refresh()
+      if (type === 'preview') {
+        router.push(`/dashboard/quotations/${res.quotationId}/preview`)
+      } else {
+        router.push(`/dashboard/quotations/${res.quotationId}`)
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unexpected error saving quotation.'
+      setError(msg)
+      toast.error(msg)
+    } finally {
       setLoading(false)
-      return
-    }
-
-    if (type === 'preview') {
-      router.push(`/dashboard/quotations/${res.quotationId}/preview`)
-    } else {
-      router.push(`/dashboard/quotations/${res.quotationId}`)
     }
   }
 

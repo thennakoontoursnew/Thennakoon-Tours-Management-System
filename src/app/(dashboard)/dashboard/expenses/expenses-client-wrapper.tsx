@@ -12,6 +12,7 @@ import {
   getCompanySettingsAction,
 } from '../invoices/finance-actions'
 import { generateExpenseVoucherPDF, ExpenseVoucherData } from '@/lib/documents/expense-voucher-pdf'
+import { toast } from '@/components/ui/app-toast'
 
 interface ExpensesClientWrapperProps {
   expenses: Record<string, unknown>[]
@@ -56,10 +57,11 @@ export function ExpensesClientWrapper({
     setApprovingId(expenseId)
     try {
       await approveExpenseVoucherAction(expenseId)
+      toast.success('Expense voucher approved.')
       router.refresh()
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to approve voucher.'
-      alert(msg)
+      toast.error(msg)
     } finally {
       setApprovingId(null)
     }
@@ -254,8 +256,10 @@ export function ExpensesClientWrapper({
         onSubmit={async (expenseData) => {
           if (editingExpense && editingExpense.id) {
             await updateExpenseAction(String(editingExpense.id), expenseData)
+            toast.success('Expense / voucher updated successfully.')
           } else {
             await createExpenseAction(expenseData)
+            toast.success('Expense / voucher recorded successfully.')
           }
           setEditingExpense(null)
           router.refresh()

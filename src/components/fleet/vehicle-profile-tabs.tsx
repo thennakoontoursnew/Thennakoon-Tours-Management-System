@@ -672,6 +672,153 @@ export function VehicleProfileTabs({
           )}
         </div>
       )}
+
+      {/* TAB 6: MAINTENANCE TASKS */}
+      {activeTab === 'maintenance' && (
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-4 shadow-xs">
+          <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-amber-500">
+              Vehicle Maintenance & Service History
+            </h3>
+            <Link
+              href="/dashboard/maintenance"
+              className="px-3 py-1 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold rounded-lg text-xs transition-all"
+            >
+              Open Maintenance Center
+            </Link>
+          </div>
+
+          {maintenance.length > 0 ? (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="bg-slate-50 dark:bg-slate-850 text-slate-500 font-bold uppercase border-b border-slate-200 dark:border-slate-800">
+                    <th className="py-2.5 px-3">Task No</th>
+                    <th className="py-2.5 px-3">Service / Issue</th>
+                    <th className="py-2.5 px-3">Provider</th>
+                    <th className="py-2.5 px-3">Date</th>
+                    <th className="py-2.5 px-3">Status</th>
+                    <th className="py-2.5 px-3 text-right">Total Cost</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {maintenance.map((m: Record<string, unknown>) => {
+                    const rowCost =
+                      Number(m?.total_cost ?? m?.cost ?? ((Number(m?.labour_cost || 0) + Number(m?.parts_cost || 0) + Number(m?.other_cost || 0)))) || 0
+                    return (
+                      <tr key={String(m.id)} className="hover:bg-slate-50/50 dark:hover:bg-slate-850/50">
+                        <td className="py-2.5 px-3 font-mono font-bold text-amber-500">{String(m.task_number || 'TASK')}</td>
+                        <td className="py-2.5 px-3 font-semibold text-slate-900 dark:text-white">{String(m.title || m.task_type || 'Maintenance')}</td>
+                        <td className="py-2.5 px-3 text-slate-500">{String(m.provider_name || 'In-house / Workshop')}</td>
+                        <td className="py-2.5 px-3 font-mono">{formatDateSafe(m.completion_date || m.scheduled_date || m.created_at)}</td>
+                        <td className="py-2.5 px-3">
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 dark:bg-slate-800 uppercase">
+                            {String(m.status || 'scheduled').replace('_', ' ')}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono font-bold text-rose-500">
+                          LKR {rowCost.toLocaleString()}
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="py-8 text-center text-xs text-slate-400 italic">No maintenance tasks logged for this vehicle.</div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 7: RETURN INSPECTIONS */}
+      {activeTab === 'inspections' && (
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-4 shadow-xs">
+          <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-amber-500">
+              Trip Return Inspections & Mileage Checks
+            </h3>
+            <Link
+              href="/dashboard/maintenance/inspections"
+              className="px-3 py-1 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold rounded-lg text-xs transition-all"
+            >
+              Open Inspection Center
+            </Link>
+          </div>
+
+          {returnChecks.length > 0 ? (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="bg-slate-50 dark:bg-slate-850 text-slate-500 font-bold uppercase border-b border-slate-200 dark:border-slate-800">
+                    <th className="py-2.5 px-3">Return Date</th>
+                    <th className="py-2.5 px-3">Odometer (Out → In)</th>
+                    <th className="py-2.5 px-3">Distance</th>
+                    <th className="py-2.5 px-3">Extra KM Charge</th>
+                    <th className="py-2.5 px-3">Condition</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {returnChecks.map((rc: Record<string, unknown>) => (
+                    <tr key={String(rc.id)} className="hover:bg-slate-50/50 dark:hover:bg-slate-850/50">
+                      <td className="py-2.5 px-3 font-mono">{formatDateSafe(rc.actual_return_at || rc.created_at)}</td>
+                      <td className="py-2.5 px-3 font-mono">
+                        {Number(rc.pickup_odometer || 0).toLocaleString()} → {Number(rc.return_odometer || 0).toLocaleString()} km
+                      </td>
+                      <td className="py-2.5 px-3 font-mono font-bold">{Number(rc.actual_km_driven || 0).toLocaleString()} km</td>
+                      <td className="py-2.5 px-3 font-mono">LKR {Number(rc.extra_km_charge || 0).toLocaleString()}</td>
+                      <td className="py-2.5 px-3">
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                            rc.damage_found
+                              ? 'bg-rose-500/10 text-rose-500'
+                              : 'bg-emerald-500/10 text-emerald-500'
+                          }`}
+                        >
+                          {String(rc.overall_status || (rc.damage_found ? 'damage_found' : 'pass')).replace('_', ' ')}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="py-8 text-center text-xs text-slate-400 italic">No return checks recorded for this vehicle yet.</div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 8: PHOTOS */}
+      {activeTab === 'photos' && (
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-4 shadow-xs">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-amber-500 border-b border-slate-100 dark:border-slate-800 pb-3">
+            Vehicle Photo Gallery
+          </h3>
+          {photos.length > 0 ? (
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+              {photos.map((photo: Record<string, unknown>) => (
+                <a
+                  key={String(photo.id)}
+                  href={String(photo.photo_url || photo.url || '#')}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="block rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-850 aspect-video"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={String(photo.photo_url || photo.url || '')}
+                    alt={String(photo.caption || 'Vehicle photo')}
+                    className="w-full h-full object-cover"
+                  />
+                </a>
+              ))}
+            </div>
+          ) : (
+            <div className="py-8 text-center text-xs text-slate-400 italic">No photos uploaded for this vehicle.</div>
+          )}
+        </div>
+      )}
     </div>
   )
 }

@@ -1,7 +1,8 @@
 'use client'
 
 import { useState } from 'react'
-import { DollarSign, X } from 'lucide-react'
+import { AlertCircle, DollarSign, X } from 'lucide-react'
+import { toast } from '@/components/ui/app-toast'
 
 interface RecordPaymentModalProps {
   isOpen: boolean
@@ -17,29 +18,41 @@ interface RecordPaymentModalProps {
   }) => Promise<void>
 }
 
-export function RecordPaymentModal({
-  isOpen,
-  invoiceId,
+export function RecordPaymentModal(props: RecordPaymentModalProps) {
+  if (!props.isOpen) return null
+  return <RecordPaymentModalForm key={`${props.invoiceId}-${props.balanceDue}`} {...props} />
+}
+
+function RecordPaymentModalForm({
   invoiceNumber,
   balanceDue,
   onClose,
   onSubmit,
 }: RecordPaymentModalProps) {
   const [loading, setLoading] = useState(false)
-  const [amount, setAmount] = useState(balanceDue.toString())
+  const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [amount, setAmount] = useState(balanceDue > 0 ? balanceDue.toString() : '')
   const [paymentMethod, setPaymentMethod] = useState('bank_transfer')
   const [referenceNumber, setReferenceNumber] = useState('')
   const [notes, setNotes] = useState('')
 
-  if (!isOpen) return null
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    const numAmount = Number(amount)
-    if (isNaN(numAmount) || numAmount <= 0) return
+    if (loading) return
+    setErrorMsg(null)
 
-    if (numAmount > balanceDue) {
-      alert(`Payment amount (LKR ${numAmount.toLocaleString()}) exceeds current balance due (LKR ${balanceDue.toLocaleString()}).`)
+    const numAmount = Number(amount)
+    if (!Number.isFinite(numAmount) || numAmount <= 0) {
+      const msg = 'Please enter a valid payment amount greater than 0.'
+      setErrorMsg(msg)
+      toast.error(msg)
+      return
+    }
+
+    if (numAmount > balanceDue + 0.01) {
+      const msg = `Payment amount (LKR ${numAmount.toLocaleString()}) exceeds current balance due (LKR ${balanceDue.toLocaleString()}).`
+      setErrorMsg(msg)
+      toast.error(msg)
       return
     }
 
@@ -48,12 +61,15 @@ export function RecordPaymentModal({
       await onSubmit({
         amount: numAmount,
         payment_method: paymentMethod,
-        reference_number: referenceNumber || undefined,
-        notes: notes || undefined,
+        reference_number: referenceNumber.trim() || undefined,
+        notes: notes.trim() || undefined,
       })
+      toast.success('Payment recorded & official receipt issued.')
       onClose()
-    } catch (err: any) {
-      alert(err.message)
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to record payment.'
+      setErrorMsg(msg)
+      toast.error(msg)
     } finally {
       setLoading(false)
     }
@@ -78,6 +94,12 @@ export function RecordPaymentModal({
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-4 text-xs">
+          {errorMsg && (
+            <div className="p-3 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 rounded-xl text-rose-600 dark:text-rose-400 text-xs font-semibold flex items-center gap-2">
+              <AlertCircle size={15} className="shrink-0" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
           <div>
             <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">Payment Amount (LKR) <span className="text-rose-500">*</span></label>
             <input

@@ -11,6 +11,7 @@ import {
   INITIAL_INLINE_OWNER,
 } from '@/components/fleet/vehicle-ownership-section'
 import { VehiclePricingMarginSection } from '@/components/fleet/vehicle-pricing-margin-section'
+import { toast } from '@/components/ui/app-toast'
 
 interface Props {
   categories: { id: string; name: string }[]
@@ -108,62 +109,95 @@ export default function NewVehicleForm({ categories, owners }: Props) {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (loading) return
     setError(null)
 
     if (ownershipMode === 'existing' && !existingOwnerId) {
-      setError('Please select an existing Vehicle Owner or choose Company Owned.')
+      const msg = 'Please select an existing Vehicle Owner or choose Company Owned.'
+      setError(msg)
+      toast.error(msg)
       return
     }
     if (ownershipMode === 'new' && !newOwner.full_name.trim()) {
-      setError('Owner Full Name is required when registering a new owner inline.')
+      const msg = 'Owner Full Name is required when registering a new owner inline.'
+      setError(msg)
+      toast.error(msg)
       return
     }
 
     setLoading(true)
 
-    const res = await createVehicleWithOptionalOwner({
-      vehicle: {
-        ...(formData as any),
-        ownership_type: ownershipMode === 'company' ? 'company' : 'owner_leased',
-        vehicle_owner_id: ownershipMode === 'existing' ? existingOwnerId : null,
-      },
-      ownershipMode,
-      existingOwnerId: ownershipMode === 'existing' ? existingOwnerId : null,
-      newOwner:
-        ownershipMode === 'new'
-          ? {
-              full_name: newOwner.full_name,
-              owner_type: newOwner.owner_type,
-              company_name: newOwner.company_name || null,
-              national_id: newOwner.national_id || null,
-              mobile: newOwner.mobile || null,
-              whatsapp: newOwner.whatsapp || null,
-              email: newOwner.email || null,
-              address: newOwner.address || null,
-              payment_terms: newOwner.payment_terms,
-              revenue_share_pct: Number(newOwner.revenue_share_pct || 0),
-              monthly_km_quota: Number(formData.monthly_km_quota || 3000),
-              owner_excess_km_rate: Number(formData.owner_excess_km_rate || 0),
-              bank_account_name: newOwner.bank_account_name || null,
-              bank_name: newOwner.bank_name || null,
-              bank_account_number: newOwner.bank_account_number || null,
-              bank_branch: newOwner.bank_branch || null,
-              signature_url: newOwner.signature_url || null,
-              notes: newOwner.notes || null,
-            }
-          : null,
-    })
+    try {
+      const safeNum = (v: unknown, fallback = 0) => {
+        const n = Number(v)
+        return Number.isFinite(n) ? n : fallback
+      }
 
-    if (!res.success) {
-      setError(res.error || 'Failed to create vehicle.')
+      const res = await createVehicleWithOptionalOwner({
+        vehicle: {
+          ...(formData as any),
+          manufacture_year: formData.manufacture_year ? safeNum(formData.manufacture_year, new Date().getFullYear()) : null,
+          seat_count: formData.seat_count ? Math.max(1, safeNum(formData.seat_count, 5)) : null,
+          current_mileage: safeNum(formData.current_mileage, 0),
+          daily_rate: safeNum(formData.daily_rate, 0),
+          weekly_rate: safeNum(formData.weekly_rate, 0),
+          monthly_rate: safeNum(formData.monthly_rate, 0),
+          refundable_deposit: safeNum(formData.refundable_deposit, 0),
+          allowed_km_per_day: safeNum(formData.allowed_km_per_day, 0),
+          extra_km_charge: safeNum(formData.extra_km_charge, 0),
+          insurance_expiry: formData.insurance_expiry || null,
+          revenue_license_expiry: formData.revenue_license_expiry || null,
+          emission_test_expiry: formData.emission_test_expiry || null,
+          ownership_type: ownershipMode === 'company' ? 'company' : 'owner_leased',
+          vehicle_owner_id: ownershipMode === 'existing' ? existingOwnerId : null,
+        },
+        ownershipMode,
+        existingOwnerId: ownershipMode === 'existing' ? existingOwnerId : null,
+        newOwner:
+          ownershipMode === 'new'
+            ? {
+                full_name: newOwner.full_name.trim(),
+                owner_type: newOwner.owner_type,
+                company_name: newOwner.company_name || null,
+                national_id: newOwner.national_id || null,
+                mobile: newOwner.mobile || null,
+                whatsapp: newOwner.whatsapp || null,
+                email: newOwner.email || null,
+                address: newOwner.address || null,
+                payment_terms: newOwner.payment_terms,
+                revenue_share_pct: safeNum(newOwner.revenue_share_pct, 0),
+                monthly_km_quota: safeNum(formData.monthly_km_quota, 3000) || 3000,
+                owner_excess_km_rate: safeNum(formData.owner_excess_km_rate, 0),
+                bank_account_name: newOwner.bank_account_name || null,
+                bank_name: newOwner.bank_name || null,
+                bank_account_number: newOwner.bank_account_number || null,
+                bank_branch: newOwner.bank_branch || null,
+                signature_url: newOwner.signature_url || null,
+                notes: newOwner.notes || null,
+              }
+            : null,
+      })
+
+      if (!res.success) {
+        const msg = res.error || 'Failed to create vehicle.'
+        setError(msg)
+        toast.error(msg)
+        return
+      }
+
+      toast.success('Vehicle registered successfully.')
+      router.refresh()
+      if (res.vehicleId) {
+        router.push(`/dashboard/vehicles/${res.vehicleId}`)
+      } else {
+        router.push('/dashboard/vehicles')
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unexpected error while saving vehicle.'
+      setError(msg)
+      toast.error(msg)
+    } finally {
       setLoading(false)
-      return
-    }
-
-    if (res.vehicleId) {
-      router.push(`/dashboard/vehicles/${res.vehicleId}`)
-    } else {
-      router.push('/dashboard/vehicles')
     }
   }
 

@@ -364,14 +364,15 @@ export async function getVehicleProfileData(supabase: any, vehicleId: string) {
       if (data) photos = data
     } catch (e) {}
 
-    // 6. Fetch Maintenance Records safely
+    // 6. Fetch Maintenance Tasks safely (live table: maintenance_tasks)
     let maintenance: any[] = []
     try {
       const { data } = await supabase
-        .from('maintenance_records')
+        .from('maintenance_tasks')
         .select('*')
         .eq('vehicle_id', vehicleId)
-        .order('service_date', { ascending: false })
+        .order('completion_date', { ascending: false, nullsFirst: false })
+        .order('scheduled_date', { ascending: false, nullsFirst: false })
       if (data) maintenance = data
     } catch (e) {}
 
@@ -408,14 +409,14 @@ export async function getVehicleProfileData(supabase: any, vehicleId: string) {
       if (data) ownerPayouts = data
     } catch (e) {}
 
-    // 10. Fetch Vehicle Return Checks / Inspections safely
+    // 10. Fetch Vehicle Return Checks / Inspections safely (live table: booking_return_checks)
     let returnChecks: any[] = []
     try {
       const { data } = await supabase
-        .from('vehicle_return_checks')
+        .from('booking_return_checks')
         .select('*')
         .eq('vehicle_id', vehicleId)
-        .order('created_at', { ascending: false })
+        .order('actual_return_at', { ascending: false })
       if (data) returnChecks = data
     } catch (e) {}
 
@@ -436,7 +437,12 @@ export async function getVehicleProfileData(supabase: any, vehicleId: string) {
       } catch (e) {}
     }
 
-    const totalMaintenanceCost = (maintenance || []).reduce((acc: number, m: any) => acc + Number(m.cost || 0), 0)
+    const totalMaintenanceCost = (maintenance || []).reduce((acc: number, m: any) => {
+      const explicitTotal = Number(m?.total_cost ?? m?.actual_cost ?? m?.estimated_cost ?? m?.cost)
+      if (Number.isFinite(explicitTotal) && explicitTotal > 0) return acc + explicitTotal
+      const partsSum = Number(m?.labour_cost || 0) + Number(m?.parts_cost || 0) + Number(m?.other_cost || 0)
+      return acc + (Number.isFinite(partsSum) ? partsSum : 0)
+    }, 0)
     const totalFuelCost = (fuelLogs || []).reduce((acc: number, f: any) => acc + Number(f.total_cost || 0), 0)
     const totalFuelLiters = (fuelLogs || []).reduce((acc: number, f: any) => acc + Number(f.liters || 0), 0)
     const totalOwnerPayoutCost = (ownerPayouts || [])

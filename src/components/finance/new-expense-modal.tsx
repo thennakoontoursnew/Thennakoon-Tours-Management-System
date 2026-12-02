@@ -1,9 +1,10 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { Plus, X, Trash2, FileText, ChevronDown, ChevronUp } from 'lucide-react'
+import { Plus, X, Trash2, FileText, ChevronDown, ChevronUp, AlertCircle } from 'lucide-react'
 
 import { getNextVoucherNumberAction, getCurrentUserProfilePreparedByAction, getVehiclesWithOwnerAction } from '@/app/(dashboard)/dashboard/invoices/finance-actions'
+import { toast } from '@/components/ui/app-toast'
 
 export interface ExpenseBreakdownRow {
   description: string
@@ -21,6 +22,7 @@ export interface NewExpenseModalProps {
 
 export function NewExpenseModal({ isOpen, onClose, onSubmit, initialData }: NewExpenseModalProps) {
   const [loading, setLoading] = useState(false)
+  const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [expenseDate, setExpenseDate] = useState(new Date().toISOString().slice(0, 10))
   const [category, setCategory] = useState('fuel')
   const [description, setDescription] = useState('')
@@ -101,9 +103,11 @@ export function NewExpenseModal({ isOpen, onClose, onSubmit, initialData }: NewE
         setSpecialNotice(initialData.special_notice || '')
         setPreparedBy(initialData.prepared_by || 'Finance Officer')
         
-        const hasAuth = Boolean(initialData.approved_by && initialData.approved_by !== 'Pending Approval')
+        const hasAuth = initialData.id
+          ? Boolean(initialData.approved_by && initialData.approved_by !== 'Pending Approval')
+          : true
         setIsAuthorized(hasAuth)
-        setApprovedBy(hasAuth ? initialData.approved_by : 'K. Thennakoon (Managing Director)')
+        setApprovedBy(hasAuth ? (initialData.approved_by || 'K. Thennakoon (Managing Director)') : 'K. Thennakoon (Managing Director)')
         
         const isVoucher = Boolean(
           initialData.voucher_number ||
@@ -113,6 +117,19 @@ export function NewExpenseModal({ isOpen, onClose, onSubmit, initialData }: NewE
           initialData.category === 'owner_statement'
         )
         setIsVoucherMode(isVoucher)
+
+        if (!initialData.voucher_number) {
+          getNextVoucherNumberAction()
+            .then((vNum) => setVoucherNumber(vNum))
+            .catch(() => setVoucherNumber('VN-10001'))
+        }
+        if (!initialData.prepared_by) {
+          getCurrentUserProfilePreparedByAction()
+            .then((prof) => {
+              if (prof.formatted) setPreparedBy(prof.formatted)
+            })
+            .catch(() => {})
+        }
       } else {
         // Reset defaults for Create mode
         const defaultExpDate = new Date().toISOString().slice(0, 10)
@@ -319,12 +336,27 @@ function formatRangeFromIso(startIso: string, endIso: string): string {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    const numAmount = isVoucherMode && (additions.length > 0 || deductions.length > 0)
-      ? calculatedNet
-      : Number(amount)
+    if (loading) return
+    setErrorMsg(null)
 
-    if (isNaN(numAmount) || !description.trim()) {
-      alert('Please fill in a valid description and amount.')
+    const cleanAdditions = additions.map((it) => ({
+      description: String(it.description || '').trim(),
+      amount: Number.isFinite(Number(it.amount)) ? Number(it.amount) : 0,
+    }))
+    const cleanDeductions = deductions.map((it) => ({
+      description: String(it.description || '').trim(),
+      amount: Number.isFinite(Number(it.amount)) ? Number(it.amount) : 0,
+    }))
+
+    const numAmount =
+      isVoucherMode && (cleanAdditions.length > 0 || cleanDeductions.length > 0)
+        ? calculatedNet
+        : Number(amount)
+
+    if (!Number.isFinite(numAmount) || !description.trim()) {
+      const msg = 'Please fill in a valid description and numeric amount.'
+      setErrorMsg(msg)
+      toast.error(msg)
       return
     }
 
@@ -333,34 +365,35 @@ function formatRangeFromIso(startIso: string, endIso: string): string {
       await onSubmit({
         expense_date: expenseDate,
         category,
-        description,
+        description: description.trim(),
         amount: numAmount,
         payment_method: paymentMethod,
-        supplier_name: supplierName || customerName || undefined,
-        reference_number: referenceNumber || undefined,
+        supplier_name: supplierName.trim() || customerName.trim() || undefined,
+        reference_number: referenceNumber.trim() || undefined,
         vehicle_id: vehicleId || undefined,
-        voucher_number: isVoucherMode ? voucherNumber : undefined,
-        bill_name: isVoucherMode ? billName : undefined,
-        customer_name: isVoucherMode ? customerName : undefined,
-        customer_phone: customerPhone || undefined,
-        owner_address: ownerAddress || undefined,
-        account_name: accountName || undefined,
-        account_number: isVoucherMode ? accountNumber : undefined,
-        bank_name: isVoucherMode ? bankName : undefined,
-        branch_name: isVoucherMode ? branchName : undefined,
-        rental_period: rentalPeriod || undefined,
-        add_payments_breakdown: isVoucherMode && additions.length > 0 ? additions : undefined,
-        deduction_breakdown: isVoucherMode && deductions.length > 0 ? deductions : undefined,
+        voucher_number: isVoucherMode ? (voucherNumber.trim() || undefined) : undefined,
+        bill_name: isVoucherMode ? (billName.trim() || undefined) : undefined,
+        customer_name: isVoucherMode ? (customerName.trim() || undefined) : undefined,
+        customer_phone: customerPhone.trim() || undefined,
+        owner_address: ownerAddress.trim() || undefined,
+        account_name: accountName.trim() || undefined,
+        account_number: isVoucherMode ? (accountNumber.trim() || undefined) : undefined,
+        bank_name: isVoucherMode ? (bankName.trim() || undefined) : undefined,
+        branch_name: isVoucherMode ? (branchName.trim() || undefined) : undefined,
+        rental_period: rentalPeriod.trim() || undefined,
+        add_payments_breakdown: isVoucherMode && cleanAdditions.length > 0 ? cleanAdditions : undefined,
+        deduction_breakdown: isVoucherMode && cleanDeductions.length > 0 ? cleanDeductions : undefined,
         net_balance: isVoucherMode ? numAmount : undefined,
-        remark: isVoucherMode ? remark : undefined,
-        special_notice: isVoucherMode ? specialNotice : undefined,
-        prepared_by: preparedBy || undefined,
-        approved_by: isAuthorized ? (approvedBy || 'K. Thennakoon (Managing Director)') : 'Pending Approval',
+        remark: isVoucherMode ? (remark.trim() || undefined) : undefined,
+        special_notice: isVoucherMode ? (specialNotice.trim() || undefined) : undefined,
+        prepared_by: preparedBy.trim() || undefined,
+        approved_by: isAuthorized ? (approvedBy.trim() || 'K. Thennakoon (Managing Director)') : 'Pending Approval',
       })
       onClose()
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to record expense.'
-      alert(msg)
+      setErrorMsg(msg)
+      toast.error(msg)
     } finally {
       setLoading(false)
     }
@@ -381,12 +414,18 @@ function formatRangeFromIso(startIso: string, endIso: string): string {
               <p className="text-[11px] text-slate-400">Log fuel, maintenance, owner payout statements, or administrative costs</p>
             </div>
           </div>
-          <button onClick={onClose} className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer">
+          <button type="button" onClick={() => { setErrorMsg(null); onClose() }} className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer">
             <X size={18} />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-4 text-xs">
+          {errorMsg && (
+            <div className="p-3 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 rounded-xl text-rose-600 dark:text-rose-400 text-xs font-semibold flex items-center gap-2">
+              <AlertCircle size={15} className="shrink-0" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">Expense Date <span className="text-rose-500">*</span></label>
@@ -817,7 +856,7 @@ function formatRangeFromIso(startIso: string, endIso: string): string {
           <div className="pt-3 flex items-center justify-end gap-3 border-t border-slate-100 dark:border-slate-800">
             <button
               type="button"
-              onClick={onClose}
+              onClick={() => { setErrorMsg(null); onClose() }}
               className="px-4 py-2 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold rounded-xl text-xs hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
             >
               Cancel

@@ -234,17 +234,21 @@ export async function createOwnerPayoutAction(data: any) {
   // 2. Link to Stage 6 Finance Expenses if paid/approved (Duplicate-cost protection via source_type & source_id)
   if (['approved', 'paid'].includes(payout.status) && amountPaid > 0) {
     try {
+      const expenseNum = `EXP-OWN-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`
       const { data: expense } = await supabase
         .from('expenses')
         .insert({
+          expense_number: expenseNum,
           category: 'owner_payout',
           amount: amountPaid,
           expense_date: data.payment_date || data.period_end || new Date().toISOString().slice(0, 10),
           description: `Owner Settlement ${payoutNum} (${data.period_start} to ${data.period_end})`,
           payment_method: 'bank_transfer',
           reference_number: data.payment_reference || payoutNum,
+          vehicle_id: data.vehicle_id || null,
           source_type: 'owner_payout',
           source_id: payout.id,
+          status: 'approved',
           created_by: user.id,
         })
         .select()
@@ -258,6 +262,7 @@ export async function createOwnerPayoutAction(data: any) {
 
   revalidatePath('/dashboard/fleet/owners')
   revalidatePath('/dashboard/expenses')
+  revalidatePath('/dashboard/agreements')
   return { success: true, payout }
 }
 
@@ -303,17 +308,21 @@ export async function updatePayoutStatusAction(payoutId: string, status: string,
           })
           .eq('id', payout.expense_id)
       } else {
+        const expenseNum = `EXP-OWN-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`
         const { data: expense } = await supabase
           .from('expenses')
           .insert({
+            expense_number: expenseNum,
             category: 'owner_payout',
             amount: amountPaid,
             expense_date: paymentDate || new Date().toISOString().slice(0, 10),
             description: `Owner Settlement ${payout.payout_number}`,
             payment_method: 'bank_transfer',
             reference_number: paymentReference || payout.payout_number,
+            vehicle_id: payout.vehicle_id || null,
             source_type: 'owner_payout',
             source_id: payout.id,
+            status: 'approved',
             created_by: user.id,
           })
           .select()
@@ -328,6 +337,7 @@ export async function updatePayoutStatusAction(payoutId: string, status: string,
 
   revalidatePath('/dashboard/fleet/owners')
   revalidatePath('/dashboard/expenses')
+  revalidatePath('/dashboard/agreements')
   return { success: true }
 }
 

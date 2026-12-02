@@ -24,6 +24,7 @@ import { USER_AGREEMENT_VERSION } from '@/lib/agreements/templates/user-agreemen
 import { SignatureUploadField } from '@/components/ui/signature-upload-field'
 import { WitnessesEditorPanel } from '@/components/agreements/witnesses-editor-panel'
 import { generateAndLockUserAgreement, createOrUpdateUserAgreementDraft } from '@/app/(dashboard)/dashboard/agreements/user-agreement-actions'
+import { toast } from '@/components/ui/app-toast'
 
 interface UserAgreementWizardProps {
   initialData: UserAgreementFormData
@@ -39,31 +40,47 @@ export function UserAgreementWizard({ initialData }: UserAgreementWizardProps) {
   const validation = validateUserAgreementData(form)
 
   const handleSaveDraft = async () => {
+    if (saving) return
     setSaving(true)
     setError('')
     try {
       const res = await createOrUpdateUserAgreementDraft(form)
       if (res.success && res.agreement) {
-        alert('Draft saved successfully!')
+        toast.success('Agreement draft saved successfully.')
         router.refresh()
       } else {
-        setError(res.error || 'Failed to save draft.')
+        const msg = res.error || 'Failed to save draft.'
+        setError(msg)
+        toast.error(msg)
       }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unexpected error while saving draft.'
+      setError(msg)
+      toast.error(msg)
     } finally {
       setSaving(false)
     }
   }
 
   const handleGenerate = async () => {
+    if (saving) return
     setSaving(true)
     setError('')
     try {
       const res = await generateAndLockUserAgreement(form)
       if (res.success && res.agreement) {
+        toast.success('User agreement generated and locked.')
+        router.refresh()
         router.push(`/dashboard/agreements/${res.agreement.id}/preview`)
       } else {
-        setError(res.error || 'Failed to generate agreement.')
+        const msg = res.error || 'Failed to generate agreement.'
+        setError(msg)
+        toast.error(msg)
       }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unexpected error while generating agreement.'
+      setError(msg)
+      toast.error(msg)
     } finally {
       setSaving(false)
     }

@@ -1,6 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
-import Link from 'next/link'
-import { Filter, Search, Plus, DollarSign } from 'lucide-react'
+import { Filter, Search } from 'lucide-react'
 import { getFinanceSummaryKPIs } from '@/lib/finance/finance-service'
 import { ExpensesClientWrapper } from './expenses-client-wrapper'
 
@@ -73,7 +72,7 @@ export default async function ExpensesPage({ searchParams }: PageProps) {
 
       {/* Filter Bar */}
       <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200/80 dark:border-slate-800 space-y-3">
-        <form method="GET" className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <form method="GET" className="grid grid-cols-1 sm:grid-cols-4 gap-3">
           <div className="relative sm:col-span-2">
             <Search className="absolute left-3 top-2.5 text-slate-400" size={16} />
             <input
@@ -91,6 +90,8 @@ export default async function ExpensesPage({ searchParams }: PageProps) {
             className="py-2 px-3 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border border-slate-200 dark:border-slate-700 focus:outline-none"
           >
             <option value="all">All Expense Categories</option>
+            <option value="owner_statement">Owner Statement / Payout</option>
+            <option value="owner_payout">Owner Payout</option>
             <option value="fuel">Fuel</option>
             <option value="maintenance">Maintenance</option>
             <option value="repair">Repair</option>
@@ -102,6 +103,14 @@ export default async function ExpensesPage({ searchParams }: PageProps) {
             <option value="utilities">Utilities</option>
             <option value="insurance">Insurance</option>
           </select>
+
+          <button
+            type="submit"
+            className="px-4 py-2 bg-slate-900 dark:bg-slate-700 hover:bg-slate-800 dark:hover:bg-slate-600 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <Filter size={14} />
+            <span>Apply Filter</span>
+          </button>
         </form>
       </div>
 

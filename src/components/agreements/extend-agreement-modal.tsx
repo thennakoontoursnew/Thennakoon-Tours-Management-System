@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import { createAgreementExtensionAction } from '@/app/(dashboard)/dashboard/agreements/extension-actions'
 import { SUPPORTED_CURRENCIES } from '@/lib/utils/formatters'
+import { toast } from '@/components/ui/app-toast'
 
 export interface ExtendAgreementModalProps {
   isOpen: boolean
@@ -143,61 +144,77 @@ export function ExtendAgreementModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (submitting) return
     setError(null)
 
     if (!recipientName.trim()) {
-      setError('Recipient Name is required.')
+      const msg = 'Recipient Name is required.'
+      setError(msg)
+      toast.error(msg)
       return
     }
     if (periodType === 'fixed_period' && !newEndDate) {
-      setError('Please specify the New End Date.')
+      const msg = 'Please specify the New End Date.'
+      setError(msg)
+      toast.error(msg)
       return
     }
     if (!officerName.trim() || !officerDesignation.trim()) {
-      setError('Issuing officer name and designation are required.')
+      const msg = 'Issuing officer name and designation are required.'
+      setError(msg)
+      toast.error(msg)
       return
     }
 
     setSubmitting(true)
-    const parsedRenewalAmount = renewalAmount.trim() ? Number(renewalAmount) : NaN
-    const res = await createAgreementExtensionAction({
-      agreement_type: agreementType,
-      user_agreement_id: agreementType === 'user' ? agreementId : null,
-      owner_agreement_id: agreementType === 'owner' ? agreementId : null,
-      vehicle_reg_no: vehicleRegNo,
-      recipient_name: recipientName,
-      issue_date: issueDate,
-      extension_period_type: periodType,
-      extension_duration_label: periodType === 'until_further_notice' ? 'until further notice' : durationLabel,
-      new_end_date: periodType === 'fixed_period' ? newEndDate : null,
-      renewal_amount:
-        Number.isFinite(parsedRenewalAmount) && parsedRenewalAmount > 0 ? parsedRenewalAmount : null,
-      currency,
-      original_agreement_ref: originalRef,
-      custom_notes: customNotes.trim() || null,
-      issued_by_id: selectedOfficerId || currentUserId || null,
-      issued_by_name: officerName,
-      issued_by_designation: officerDesignation,
-      issued_by_signature_url: officerSignatureUrl,
-      recipient_signature_url:
-        includeRecipientSignature && defaultRecipientSignatureUrl
-          ? defaultRecipientSignatureUrl
-          : null,
-    })
+    try {
+      const parsedRenewalAmount = renewalAmount.trim() ? Number(renewalAmount) : NaN
+      const res = await createAgreementExtensionAction({
+        agreement_type: agreementType,
+        user_agreement_id: agreementType === 'user' ? agreementId : null,
+        owner_agreement_id: agreementType === 'owner' ? agreementId : null,
+        vehicle_reg_no: vehicleRegNo.trim(),
+        recipient_name: recipientName.trim(),
+        issue_date: issueDate,
+        extension_period_type: periodType,
+        extension_duration_label: periodType === 'until_further_notice' ? 'until further notice' : durationLabel,
+        new_end_date: periodType === 'fixed_period' ? newEndDate : null,
+        renewal_amount:
+          Number.isFinite(parsedRenewalAmount) && parsedRenewalAmount > 0 ? parsedRenewalAmount : null,
+        currency,
+        original_agreement_ref: originalRef.trim(),
+        custom_notes: customNotes.trim() || null,
+        issued_by_id: selectedOfficerId || currentUserId || null,
+        issued_by_name: officerName.trim(),
+        issued_by_designation: officerDesignation.trim(),
+        issued_by_signature_url: officerSignatureUrl,
+        recipient_signature_url:
+          includeRecipientSignature && defaultRecipientSignatureUrl
+            ? defaultRecipientSignatureUrl
+            : null,
+      })
 
-    setSubmitting(false)
+      if (!res.success || !res.extension) {
+        const msg = res.error || 'Failed to issue extension letter.'
+        setError(msg)
+        toast.error(msg)
+        return
+      }
 
-    if (!res.success || !res.extension) {
-      setError(res.error || 'Failed to issue extension letter.')
-      return
-    }
-
-    onClose()
-    if (onCreated) {
-      onCreated(res.extension)
-    } else {
-      router.push(`/dashboard/agreements/extensions/${res.extension.id}/preview`)
-      router.refresh()
+      toast.success('Extension letter issued successfully.')
+      onClose()
+      if (onCreated) {
+        onCreated(res.extension)
+      } else {
+        router.push(`/dashboard/agreements/extensions/${res.extension.id}/preview`)
+        router.refresh()
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unexpected error while issuing extension letter.'
+      setError(msg)
+      toast.error(msg)
+    } finally {
+      setSubmitting(false)
     }
   }
 

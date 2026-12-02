@@ -1,7 +1,9 @@
 'use client'
 
 import { useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { updateDocumentTemplate, resetDocumentTemplateToDefault } from './template-actions'
+import { toast as appToast } from '@/components/ui/app-toast'
 import {
   Save,
   RotateCcw,
@@ -77,6 +79,7 @@ export default function TemplateForm({ template, previewBranding, companySetting
 }
 
 function StandardDocumentTemplateForm({ template }: { template: DocumentTemplateRecord }) {
+  const router = useRouter()
   const [loading, setLoading] = useState(false)
   const [resetting, setResetting] = useState(false)
   const [toast, setToast] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
@@ -98,45 +101,69 @@ function StandardDocumentTemplateForm({ template }: { template: DocumentTemplate
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (loading || resetting) return
     setLoading(true)
     setToast(null)
 
-    const res = await updateDocumentTemplate(template.document_type, { ...formData })
-    setLoading(false)
-
-    if (res.success) {
-      setToast({ type: 'success', text: `${template.display_name || 'Template'} saved successfully!` })
-    } else {
-      setToast({ type: 'error', text: res.error || 'Failed to save document template.' })
+    try {
+      const res = await updateDocumentTemplate(template.document_type, { ...formData })
+      if (res.success) {
+        const msg = `${template.display_name || 'Template'} saved successfully!`
+        setToast({ type: 'success', text: msg })
+        appToast.success(msg)
+        router.refresh()
+      } else {
+        const msg = res.error || 'Failed to save document template.'
+        setToast({ type: 'error', text: msg })
+        appToast.error(msg)
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unexpected error while saving template.'
+      setToast({ type: 'error', text: msg })
+      appToast.error(msg)
+    } finally {
+      setLoading(false)
     }
   }
 
   const handleReset = async () => {
+    if (loading || resetting) return
     if (!confirm('Are you sure you want to reset this template to default system values?')) return
     setResetting(true)
     setToast(null)
 
-    const res = await resetDocumentTemplateToDefault(template.document_type)
-    setResetting(false)
-
-    if (res.success && res.template) {
-      setFormData({
-        display_name: res.template.display_name || '',
-        special_notes: res.template.special_notes || '',
-        important_message: res.template.important_message || '',
-        bank_account_name: res.template.bank_account_name || '',
-        bank_name: res.template.bank_name || '',
-        bank_branch: res.template.bank_branch || '',
-        bank_account_number: res.template.bank_account_number || '',
-        bank_swift_code: res.template.bank_swift_code || '',
-        payment_instructions: res.template.payment_instructions || '',
-        prepared_by_designation: res.template.prepared_by_designation || '',
-        company_name: res.template.company_name || '',
-        default_terms_and_conditions: res.template.default_terms_and_conditions || '',
-      })
-      setToast({ type: 'success', text: 'Template restored to official system default wording!' })
-    } else {
-      setToast({ type: 'error', text: res.error || 'Failed to reset template.' })
+    try {
+      const res = await resetDocumentTemplateToDefault(template.document_type)
+      if (res.success && res.template) {
+        setFormData({
+          display_name: res.template.display_name || '',
+          special_notes: res.template.special_notes || '',
+          important_message: res.template.important_message || '',
+          bank_account_name: res.template.bank_account_name || '',
+          bank_name: res.template.bank_name || '',
+          bank_branch: res.template.bank_branch || '',
+          bank_account_number: res.template.bank_account_number || '',
+          bank_swift_code: res.template.bank_swift_code || '',
+          payment_instructions: res.template.payment_instructions || '',
+          prepared_by_designation: res.template.prepared_by_designation || '',
+          company_name: res.template.company_name || '',
+          default_terms_and_conditions: res.template.default_terms_and_conditions || '',
+        })
+        const msg = 'Template restored to official system default wording!'
+        setToast({ type: 'success', text: msg })
+        appToast.success(msg)
+        router.refresh()
+      } else {
+        const msg = res.error || 'Failed to reset template.'
+        setToast({ type: 'error', text: msg })
+        appToast.error(msg)
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unexpected error while resetting template.'
+      setToast({ type: 'error', text: msg })
+      appToast.error(msg)
+    } finally {
+      setResetting(false)
     }
   }
 

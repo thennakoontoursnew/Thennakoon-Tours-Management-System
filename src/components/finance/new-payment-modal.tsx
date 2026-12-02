@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import { recordPaymentAction } from '@/app/(dashboard)/dashboard/payments/payment-actions'
 import { getColomboTodayString } from '@/lib/utils/colombo-date-utils'
+import { toast } from '@/components/ui/app-toast'
 import {
   DEFAULT_CURRENCY_RATES,
   PAYMENT_FOR_MAP,
@@ -348,6 +349,7 @@ function NewPaymentModalForm({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (submitting) return
     setErrorMsg(null)
 
     if (!customerId) {
@@ -411,10 +413,17 @@ function NewPaymentModalForm({
       })
 
       if (!result.success) {
-        setErrorMsg(result.error || 'Failed to record payment. Please check all fields and retry.')
+        const msg = result.error || 'Failed to record payment. Please check all fields and retry.'
+        setErrorMsg(msg)
+        toast.error(msg)
         return
       }
 
+      toast.success(
+        result.receiptNumber
+          ? `Payment saved & receipt ${result.receiptNumber} issued.`
+          : 'Payment recorded successfully.'
+      )
       setSuccessResult({
         paymentNumber: result.paymentNumber,
         receiptId: result.receiptId,
@@ -426,7 +435,9 @@ function NewPaymentModalForm({
       })
       router.refresh()
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unexpected error while saving payment.')
+      const msg = err instanceof Error ? err.message : 'Unexpected error while saving payment.'
+      setErrorMsg(msg)
+      toast.error(msg)
     } finally {
       setSubmitting(false)
     }

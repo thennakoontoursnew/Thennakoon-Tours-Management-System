@@ -595,7 +595,8 @@ export async function createOwnerAgreementAction(data: {
     })
 
     revalidatePath('/dashboard/agreements')
-    revalidatePath(`/dashboard/fleet/owners/${data.vehicle_owner_id}`)
+    revalidatePath('/dashboard/fleet/owners')
+    revalidatePath('/dashboard/vehicles')
     return { success: true, agreement }
   } catch (err: any) {
     return { success: false, error: err.message || 'Owner Agreement creation failed.' }
