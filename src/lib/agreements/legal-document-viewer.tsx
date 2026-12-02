@@ -82,6 +82,13 @@ export function buildLegalPrintPageCss(
         vertical-align: top;
       }
     }
+    .legal-clause-section + .legal-clause-section {
+      margin-top: 1.75rem !important;
+    }
+    .schedule-keep-together {
+      break-inside: avoid !important;
+      page-break-inside: avoid !important;
+    }
     .legal-clause-section > h2,
     .legal-clause-section > h3 {
       break-inside: avoid !important;
@@ -350,7 +357,7 @@ export function LegalDocumentViewer({
     const hasExplicitSignatories = sorted.some((s) => isSignatoriesHeader(s.title, s.is_signatories))
 
     return (
-      <div className="space-y-5 text-justify leading-[1.55] font-serif text-[14.5px] text-slate-900">
+      <div className="space-y-7 text-justify leading-[1.55] font-serif text-[14.5px] text-slate-900">
         {sorted.map((sec, sIdx) => {
           const isSignatories = isSignatoriesHeader(sec.title, sec.is_signatories)
           const isSchedule = isScheduleSectionTitle(sec.title, sec.is_schedule)
@@ -362,7 +369,9 @@ export function LegalDocumentViewer({
               className={`legal-clause-section space-y-2 text-justify ${
                 isSignatories
                   ? 'pt-3 avoid-break [break-inside:avoid] [page-break-inside:avoid]'
-                  : isSchedule || isDrivers
+                  : isSchedule
+                  ? 'pt-2 schedule-keep-together avoid-break [break-inside:avoid] [page-break-inside:avoid]'
+                  : isDrivers
                   ? 'pt-3'
                   : ''
               }`}
@@ -425,7 +434,7 @@ export function LegalDocumentViewer({
   })
 
   return (
-    <div className="space-y-5 text-justify leading-[1.55] font-serif text-[14.5px] text-slate-900">
+    <div className="space-y-7 text-justify leading-[1.55] font-serif text-[14.5px] text-slate-900">
       {rawSections.map((section, sIdx) => {
         const trimmed = section.trim()
         if (!trimmed) return null
@@ -446,7 +455,9 @@ export function LegalDocumentViewer({
               className={`legal-clause-section space-y-2 text-justify ${
                 isSignatories
                   ? 'pt-3 avoid-break [break-inside:avoid] [page-break-inside:avoid]'
-                  : isSchedule || isDrivers
+                  : isSchedule
+                  ? 'pt-2 schedule-keep-together avoid-break [break-inside:avoid] [page-break-inside:avoid]'
+                  : isDrivers
                   ? 'pt-3'
                   : ''
               }`}
@@ -494,7 +505,7 @@ export function LegalDocumentViewer({
 
 function renderScheduleTable(rows: ScheduleTableRow[]) {
   return (
-    <div className="my-2 overflow-hidden rounded border border-slate-300 [break-inside:auto]">
+    <div className="my-2 overflow-hidden rounded border border-slate-300 schedule-keep-together avoid-break [break-inside:avoid] [page-break-inside:avoid]">
       <table className="w-full border-collapse font-sans text-[12.5px] leading-snug text-slate-900">
         <thead>
           <tr className="bg-slate-100 border-b border-slate-300 text-[11px] uppercase tracking-wider text-slate-700">

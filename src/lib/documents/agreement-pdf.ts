@@ -35,6 +35,45 @@ const AGREEMENT_BODY_TYPOGRAPHY = {
   fontSize: 9.2,
 } as const
 
+const SECTION_SPACING_BEFORE = 8.0
+const SCHEDULE_LABEL_COL_WIDTH = 64
+const SCHEDULE_FONT_SIZE = 9
+const SCHEDULE_HEAD_PADDING = { top: 1.8, right: 3, bottom: 1.8, left: 3 } as const
+const SCHEDULE_BODY_PADDING = { top: 1.6, right: 3, bottom: 1.6, left: 3 } as const
+
+function estimateScheduleTableHeight(
+  doc: jsPDF,
+  rows: Array<[string, string]>,
+  contentWidth: number
+): number {
+  if (rows.length === 0) return 0
+  const ptToMm = 25.4 / 72
+  const lineFactor = doc.getLineHeightFactor() || 1.15
+  const headLineH = 8.4 * lineFactor * ptToMm
+  const headHeight = headLineH + SCHEDULE_HEAD_PADDING.top + SCHEDULE_HEAD_PADDING.bottom + 0.6
+  const bodyLineH = SCHEDULE_FONT_SIZE * lineFactor * ptToMm
+  const labelAvailW = Math.max(
+    20,
+    SCHEDULE_LABEL_COL_WIDTH - SCHEDULE_BODY_PADDING.left - SCHEDULE_BODY_PADDING.right
+  )
+  const valAvailW = Math.max(
+    20,
+    contentWidth - SCHEDULE_LABEL_COL_WIDTH - SCHEDULE_BODY_PADDING.left - SCHEDULE_BODY_PADDING.right
+  )
+
+  doc.setFontSize(SCHEDULE_FONT_SIZE)
+  let bodyHeight = 0
+  for (const [label, value] of rows) {
+    doc.setFont('helvetica', 'bold')
+    const labelLines = Math.max(1, (doc.splitTextToSize(label || '', labelAvailW) as string[]).length)
+    doc.setFont('helvetica', 'normal')
+    const valLines = Math.max(1, (doc.splitTextToSize(value || '', valAvailW) as string[]).length)
+    const rowLines = Math.max(labelLines, valLines)
+    bodyHeight += rowLines * bodyLineH + SCHEDULE_BODY_PADDING.top + SCHEDULE_BODY_PADDING.bottom + 0.35
+  }
+  return headHeight + bodyHeight
+}
+
 /**
  * Normalizes non-WinAnsi symbols (like checkboxes & horizontal ellipsis)
  * so jsPDF's built-in Helvetica Type1 font renders clean ASCII characters.
@@ -218,6 +257,7 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
     : buildUserScheduleTemplateVariables({ agreement })
   const agreementDrivers = isOwner ? undefined : resolveAgreementPermittedDrivers(agreement)
   let deferredSigningAttestation: string | null = null
+  let hasRenderedSection = false
 
   if (snapshotSections.length > 0) {
     for (const sec of snapshotSections) {
@@ -234,7 +274,6 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
 
       const isSchedule = isScheduleSectionTitle(sec.title, sec.is_schedule)
       const isDrivers =
-        !isOwner &&
         !isSchedule &&
         isPermittedDriversSection(sec.title, sec.body)
       const baseTitle = replaceResidualMileageTagsInText(sec.title || '', mileageVars)
@@ -265,23 +304,39 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
         continue
       }
 
-      // Keep heading paired with at least its entire first opening paragraph / clause item
-      let headingMinHeight = isSchedule || isDrivers ? 28 : 18
-      if (resolvedSecTitle && !isSchedule && !isDrivers && resolvedSecBody.trim()) {
+      const scheduleRows: Array<[string, string]> = isSchedule
+        ? extractScheduleTableRows(resolvedSecBody, scheduleFallbackVars).map((row) => [
+            sanitizePdfScheduleCell(row.label),
+            sanitizePdfScheduleCell(formatScheduleRowDisplayValue(row)),
+          ])
+        : []
+
+      const usableHeight = Math.max(24, pageBottomY - topMarginOnNewPage)
+      const headingHeight = resolvedSecTitle ? 6 : 0
+      let minSectionBlockHeight = isSchedule || isDrivers ? 28 : 18
+      if (isSchedule && scheduleRows.length > 0) {
+        minSectionBlockHeight =
+          headingHeight + estimateScheduleTableHeight(doc, scheduleRows, contentWidth)
+      } else if (resolvedSecTitle && !isSchedule && !isDrivers && resolvedSecBody.trim()) {
         const firstBlockHeight = measureFirstRichPdfBlockHeight(doc, resolvedSecBody, {
           x: marginLeft,
           maxWidth: contentWidth,
           ...AGREEMENT_BODY_TYPOGRAPHY,
         })
         if (firstBlockHeight > 0) {
-          const usableHeight = Math.max(24, pageBottomY - topMarginOnNewPage)
-          headingMinHeight = Math.min(usableHeight, 6 + firstBlockHeight)
+          minSectionBlockHeight = Math.min(usableHeight, headingHeight + firstBlockHeight)
         }
       }
-      if (currentY + headingMinHeight > pageBottomY) {
+
+      const atFreshPageTop = currentY <= topMarginOnNewPage + 0.5
+      const spacingBefore = hasRenderedSection && !atFreshPageTop ? SECTION_SPACING_BEFORE : 0
+      if (!atFreshPageTop && currentY + spacingBefore + minSectionBlockHeight > pageBottomY) {
         doc.addPage()
         currentY = topMarginOnNewPage
+      } else {
+        currentY += spacingBefore
       }
+      hasRenderedSection = true
 
       if (resolvedSecTitle) {
         doc.setFont('helvetica', 'bold')
@@ -345,7 +400,7 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
             showHead: 'never',
           })
           const finalAutoY = (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY
-          currentY = (finalAutoY ?? currentY) + 5
+          currentY = finalAutoY ?? currentY
         } else {
           if (currentY + 6 > pageBottomY) {
             doc.addPage()
@@ -355,17 +410,12 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
           doc.setFontSize(8.8)
           doc.setTextColor(71, 85, 105)
           doc.text('None (Lessee Only)', marginLeft, currentY)
-          currentY += 6
+          currentY += 4.5
         }
         continue
       }
 
       if (isSchedule) {
-        const extracted = extractScheduleTableRows(resolvedSecBody, scheduleFallbackVars)
-        const scheduleRows: Array<[string, string]> = extracted.map((row) => [
-          sanitizePdfScheduleCell(row.label),
-          sanitizePdfScheduleCell(formatScheduleRowDisplayValue(row)),
-        ])
         if (scheduleRows.length > 0) {
           autoTable(doc, {
             startY: currentY,
@@ -377,18 +427,19 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
             },
             tableWidth: contentWidth,
             theme: 'grid',
+            rowPageBreak: 'avoid',
             head: [['Field / Particular', 'Details / Value']],
             headStyles: {
               fillColor: [241, 245, 249],
               textColor: [15, 23, 42],
               fontStyle: 'bold',
-              fontSize: 8.2,
-              cellPadding: { top: 2.2, right: 3.5, bottom: 2.2, left: 3.5 },
+              fontSize: 8.4,
+              cellPadding: SCHEDULE_HEAD_PADDING,
             },
             styles: {
               font: 'helvetica',
-              fontSize: 8.6,
-              cellPadding: { top: 2.2, right: 3.5, bottom: 2.2, left: 3.5 },
+              fontSize: SCHEDULE_FONT_SIZE,
+              cellPadding: SCHEDULE_BODY_PADDING,
               textColor: [30, 41, 59],
               lineColor: [203, 213, 225],
               lineWidth: 0.25,
@@ -397,13 +448,13 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
             },
             columnStyles: {
               0: {
-                cellWidth: 64,
+                cellWidth: SCHEDULE_LABEL_COL_WIDTH,
                 fontStyle: 'bold',
                 fillColor: [248, 250, 252],
                 textColor: [15, 23, 42],
               },
               1: {
-                cellWidth: contentWidth - 64,
+                cellWidth: contentWidth - SCHEDULE_LABEL_COL_WIDTH,
                 fillColor: [255, 255, 255],
               },
             },
@@ -411,7 +462,7 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
             showHead: 'everyPage',
           })
           const finalAutoY = (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY
-          currentY = (finalAutoY ?? currentY) + 6
+          currentY = finalAutoY ?? currentY
           continue
         }
       }
@@ -427,7 +478,6 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
           topMarginOnNewPage,
         })
       }
-      currentY += 4.2
     }
   } else {
     const terms = [
@@ -449,7 +499,7 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
   }
 
   // STEP 3: Signatories Block (never splits across pages)
-  currentY += 4
+  currentY += 8
   if (!isOwner && userExecution) {
     if (currentY + 68 > pageBottomY) {
       doc.addPage()

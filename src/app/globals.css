@@ -105,6 +105,15 @@ body {
   margin: 0;
 }
 
+.legal-clause-section + .legal-clause-section {
+  margin-top: 1.75rem !important;
+}
+
+.schedule-keep-together {
+  break-inside: avoid !important;
+  page-break-inside: avoid !important;
+}
+
 .rich-legal-content {
   line-height: 1.55;
 }
@@ -258,6 +267,15 @@ body {
 
   .legal-agreement-sheet {
     string-set: agreement-ref attr(data-agreement-ref);
+  }
+
+  .legal-clause-section + .legal-clause-section {
+    margin-top: 1.75rem !important;
+  }
+
+  .schedule-keep-together {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
   }
 
   .legal-clause-section > h2,
