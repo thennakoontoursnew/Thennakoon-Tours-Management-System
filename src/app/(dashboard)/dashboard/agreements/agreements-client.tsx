@@ -41,6 +41,7 @@ interface AgreementsClientProps {
   bookings: any[]
   staffProfiles?: any[]
   currentUserId?: string | null
+  companyAddress?: string | null
   initialTab?: 'user' | 'owner'
   initialOpenOwnerModal?: boolean
   initialOwnerId?: string
@@ -56,6 +57,7 @@ export function AgreementsClient({
   bookings,
   staffProfiles = [],
   currentUserId = null,
+  companyAddress = null,
   initialTab = 'user',
   initialOpenOwnerModal = false,
   initialOwnerId,
@@ -119,6 +121,7 @@ export function AgreementsClient({
         initialVehicleId={initialVehicleId}
         staffProfiles={staffProfiles}
         currentUserId={currentUserId}
+        companyAddress={companyAddress}
       />
 
       <SelectBookingModal

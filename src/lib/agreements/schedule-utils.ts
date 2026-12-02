@@ -170,6 +170,28 @@ export interface UserAgreementExecutionBlock {
   witness2: WitnessExecutionInfo
 }
 
+export const DEFAULT_OWNER_REGISTERED_OFFICE =
+  'No. 146/5A, Dutugamunu Street, Caldera Gardens, Kohuwala.'
+
+export type CompanySignatureMode = 'auto' | 'manual' | 'custom'
+
+export interface OwnerAgreementExecutionBlock {
+  companyRepId: string | null
+  companyRepNic: string
+  companyRepDesignation: string
+  companyRepName: string
+  companyRepAddress: string
+  signatureMode: CompanySignatureMode
+  companyRepSignatureUrl: string | null
+  ownerName: string
+  ownerNic: string
+  ownerSignatureUrl: string | null
+  agreementDateText: string
+  signingLocation: string
+  witness1: WitnessExecutionInfo
+  witness2: WitnessExecutionInfo
+}
+
 /**
  * Resolves the Formal Execution & Signatories block data for a User Agreement
  * with deterministic precedence:
@@ -291,6 +313,185 @@ export function resolveUserAgreementExecutionBlock(
     includeLessorSignature,
     lessee1SignatureUrl,
     lessee2SignatureUrl,
+    signingLocation,
+    witness1,
+    witness2,
+  }
+}
+
+/**
+ * Resolves the Formal Execution & Signatories block data for a Vehicle Owner Agreement,
+ * preserving the selected Company Signature Mode (`auto` | `manual` | `custom`),
+ * Company Representative details, single Vehicle Owner block, Witnesses, and Attestation line.
+ */
+export function resolveOwnerAgreementExecutionBlock(
+  agreement?: unknown,
+  companySettings?: unknown
+): OwnerAgreementExecutionBlock {
+  const ag = asRecord(agreement)
+  const agData = asRecord(ag.agreement_data)
+  const sig = asRecord(agData.signatories)
+  const dataOwner = asRecord(agData.owner)
+  const relOwner = asRecord(ag.owner)
+  const lesseeSnap = asRecord(ag.lessee_snapshot)
+  const rep = asRecord(ag.lessor_representative_snapshot)
+  const prof = asRecord(ag.prepared_by_profile)
+  const cs = asRecord(companySettings)
+  const agVars = asRecord(ag.agreement_variables_snapshot)
+
+  const w1Obj = asRecord(sig.witness_1)
+  const w2Obj = asRecord(sig.witness_2)
+
+  const companyRepId =
+    firstString(sig.company_rep_id, ag.company_signed_by, rep.id, ag.prepared_by) || null
+  const companyRepNic = firstString(
+    sig.company_rep_nic,
+    ag.company_rep_nic,
+    rep.nic,
+    prof.nic
+  )
+  const companyRepDesignation =
+    firstString(
+      sig.company_rep_designation,
+      ag.company_rep_designation,
+      rep.position,
+      rep.designation,
+      prof.designation
+    ) || 'Authorized Officer'
+  const companyRepName =
+    firstString(
+      sig.company_rep_name,
+      ag.company_rep_name,
+      rep.name,
+      prof.full_name,
+      cs.prepared_by_name
+    ) || 'Authorized Officer'
+  const companyRepAddress =
+    firstString(
+      sig.company_rep_address,
+      ag.company_rep_address,
+      rep.address,
+      prof.address,
+      cs.address,
+      DEFAULT_OWNER_REGISTERED_OFFICE
+    ) || DEFAULT_OWNER_REGISTERED_OFFICE
+
+  const rawSavedSig = firstString(
+    sig.saved_signature_url,
+    sig.company_rep_signature_url,
+    ag.company_signature_path,
+    rep.signature_url,
+    prof.signature_url
+  )
+  const rawCustomSig = firstString(sig.custom_signature_url, sig.company_rep_signature_url)
+
+  const rawMode = firstString(sig.signature_mode).toLowerCase()
+  let signatureMode: CompanySignatureMode
+  if (rawMode === 'auto' || rawMode === 'manual' || rawMode === 'custom') {
+    signatureMode = rawMode
+  } else if (sig.include_company_signature === false || rep.include_signature === false) {
+    signatureMode = 'manual'
+  } else if (rawSavedSig) {
+    signatureMode = 'auto'
+  } else {
+    signatureMode = 'manual'
+  }
+
+  const companyRepSignatureUrl =
+    signatureMode === 'manual'
+      ? null
+      : signatureMode === 'custom'
+      ? rawCustomSig || rawSavedSig || null
+      : firstString(sig.company_rep_signature_url, rawSavedSig) || null
+
+  const ownerName =
+    firstString(
+      dataOwner.full_name,
+      relOwner.full_name,
+      lesseeSnap.full_name,
+      lesseeSnap.company_name
+    ) || 'Vehicle Owner'
+  const ownerNic = firstString(
+    dataOwner.national_id,
+    relOwner.national_id,
+    lesseeSnap.identifier_no,
+    lesseeSnap.nic
+  )
+  const includeOwnerSig = firstBoolean(sig.include_owner_signature, lesseeSnap.include_signature)
+  const ownerSignatureUrl =
+    includeOwnerSig === false
+      ? null
+      : firstString(
+          sig.owner_signature_url,
+          ag.owner_signature_path,
+          ag.customer_signature_path,
+          relOwner.signature_url,
+          lesseeSnap.saved_signature_url
+        ) || null
+
+  const witness1: WitnessExecutionInfo = {
+    name: firstString(w1Obj.name, sig.company_witness_name, sig.witness_1_name),
+    idNo: firstString(w1Obj.id_no, w1Obj.nic, sig.company_witness_nic, sig.witness_1_id),
+    address: firstString(w1Obj.address, sig.company_witness_address, sig.witness_1_address),
+    mobile: firstString(
+      w1Obj.mobile,
+      w1Obj.phone,
+      sig.company_witness_contact,
+      sig.company_witness_mobile,
+      sig.witness_1_mobile
+    ),
+    signatureUrl: firstString(w1Obj.signature_url, sig.witness_1_signature_url) || null,
+  }
+
+  const witness2: WitnessExecutionInfo = {
+    name: firstString(w2Obj.name, sig.owner_witness_name, sig.witness_2_name),
+    idNo: firstString(w2Obj.id_no, w2Obj.nic, sig.owner_witness_nic, sig.witness_2_id),
+    address: firstString(w2Obj.address, sig.owner_witness_address, sig.witness_2_address),
+    mobile: firstString(
+      w2Obj.mobile,
+      w2Obj.phone,
+      sig.owner_witness_contact,
+      sig.owner_witness_mobile,
+      sig.witness_2_mobile
+    ),
+    signatureUrl: firstString(w2Obj.signature_url, sig.witness_2_signature_url) || null,
+  }
+
+  const rawDate = firstString(
+    agData.execution_date,
+    ag.agreement_date,
+    ag.activated_at,
+    ag.agreement_start_date,
+    ag.created_at
+  )
+  const formattedOrdinal = rawDate ? formatScheduleDate(rawDate) : ''
+  const agreementDateText =
+    firstString(agData.execution_date_formatted) ||
+    (formattedOrdinal && formattedOrdinal !== '—' ? formattedOrdinal : '') ||
+    formatScheduleDate(new Date().toISOString().slice(0, 10))
+
+  const signingLocation =
+    firstString(
+      sig.signing_location,
+      agData.signing_location,
+      ag.signing_location,
+      agVars.signing_location,
+      cs.address,
+      DEFAULT_OWNER_REGISTERED_OFFICE
+    ) || DEFAULT_OWNER_REGISTERED_OFFICE
+
+  return {
+    companyRepId,
+    companyRepNic,
+    companyRepDesignation,
+    companyRepName,
+    companyRepAddress,
+    signatureMode,
+    companyRepSignatureUrl,
+    ownerName,
+    ownerNic,
+    ownerSignatureUrl,
+    agreementDateText,
     signingLocation,
     witness1,
     witness2,

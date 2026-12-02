@@ -20,6 +20,8 @@ import {
   extractPermittedDriversContent,
   resolveAgreementPermittedDrivers,
   resolveUserAgreementExecutionBlock,
+  resolveOwnerAgreementExecutionBlock,
+  type WitnessExecutionInfo,
 } from '@/lib/agreements/schedule-utils'
 import {
   DEFAULT_PDF_LINE_HEIGHT,
@@ -114,6 +116,181 @@ function embedScaledImageAboveLine(
   return drawW
 }
 
+function measureMetaRowsPdfHeight(
+  doc: jsPDF,
+  rows: Array<[string, string]>,
+  maxValueWidth: number
+): number {
+  doc.setFontSize(PDF_FONT_SIZES.smallLabel)
+  let total = 0
+  for (const [label, rawValue] of rows) {
+    doc.setFont(PDF_FONT_FAMILY, label === 'Name' ? 'bold' : 'normal')
+    const wrapped = doc.splitTextToSize(sanitizePdfScheduleCell(String(rawValue || '')), maxValueWidth) as string[]
+    total += Math.max(4.6, wrapped.length * 4.4)
+  }
+  return total
+}
+
+function drawMetaRowsPdf(
+  doc: jsPDF,
+  rows: Array<[string, string]>,
+  marginLeft: number,
+  startY: number,
+  contentWidth: number
+): number {
+  let metaY = startY
+  const labelX = marginLeft
+  const colonX = marginLeft + 24
+  const valueX = marginLeft + 27.5
+  const maxValueWidth = contentWidth - 28
+
+  doc.setFontSize(PDF_FONT_SIZES.smallLabel)
+  for (const [label, rawValue] of rows) {
+    const safeVal = sanitizePdfScheduleCell(String(rawValue || ''))
+    doc.setFont(PDF_FONT_FAMILY, label === 'Name' ? 'bold' : 'normal')
+    const wrappedLines = doc.splitTextToSize(safeVal, maxValueWidth) as string[]
+    doc.setFont(PDF_FONT_FAMILY, 'bold')
+    doc.setTextColor(30, 41, 59)
+    doc.text(label, labelX, metaY)
+    doc.text(':', colonX, metaY)
+    doc.setFont(PDF_FONT_FAMILY, label === 'Name' ? 'bold' : 'normal')
+    doc.setTextColor(15, 23, 42)
+    doc.text(wrappedLines, valueX, metaY)
+    metaY += Math.max(4.6, wrappedLines.length * 4.4)
+  }
+  return metaY
+}
+
+const WITNESS_COL_TEXT_WIDTH = 57
+
+function estimateWitnessColumnHeightPdf(
+  doc: jsPDF,
+  w: WitnessExecutionInfo,
+  hasSig: boolean
+): number {
+  doc.setFont(PDF_FONT_FAMILY, 'normal')
+  doc.setFontSize(PDF_FONT_SIZES.smallLabel)
+  const addrLines = w?.address
+    ? (doc.splitTextToSize(sanitizePdfScheduleCell(w.address), WITNESS_COL_TEXT_WIDTH) as string[]).length
+    : 1
+  return 7.5 + (hasSig ? 11 : 10) + 8.5 + 8.5 + Math.max(8.5, addrLines * 4.5 + 3.5) + 8.5
+}
+
+function drawUniformDottedLine(
+  doc: jsPDF,
+  lineStartX: number,
+  lineY: number,
+  lineEndX: number
+): void {
+  doc.setDrawColor(100, 116, 139)
+  doc.setLineWidth(0.28)
+  doc.setLineDashPattern([0.8, 0.8], 0)
+  doc.line(lineStartX, lineY, lineEndX, lineY)
+  doc.setLineDashPattern([], 0)
+}
+
+function drawWitnessColumnsPdf(
+  doc: jsPDF,
+  params: {
+    witnessStartY: number
+    marginLeft: number
+    rightX: number
+    leftColX: number
+    rightColX: number
+    witness1: WitnessExecutionInfo
+    witness2: WitnessExecutionInfo
+    witness1SigImg: LoadedPdfImage | null
+    witness2SigImg: LoadedPdfImage | null
+  }
+): number {
+  const {
+    witnessStartY,
+    marginLeft,
+    rightX,
+    leftColX,
+    rightColX,
+    witness1,
+    witness2,
+    witness1SigImg,
+    witness2SigImg,
+  } = params
+
+  doc.setDrawColor(226, 232, 240)
+  doc.setLineWidth(0.25)
+  doc.line(marginLeft, witnessStartY - 3, rightX, witnessStartY - 3)
+
+  doc.setFont(PDF_FONT_FAMILY, 'bold')
+  doc.setFontSize(PDF_FONT_SIZES.body)
+  doc.setTextColor(15, 23, 42)
+  doc.text('In the Presence of:', marginLeft, witnessStartY + 1.5)
+  const witnessColsTopY = witnessStartY + 8
+
+  const witnessEntries: Array<[string, WitnessExecutionInfo, LoadedPdfImage | null, number]> = [
+    ['Witness 1', witness1, witness1SigImg, leftColX],
+    ['Witness 2', witness2, witness2SigImg, rightColX],
+  ]
+
+  let maxWitnessBottomY = witnessColsTopY
+
+  for (const [wTitle, wData, wSigImg, colX] of witnessEntries) {
+    doc.setFont(PDF_FONT_FAMILY, 'bold')
+    doc.setFontSize(PDF_FONT_SIZES.tableHeader)
+    doc.setTextColor(15, 23, 42)
+    doc.text(wTitle, colX, witnessColsTopY)
+
+    let wRowY = witnessColsTopY + 7.5
+    const wColonX = colX + 19.5
+    const lineStartX = colX + 22.5
+    const lineEndX = colX + 79
+
+    doc.setFont(PDF_FONT_FAMILY, 'bold')
+    doc.setFontSize(PDF_FONT_SIZES.smallLabel)
+    doc.setTextColor(30, 41, 59)
+    doc.text('Signature', colX, wRowY)
+    doc.text(':', wColonX, wRowY)
+    if (wSigImg) {
+      embedScaledImageAboveLine(doc, wSigImg, lineStartX, wRowY + 0.8, 38, 10, 0.3)
+      drawUniformDottedLine(doc, lineStartX, wRowY + 0.8, lineEndX)
+      wRowY += 11
+    } else {
+      drawUniformDottedLine(doc, lineStartX, wRowY + 0.5, lineEndX)
+      wRowY += 10
+    }
+
+    const textFields: Array<[string, string]> = [
+      ['Name', wData?.name || ''],
+      ['ID No.', wData?.idNo || ''],
+      ['Address', wData?.address || ''],
+      ['Mobile No', wData?.mobile || ''],
+    ]
+
+    for (const [fLabel, fVal] of textFields) {
+      doc.setFont(PDF_FONT_FAMILY, 'bold')
+      doc.setFontSize(PDF_FONT_SIZES.smallLabel)
+      doc.setTextColor(30, 41, 59)
+      doc.text(fLabel, colX, wRowY)
+      doc.text(':', wColonX, wRowY)
+
+      if (fVal) {
+        doc.setFont(PDF_FONT_FAMILY, 'normal')
+        doc.setTextColor(15, 23, 42)
+        const wrapped = doc.splitTextToSize(sanitizePdfScheduleCell(fVal), WITNESS_COL_TEXT_WIDTH) as string[]
+        doc.text(wrapped, lineStartX, wRowY)
+        wRowY += Math.max(8.5, wrapped.length * 4.5 + 3.5)
+      } else {
+        drawUniformDottedLine(doc, lineStartX, wRowY + 0.5, lineEndX)
+        wRowY += 8.5
+      }
+    }
+
+    if (wRowY > maxWitnessBottomY) {
+      maxWitnessBottomY = wRowY
+    }
+  }
+
+  return maxWitnessBottomY
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function generateAgreementPDF(agreement: any, companySettings?: any) {
   // Sri Lankan Legal Paper: format 'legal' (215.9 x 355.6 mm / 8.5 x 14 in)
@@ -135,23 +312,26 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
 
   const isOwner = Boolean(agreement?.vehicle_owner_id)
   const lesseeSnap = agreement?.lessee_snapshot || agreement?.customer || {}
-  const lessorRep = agreement?.lessor_representative_snapshot || {}
   const userExecution = !isOwner
     ? resolveUserAgreementExecutionBlock(agreement, companySettings)
     : null
+  const ownerExecution = isOwner
+    ? resolveOwnerAgreementExecutionBlock(agreement, companySettings)
+    : null
+
+  const activeWitnessSource = userExecution ?? ownerExecution
 
   const officerSigUrl = !isOwner && userExecution
     ? userExecution.includeLessorSignature
       ? userExecution.lessorSignatureUrl
       : null
-    : agreement?.company_signature_path ||
-      lessorRep?.signature_url ||
-      agreement?.prepared_by_profile?.signature_url ||
-      companySettings?.signature_url ||
-      null
+    : ownerExecution && ownerExecution.signatureMode !== 'manual'
+      ? ownerExecution.companyRepSignatureUrl
+      : null
   const sealUrl = companySettings?.company_seal_url || null
   const recipientSigUrl = isOwner
-    ? agreement?.customer_signature_path ||
+    ? ownerExecution?.ownerSignatureUrl ||
+      agreement?.customer_signature_path ||
       agreement?.owner_signature_path ||
       (lesseeSnap?.include_signature ? lesseeSnap?.saved_signature_url : null) ||
       null
@@ -163,8 +343,8 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
     loadPdfImageAsset(recipientSigUrl),
     loadPdfImageAsset(userExecution?.lessee1SignatureUrl || null),
     loadPdfImageAsset(userExecution?.lessee2SignatureUrl || null),
-    loadPdfImageAsset(userExecution?.witness1?.signatureUrl || null),
-    loadPdfImageAsset(userExecution?.witness2?.signatureUrl || null),
+    loadPdfImageAsset(activeWitnessSource?.witness1?.signatureUrl || null),
+    loadPdfImageAsset(activeWitnessSource?.witness2?.signatureUrl || null),
   ])
 
   let currentY = 17
@@ -291,14 +471,14 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
         isPermittedDriversSection(sec.title, sec.body)
       const baseTitle = replaceResidualMileageTagsInText(sec.title || '', mileageVars)
       const baseBody = replaceResidualMileageTagsInText(sec.body || '', mileageVars)
-      const resolvedSecTitle =
-        !isOwner && userExecution
-          ? replaceSigningLocationInText(baseTitle, userExecution.signingLocation)
-          : baseTitle
-      const resolvedSecBody =
-        !isOwner && userExecution
-          ? replaceSigningLocationInText(baseBody, userExecution.signingLocation)
-          : baseBody
+      const activeSigningLocation =
+        userExecution?.signingLocation || ownerExecution?.signingLocation || ''
+      const resolvedSecTitle = activeSigningLocation
+        ? replaceSigningLocationInText(baseTitle, activeSigningLocation)
+        : baseTitle
+      const resolvedSecBody = activeSigningLocation
+        ? replaceSigningLocationInText(baseBody, activeSigningLocation)
+        : baseBody
 
       const plainAttestationCheck = resolvedSecBody
         .replace(/<[^>]+>/g, ' ')
@@ -306,12 +486,11 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
         .replace(/\s+/g, ' ')
         .trim()
       if (
-        !isOwner &&
         !isSchedule &&
         !isDrivers &&
         plainAttestationCheck.length > 0 &&
         plainAttestationCheck.length < 400 &&
-        /^Sign\s+before\s+us\s+on\s+this/i.test(plainAttestationCheck)
+        /^Signed?\s+before\s+us\s+on\s+this/i.test(plainAttestationCheck)
       ) {
         deferredSigningAttestation = resolvedSecBody
         continue
@@ -608,11 +787,7 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
       embedScaledImageAboveLine(doc, sealImg, sealOffsetX, lessorLineY, 15, 15, 0.5)
     }
 
-    doc.setDrawColor(100, 116, 139)
-    doc.setLineWidth(0.3)
-    doc.setLineDashPattern([1, 1], 0)
-    doc.line(marginLeft, lessorLineY, marginLeft + 62, lessorLineY)
-    doc.setLineDashPattern([], 0)
+    drawUniformDottedLine(doc, marginLeft, lessorLineY, marginLeft + 62)
 
     let metaY = lessorLineY + 5
     doc.setFont(PDF_FONT_FAMILY, 'bold')
@@ -627,24 +802,7 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
       ['Name', userExecution.lessorOfficerName || 'Authorized Officer'],
       ['Address', userExecution.lessorOfficerAddress],
     ]
-    const labelX = marginLeft
-    const colonX = marginLeft + 24
-    const valueX = marginLeft + 27.5
-    const maxValueWidth = contentWidth - 28
-
-    doc.setFontSize(PDF_FONT_SIZES.smallLabel)
-    for (const [label, rawValue] of metaRows) {
-      const safeVal = sanitizePdfScheduleCell(String(rawValue || ''))
-      const wrappedLines = doc.splitTextToSize(safeVal, maxValueWidth)
-      doc.setFont(PDF_FONT_FAMILY, 'bold')
-      doc.setTextColor(30, 41, 59)
-      doc.text(label, labelX, metaY)
-      doc.text(':', colonX, metaY)
-      doc.setFont(PDF_FONT_FAMILY, label === 'Name' ? 'bold' : 'normal')
-      doc.setTextColor(15, 23, 42)
-      doc.text(wrappedLines, valueX, metaY)
-      metaY += Math.max(4.6, wrappedLines.length * 4.4)
-    }
+    metaY = drawMetaRowsPdf(doc, metaRows, marginLeft, metaY, contentWidth)
 
     // Bottom Side-by-Side 2-Column Lessee Strip
     currentY = metaY + 8
@@ -664,12 +822,8 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
       embedScaledImageAboveLine(doc, lessee2SigImg, rightColX, lesseeSigLineY, 44, 12.5)
     }
 
-    doc.setDrawColor(100, 116, 139)
-    doc.setLineWidth(0.3)
-    doc.setLineDashPattern([1, 1], 0)
-    doc.line(leftColX, lesseeSigLineY, leftColX + 62, lesseeSigLineY)
-    doc.line(rightColX, lesseeSigLineY, rightColX + 62, lesseeSigLineY)
-    doc.setLineDashPattern([], 0)
+    drawUniformDottedLine(doc, leftColX, lesseeSigLineY, leftColX + 62)
+    drawUniformDottedLine(doc, rightColX, lesseeSigLineY, rightColX + 62)
 
     doc.setFont(PDF_FONT_FAMILY, 'bold')
     doc.setFontSize(PDF_FONT_SIZES.tableHeader)
@@ -679,18 +833,11 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
 
     // Witnesses Block ("In the Presence of: Witness 1 & Witness 2")
     let witnessStartY = lesseeSigLineY + 14
-    const colTextWidth = 57
-    const estimateWitnessHeight = (w: typeof userExecution.witness1, hasSig: boolean) => {
-      const addrLines = w?.address
-        ? doc.splitTextToSize(sanitizePdfScheduleCell(w.address), colTextWidth).length
-        : 1
-      return 7.5 + (hasSig ? 11 : 10) + 8.5 + 8.5 + Math.max(8.5, addrLines * 4.5 + 3.5) + 8.5
-    }
     const maxWitnessHeight =
       7 +
       Math.max(
-        estimateWitnessHeight(userExecution.witness1, Boolean(witness1SigImg)),
-        estimateWitnessHeight(userExecution.witness2, Boolean(witness2SigImg))
+        estimateWitnessColumnHeightPdf(doc, userExecution.witness1, Boolean(witness1SigImg)),
+        estimateWitnessColumnHeightPdf(doc, userExecution.witness2, Boolean(witness2SigImg))
       )
 
     if (witnessStartY + maxWitnessHeight > pageBottomY) {
@@ -698,87 +845,17 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
       witnessStartY = topMarginOnNewPage
     }
 
-    doc.setDrawColor(226, 232, 240)
-    doc.setLineWidth(0.25)
-    doc.line(marginLeft, witnessStartY - 3, rightX, witnessStartY - 3)
-
-    doc.setFont(PDF_FONT_FAMILY, 'bold')
-    doc.setFontSize(PDF_FONT_SIZES.body)
-    doc.setTextColor(15, 23, 42)
-    doc.text('In the Presence of:', marginLeft, witnessStartY + 1.5)
-    const witnessColsTopY = witnessStartY + 8
-
-    const drawUniformWitnessLine = (lineStartX: number, lineY: number, lineEndX: number) => {
-      doc.setDrawColor(100, 116, 139)
-      doc.setLineWidth(0.28)
-      doc.setLineDashPattern([0.8, 0.8], 0)
-      doc.line(lineStartX, lineY, lineEndX, lineY)
-      doc.setLineDashPattern([], 0)
-    }
-
-    const witnessEntries: Array<[string, typeof userExecution.witness1, LoadedPdfImage | null, number]> = [
-      ['Witness 1', userExecution.witness1, witness1SigImg, leftColX],
-      ['Witness 2', userExecution.witness2, witness2SigImg, rightColX],
-    ]
-
-    let maxWitnessBottomY = witnessColsTopY
-
-    for (const [wTitle, wData, wSigImg, colX] of witnessEntries) {
-      doc.setFont(PDF_FONT_FAMILY, 'bold')
-      doc.setFontSize(PDF_FONT_SIZES.tableHeader)
-      doc.setTextColor(15, 23, 42)
-      doc.text(wTitle, colX, witnessColsTopY)
-
-      let wRowY = witnessColsTopY + 7.5
-      const wColonX = colX + 19.5
-      const lineStartX = colX + 22.5
-      const lineEndX = colX + 79
-
-      // Signature row
-      doc.setFont(PDF_FONT_FAMILY, 'bold')
-      doc.setFontSize(PDF_FONT_SIZES.smallLabel)
-      doc.setTextColor(30, 41, 59)
-      doc.text('Signature', colX, wRowY)
-      doc.text(':', wColonX, wRowY)
-      if (wSigImg) {
-        embedScaledImageAboveLine(doc, wSigImg, lineStartX, wRowY + 0.8, 38, 10, 0.3)
-        drawUniformWitnessLine(lineStartX, wRowY + 0.8, lineEndX)
-        wRowY += 11
-      } else {
-        drawUniformWitnessLine(lineStartX, wRowY + 0.5, lineEndX)
-        wRowY += 10
-      }
-
-      const textFields: Array<[string, string]> = [
-        ['Name', wData?.name || ''],
-        ['ID No.', wData?.idNo || ''],
-        ['Address', wData?.address || ''],
-        ['Mobile No', wData?.mobile || ''],
-      ]
-
-      for (const [fLabel, fVal] of textFields) {
-        doc.setFont(PDF_FONT_FAMILY, 'bold')
-        doc.setFontSize(PDF_FONT_SIZES.smallLabel)
-        doc.setTextColor(30, 41, 59)
-        doc.text(fLabel, colX, wRowY)
-        doc.text(':', wColonX, wRowY)
-
-        if (fVal) {
-          doc.setFont(PDF_FONT_FAMILY, 'normal')
-          doc.setTextColor(15, 23, 42)
-          const wrapped = doc.splitTextToSize(sanitizePdfScheduleCell(fVal), colTextWidth)
-          doc.text(wrapped, lineStartX, wRowY)
-          wRowY += Math.max(8.5, wrapped.length * 4.5 + 3.5)
-        } else {
-          drawUniformWitnessLine(lineStartX, wRowY + 0.5, lineEndX)
-          wRowY += 8.5
-        }
-      }
-
-      if (wRowY > maxWitnessBottomY) {
-        maxWitnessBottomY = wRowY
-      }
-    }
+    const maxWitnessBottomY = drawWitnessColumnsPdf(doc, {
+      witnessStartY,
+      marginLeft,
+      rightX,
+      leftColX,
+      rightColX,
+      witness1: userExecution.witness1,
+      witness2: userExecution.witness2,
+      witness1SigImg,
+      witness2SigImg,
+    })
 
     if (deferredSigningAttestation) {
       let attY = maxWitnessBottomY + 4
@@ -796,8 +873,38 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
         topMarginOnNewPage,
       })
     }
-  } else {
-    if (currentY + 40 > pageBottomY) {
+  } else if (isOwner && ownerExecution) {
+    const repMetaRows: Array<[string, string]> = [
+      ['NIC', ownerExecution.companyRepNic || '........................'],
+      ['Designation', ownerExecution.companyRepDesignation || 'Authorized Officer'],
+      ['Name', ownerExecution.companyRepName || 'Authorized Officer'],
+      ['Address', ownerExecution.companyRepAddress],
+    ]
+    const repMetaHeight = measureMetaRowsPdfHeight(doc, repMetaRows, contentWidth - 28)
+    const ownerExtraLinesHeight = ownerExecution.ownerNic ? 4.4 : 0
+    const witnessBlockHeight =
+      7 +
+      Math.max(
+        estimateWitnessColumnHeightPdf(doc, ownerExecution.witness1, Boolean(witness1SigImg)),
+        estimateWitnessColumnHeightPdf(doc, ownerExecution.witness2, Boolean(witness2SigImg))
+      )
+    const attestationText = sanitizePdfScheduleCell(
+      `Signed before us on this ${ownerExecution.agreementDateText} at ${ownerExecution.signingLocation}.`
+    )
+    doc.setFont(PDF_FONT_FAMILY, 'normal')
+    doc.setFontSize(PDF_FONT_SIZES.body)
+    const wrappedAttestation = doc.splitTextToSize(attestationText, contentWidth) as string[]
+    const attestationHeight = 5 + wrappedAttestation.length * DEFAULT_PDF_LINE_HEIGHT + 3
+
+    const totalOwnerSigHeight =
+      8 + // SIGNATORIES heading + rule
+      14 + 5 + 5.2 + repMetaHeight + // Company Rep signature + heading + metadata rows
+      7 + 14 + 5 + 4.8 + ownerExtraLinesHeight + 11 + // Single Owner signature + name/NIC + spacing
+      witnessBlockHeight +
+      attestationHeight
+
+    // Keep entire Owner Signatories & Witnesses block atomically on one Legal page
+    if (currentY + totalOwnerSigHeight > pageBottomY) {
       doc.addPage()
       currentY = topMarginOnNewPage
     }
@@ -809,59 +916,78 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
     doc.setDrawColor(203, 213, 225)
     doc.setLineWidth(0.25)
     doc.line(marginLeft, currentY + 1.6, rightX, currentY + 1.6)
-    currentY += 7
+    currentY += 8
 
-    const leftColX = marginLeft
-    const rightColX = pageWidth / 2 + 6
-    const sigLineY = currentY + 18
-
-    doc.setFont(PDF_FONT_FAMILY, 'normal')
-    doc.setFontSize(PDF_FONT_SIZES.smallLabel)
-    doc.setTextColor(71, 85, 105)
-    doc.text('For & On Behalf of Thennakoon Tours (Pvt) Ltd', leftColX, currentY)
-    doc.text(isOwner ? 'Signed by the VEHICLE OWNER' : 'Signed by THE LESSEE', rightColX, currentY)
-
-    let sealOffsetX = leftColX
-    if (officerSigImg) {
-      const drawW = embedScaledImageAboveLine(doc, officerSigImg, leftColX, sigLineY, 44, 12.5)
-      sealOffsetX = Math.max(leftColX + drawW - 3, leftColX + 34)
+    // 1. Top Left-Aligned Company Representative ("The Lessee / on behalf of Thennakoon Tours (Pvt) Ltd")
+    const repSigLineY = currentY + 14
+    const includeDigitalRepSig =
+      ownerExecution.signatureMode !== 'manual' && Boolean(officerSigImg)
+    let sealOffsetX = marginLeft
+    if (includeDigitalRepSig && officerSigImg) {
+      const drawW = embedScaledImageAboveLine(doc, officerSigImg, marginLeft, repSigLineY, 44, 12.5)
+      sealOffsetX = Math.max(marginLeft + drawW - 3, marginLeft + 34)
     }
-    if (sealImg) {
-      embedScaledImageAboveLine(doc, sealImg, sealOffsetX, sigLineY, 15, 15, 0.5)
+    if (includeDigitalRepSig && sealImg) {
+      embedScaledImageAboveLine(doc, sealImg, sealOffsetX, repSigLineY, 15, 15, 0.5)
     }
+
+    drawUniformDottedLine(doc, marginLeft, repSigLineY, marginLeft + 62)
+
+    let metaY = repSigLineY + 5
+    doc.setFont(PDF_FONT_FAMILY, 'bold')
+    doc.setFontSize(PDF_FONT_SIZES.body)
+    doc.setTextColor(15, 23, 42)
+    doc.text('The Lessee / on behalf of Thennakoon Tours (Pvt) Ltd', marginLeft, metaY)
+    metaY += 5.2
+    metaY = drawMetaRowsPdf(doc, repMetaRows, marginLeft, metaY, contentWidth)
+
+    // 2. Single Vehicle Owner / Lessor Execution Block
+    currentY = metaY + 7
+    const ownerSigLineY = currentY + 14
     if (recipientSigImg) {
-      embedScaledImageAboveLine(doc, recipientSigImg, rightColX, sigLineY, 44, 12.5)
+      embedScaledImageAboveLine(doc, recipientSigImg, marginLeft, ownerSigLineY, 44, 12.5)
     }
+    drawUniformDottedLine(doc, marginLeft, ownerSigLineY, marginLeft + 62)
 
-    doc.setDrawColor(100, 116, 139)
-    doc.setLineWidth(0.3)
-    doc.setLineDashPattern([1, 1], 0)
-    doc.line(leftColX, sigLineY, leftColX + 74, sigLineY)
-    doc.line(rightColX, sigLineY, rightColX + 74, sigLineY)
-    doc.setLineDashPattern([], 0)
-
-    const repDisplayName =
-      lessorRep?.name ||
-      companySettings?.prepared_by_name ||
-      'Authorized Officer'
-    const recipientDisplayName =
-      lesseeSnap?.company_name ||
-      lesseeSnap?.full_name ||
-      agreement?.owner?.full_name ||
-      (isOwner ? 'Vehicle Owner' : 'Lessee')
-    const recipientId = lesseeSnap?.identifier_no || lesseeSnap?.nic || ''
+    let ownerMetaY = ownerSigLineY + 5
+    doc.setFont(PDF_FONT_FAMILY, 'bold')
+    doc.setFontSize(PDF_FONT_SIZES.body)
+    doc.setTextColor(15, 23, 42)
+    doc.text('The Vehicle Owner / Lessor', marginLeft, ownerMetaY)
+    ownerMetaY += 4.8
 
     doc.setFont(PDF_FONT_FAMILY, 'bold')
-    doc.setFontSize(PDF_FONT_SIZES.tableHeader)
+    doc.setFontSize(PDF_FONT_SIZES.smallLabel)
     doc.setTextColor(15, 23, 42)
-    doc.text(repDisplayName, leftColX, sigLineY + 4.5)
-    doc.text(recipientDisplayName, rightColX, sigLineY + 4.5)
+    doc.text(sanitizePdfScheduleCell(ownerExecution.ownerName || 'Vehicle Owner'), marginLeft, ownerMetaY)
+    if (ownerExecution.ownerNic) {
+      ownerMetaY += 4.4
+      doc.setFont(PDF_FONT_FAMILY, 'normal')
+      doc.setTextColor(71, 85, 105)
+      doc.text(sanitizePdfScheduleCell(`NIC: ${ownerExecution.ownerNic}`), marginLeft, ownerMetaY)
+    }
 
+    // 3. Shared 2-Column Witnesses Block ("In the Presence of: Witness 1 & Witness 2")
+    const leftColX = marginLeft
+    const rightColX = pageWidth / 2 + 6
+    const maxWitnessBottomY = drawWitnessColumnsPdf(doc, {
+      witnessStartY: ownerMetaY + 11,
+      marginLeft,
+      rightX,
+      leftColX,
+      rightColX,
+      witness1: ownerExecution.witness1,
+      witness2: ownerExecution.witness2,
+      witness1SigImg,
+      witness2SigImg,
+    })
+
+    // 4. Bottom Attestation Line
+    const attY = maxWitnessBottomY + 5
     doc.setFont(PDF_FONT_FAMILY, 'normal')
-    doc.setFontSize(PDF_FONT_SIZES.footer)
-    doc.setTextColor(100, 116, 139)
-    doc.text('Authorized Signatory', leftColX, sigLineY + 8.5)
-    doc.text(recipientId ? `NIC / ID: ${recipientId}` : 'Signature', rightColX, sigLineY + 8.5)
+    doc.setFontSize(PDF_FONT_SIZES.body)
+    doc.setTextColor(15, 23, 42)
+    doc.text(wrappedAttestation, marginLeft, attY)
   }
 
   // Add consistent top-ruled footer on every Legal page: Ref left, Page X of Y right

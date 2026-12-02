@@ -13,6 +13,7 @@ import {
   type CompanySettingsPreview,
   type SampleTemplateBranding,
 } from '@/lib/agreements/template-sample-data'
+import { DEFAULT_OWNER_REGISTERED_OFFICE } from '@/lib/agreements/schedule-utils'
 import { AgreementLetterheadHeader, LegalDocumentViewer, buildLegalPrintPageCss } from '@/lib/agreements/legal-document-viewer'
 import { ExtensionLetterContentRenderer } from '@/components/agreements/extension-letter-content-renderer'
 import { downloadSampleTemplatePdf } from '@/lib/documents/sample-template-pdf'
@@ -372,6 +373,31 @@ export function TemplatePreviewModal({
                       lessee1SignatureUrl: null,
                       lessee2SignatureUrl: null,
                       signingLocation: sampleVars.signing_location,
+                      witness1: { name: '', idNo: '', address: '', mobile: '', signatureUrl: null },
+                      witness2: { name: '', idNo: '', address: '', mobile: '', signatureUrl: null },
+                    }
+                  : undefined
+              }
+              ownerExecution={
+                isOwner
+                  ? {
+                      companyRepId: null,
+                      companyRepNic: sampleVars.company_rep_nic || sampleVars.lessor_officer_nic,
+                      companyRepDesignation:
+                        sampleVars.company_rep_designation || sampleVars.lessor_officer_designation,
+                      companyRepName: sampleVars.company_rep_name || sampleVars.lessor_officer_name,
+                      companyRepAddress:
+                        companySettings?.address ||
+                        sampleVars.lessor_officer_address ||
+                        DEFAULT_OWNER_REGISTERED_OFFICE,
+                      signatureMode: branding?.officerSignatureUrl ? 'auto' : 'manual',
+                      companyRepSignatureUrl: branding?.officerSignatureUrl || null,
+                      ownerName: sampleVars.owner_name || sampleVars.recipient_name,
+                      ownerNic: sampleVars.owner_nic || '198523401122',
+                      ownerSignatureUrl: null,
+                      agreementDateText: sampleVars.agreement_date || '25th November 2026',
+                      signingLocation:
+                        companySettings?.address || DEFAULT_OWNER_REGISTERED_OFFICE,
                       witness1: { name: '', idNo: '', address: '', mobile: '', signatureUrl: null },
                       witness2: { name: '', idNo: '', address: '', mobile: '', signatureUrl: null },
                     }

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import {
   FileText,
@@ -14,18 +14,78 @@ import {
   ShieldCheck,
   ChevronRight,
   ChevronLeft,
+  AlertCircle,
 } from 'lucide-react'
 import { createOwnerAgreementAction } from '@/app/(dashboard)/dashboard/agreements/agreement-actions'
+import {
+  DEFAULT_OWNER_REGISTERED_OFFICE,
+  type CompanySignatureMode,
+} from '@/lib/agreements/schedule-utils'
+import { SignatureUploadField } from '@/components/ui/signature-upload-field'
+import { toast } from '@/components/ui/app-toast'
+
+export interface OwnerModalOption {
+  id: string
+  owner_number?: string | null
+  full_name?: string | null
+  national_id?: string | null
+  address?: string | null
+  mobile?: string | null
+  whatsapp?: string | null
+  email?: string | null
+  bank_name?: string | null
+  bank_branch?: string | null
+  bank_account_number?: string | null
+  bank_account_name?: string | null
+  signature_url?: string | null
+  revenue_share_pct?: number | null
+  monthly_km_quota?: number | null
+  owner_excess_km_rate?: number | null
+}
+
+export interface VehicleModalOption {
+  id: string
+  vehicle_owner_id?: string | null
+  brand?: string | null
+  model?: string | null
+  vehicle_name?: string | null
+  registration_number?: string | null
+  chassis_number?: string | null
+  engine_number?: string | null
+  current_mileage?: number | null
+  owner_monthly_rate_self?: number | null
+  owner_monthly_rate_with_driver?: number | null
+  agreed_payout_rate?: number | null
+  owner_daily_rate_self?: number | null
+  owner_daily_rate_with_driver?: number | null
+  owner_flat_rate_per_day?: number | null
+  monthly_km_quota?: number | null
+  allowed_km_per_day?: number | null
+  owner_excess_km_rate?: number | null
+  extra_km_charge?: number | null
+  service_interval_km?: number | null
+}
+
+export interface StaffModalOption {
+  id: string
+  full_name?: string | null
+  role?: string | null
+  designation?: string | null
+  nic?: string | null
+  address?: string | null
+  signature_url?: string | null
+}
 
 interface NewOwnerAgreementModalProps {
-  owners: any[]
-  vehicles: any[]
+  owners: OwnerModalOption[]
+  vehicles: VehicleModalOption[]
   isOpen: boolean
   onClose: () => void
   initialOwnerId?: string
   initialVehicleId?: string
-  staffProfiles?: any[]
+  staffProfiles?: StaffModalOption[]
   currentUserId?: string | null
+  companyAddress?: string | null
 }
 
 function getOrdinal(n: number): string {
@@ -78,102 +138,177 @@ function calculateEndDate(startDateStr: string, duration: string): string {
   }
 }
 
-export function NewOwnerAgreementModal({
+function formatRoleTitle(role?: string | null): string {
+  return role ? role.replace(/_/g, ' ').replace(/\b\w/g, (l) => l.toUpperCase()) : 'Authorized Officer'
+}
+
+function getVehicleMonthlyRate(v?: VehicleModalOption): string | null {
+  if (!v) return null
+  const rate =
+    Number(v.owner_monthly_rate_self || 0) ||
+    Number(v.owner_monthly_rate_with_driver || 0) ||
+    Number(v.agreed_payout_rate || 0)
+  return rate > 0 ? String(rate) : null
+}
+
+function getVehicleDailyRate(v?: VehicleModalOption): string | null {
+  if (!v) return null
+  const rate =
+    Number(v.owner_daily_rate_self || 0) ||
+    Number(v.owner_daily_rate_with_driver || 0) ||
+    Number(v.owner_flat_rate_per_day || 0)
+  return rate > 0 ? String(rate) : null
+}
+
+export function NewOwnerAgreementModal(props: NewOwnerAgreementModalProps) {
+  if (!props.isOpen) return null
+  const formKey = `${props.initialOwnerId || 'none'}:${props.initialVehicleId || 'none'}:${props.currentUserId || 'anon'}`
+  return <NewOwnerAgreementModalForm key={formKey} {...props} />
+}
+
+function NewOwnerAgreementModalForm({
   owners,
   vehicles,
-  isOpen,
   onClose,
   initialOwnerId,
   initialVehicleId,
   staffProfiles = [],
   currentUserId = null,
+  companyAddress = null,
 }: NewOwnerAgreementModalProps) {
   const router = useRouter()
   const [activeTab, setActiveTab] = useState<'parties' | 'term' | 'financials' | 'signatories'>('parties')
   const [submitting, setSubmitting] = useState(false)
+  const [formError, setFormError] = useState<string | null>(null)
 
-  const formatRoleTitle = (role?: string | null) =>
-    role ? role.replace(/_/g, ' ').replace(/\b\w/g, (l) => l.toUpperCase()) : 'Authorized Officer'
-
+  const defaultRegisteredOffice = companyAddress?.trim() || DEFAULT_OWNER_REGISTERED_OFFICE
   const defaultStaffRep =
     staffProfiles.find((p) => p.id === currentUserId) || staffProfiles[0] || null
+  const defaultOwner = initialOwnerId
+    ? owners.find((item) => item.id === initialOwnerId)
+    : undefined
+  const defaultVehicle = initialVehicleId
+    ? vehicles.find((item) => item.id === initialVehicleId)
+    : undefined
 
   // 1. Owner & Vehicle Selection
   const [selectedOwnerId, setSelectedOwnerId] = useState(initialOwnerId || '')
-  const [selectedVehicleIds, setSelectedVehicleIds] = useState<string[]>(initialVehicleId ? [initialVehicleId] : [])
-
-  // Sync initial selection & current logged-in staff rep whenever modal opens
-  useEffect(() => {
-    if (isOpen) {
-      if (initialOwnerId) setSelectedOwnerId(initialOwnerId)
-      if (initialVehicleId) setSelectedVehicleIds([initialVehicleId])
-      const rep = staffProfiles.find((p) => p.id === currentUserId) || staffProfiles[0] || null
-      if (rep) {
-        setCompanyRepId(rep.id)
-        setCompanyRepName(rep.full_name || 'Authorized Officer')
-        setCompanyRepDesignation(rep.designation || formatRoleTitle(rep.role))
-        setCompanyRepSignatureUrl(rep.signature_url || null)
-      }
-    }
-  }, [isOpen, initialOwnerId, initialVehicleId, currentUserId, staffProfiles])
+  const [selectedVehicleIds, setSelectedVehicleIds] = useState<string[]>(
+    initialVehicleId ? [initialVehicleId] : []
+  )
 
   // Owner editable fields
-  const [ownerFullName, setOwnerFullName] = useState('')
-  const [ownerNic, setOwnerNic] = useState('')
-  const [ownerAddress, setOwnerAddress] = useState('')
-  const [ownerPhone, setOwnerPhone] = useState('')
-  const [ownerEmail, setOwnerEmail] = useState('')
-  const [ownerSavedSignatureUrl, setOwnerSavedSignatureUrl] = useState<string | null>(null)
-  const [includeOwnerSignature, setIncludeOwnerSignature] = useState<boolean>(true)
+  const [ownerFullName, setOwnerFullName] = useState(defaultOwner?.full_name || '')
+  const [ownerNic, setOwnerNic] = useState(defaultOwner?.national_id || '')
+  const [ownerAddress, setOwnerAddress] = useState(defaultOwner?.address || '')
+  const [ownerPhone, setOwnerPhone] = useState(defaultOwner?.mobile || defaultOwner?.whatsapp || '')
+  const [ownerEmail, setOwnerEmail] = useState(defaultOwner?.email || '')
+  const [ownerSavedSignatureUrl, setOwnerSavedSignatureUrl] = useState<string | null>(
+    defaultOwner?.signature_url || null
+  )
+  const [includeOwnerSignature, setIncludeOwnerSignature] = useState<boolean>(
+    Boolean(defaultOwner?.signature_url)
+  )
 
   // Vehicle editable fields
-  const [vehicleMakeModel, setVehicleMakeModel] = useState('')
-  const [vehicleRegNo, setVehicleRegNo] = useState('')
-  const [vehicleChassis, setVehicleChassis] = useState('')
-  const [vehicleEngine, setVehicleEngine] = useState('')
-  const [vehicleMileage, setVehicleMileage] = useState('')
+  const [vehicleMakeModel, setVehicleMakeModel] = useState(
+    defaultVehicle
+      ? [defaultVehicle.brand, defaultVehicle.model].filter(Boolean).join(' ') ||
+          defaultVehicle.vehicle_name ||
+          ''
+      : ''
+  )
+  const [vehicleRegNo, setVehicleRegNo] = useState(defaultVehicle?.registration_number || '')
+  const [vehicleChassis, setVehicleChassis] = useState(defaultVehicle?.chassis_number || '')
+  const [vehicleEngine, setVehicleEngine] = useState(defaultVehicle?.engine_number || '')
+  const [vehicleMileage, setVehicleMileage] = useState(
+    defaultVehicle?.current_mileage ? String(defaultVehicle.current_mileage) : ''
+  )
 
   // 2. Term & Dates
-  const todayIso = new Date().toISOString().slice(0, 10)
+  const [todayIso] = useState(() => new Date().toISOString().slice(0, 10))
   const [executionDate, setExecutionDate] = useState(todayIso)
-  const [executionDateFormatted, setExecutionDateFormatted] = useState(formatToOrdinalDate(todayIso))
+  const [executionDateFormatted, setExecutionDateFormatted] = useState(() =>
+    formatToOrdinalDate(todayIso)
+  )
   const [initialAgreementDate, setInitialAgreementDate] = useState('')
   const [termDuration, setTermDuration] = useState('01 MONTH')
   const [startDate, setStartDate] = useState(todayIso)
-  const [endDate, setEndDate] = useState(calculateEndDate(todayIso, '01 MONTH'))
+  const [endDate, setEndDate] = useState(() => calculateEndDate(todayIso, '01 MONTH'))
   const [handoverDate, setHandoverDate] = useState(todayIso)
 
   // 3. Financial & Service Terms
   const [settlementRule, setSettlementRule] = useState('fixed_monthly')
-  const [monthlyRental, setMonthlyRental] = useState('350000')
-  const [revenueSharePct, setRevenueSharePct] = useState('70')
-  const [flatRatePerDay, setFlatRatePerDay] = useState('')
-  const [monthlyMileageQuota, setMonthlyMileageQuota] = useState('3000')
-  const [allowedKmPerDay, setAllowedKmPerDay] = useState('100')
-  const [excessMileageRate, setExcessMileageRate] = useState('117')
-  const [serviceIntervalMileage, setServiceIntervalMileage] = useState('5000')
+  const [monthlyRental, setMonthlyRental] = useState(
+    getVehicleMonthlyRate(defaultVehicle) || '350000'
+  )
+  const [revenueSharePct, setRevenueSharePct] = useState(
+    defaultOwner?.revenue_share_pct ? String(defaultOwner.revenue_share_pct) : '70'
+  )
+  const [flatRatePerDay, setFlatRatePerDay] = useState(
+    getVehicleDailyRate(defaultVehicle) || ''
+  )
+  const [monthlyMileageQuota, setMonthlyMileageQuota] = useState(
+    defaultVehicle?.monthly_km_quota !== null && defaultVehicle?.monthly_km_quota !== undefined
+      ? String(defaultVehicle.monthly_km_quota)
+      : defaultOwner?.monthly_km_quota
+        ? String(defaultOwner.monthly_km_quota)
+        : '3000'
+  )
+  const [allowedKmPerDay, setAllowedKmPerDay] = useState(
+    defaultVehicle?.allowed_km_per_day !== null && defaultVehicle?.allowed_km_per_day !== undefined
+      ? String(defaultVehicle.allowed_km_per_day)
+      : '100'
+  )
+  const [excessMileageRate, setExcessMileageRate] = useState(
+    defaultVehicle?.owner_excess_km_rate !== null &&
+      defaultVehicle?.owner_excess_km_rate !== undefined
+      ? String(defaultVehicle.owner_excess_km_rate)
+      : defaultVehicle?.extra_km_charge !== null && defaultVehicle?.extra_km_charge !== undefined
+        ? String(defaultVehicle.extra_km_charge)
+        : defaultOwner?.owner_excess_km_rate
+          ? String(defaultOwner.owner_excess_km_rate)
+          : '117'
+  )
+  const [serviceIntervalMileage, setServiceIntervalMileage] = useState(
+    defaultVehicle?.service_interval_km ? String(defaultVehicle.service_interval_km) : '5000'
+  )
   const [paymentDayOfMonth, setPaymentDayOfMonth] = useState('30th')
   const [renewalCharge, setRenewalCharge] = useState('3000')
   const [terminationNoticeDays, setTerminationNoticeDays] = useState('30')
 
   // Bank Details
-  const [bankName, setBankName] = useState('')
-  const [bankBranch, setBankBranch] = useState('')
-  const [bankAccountNo, setBankAccountNo] = useState('')
-  const [accountHolderName, setAccountHolderName] = useState('')
+  const [bankName, setBankName] = useState(defaultOwner?.bank_name || '')
+  const [bankBranch, setBankBranch] = useState(defaultOwner?.bank_branch || '')
+  const [bankAccountNo, setBankAccountNo] = useState(defaultOwner?.bank_account_number || '')
+  const [accountHolderName, setAccountHolderName] = useState(
+    defaultOwner?.bank_account_name || defaultOwner?.full_name || ''
+  )
 
   // 4. Signatories & Remarks (Auto-filled from Logged-In User)
   const [companyRepId, setCompanyRepId] = useState(defaultStaffRep?.id || '')
-  const [companyRepName, setCompanyRepName] = useState(defaultStaffRep?.full_name || 'Authorized Officer')
+  const [companyRepName, setCompanyRepName] = useState(
+    defaultStaffRep?.full_name || 'Authorized Officer'
+  )
   const [companyRepDesignation, setCompanyRepDesignation] = useState(
     defaultStaffRep?.designation || formatRoleTitle(defaultStaffRep?.role)
   )
-  const [companyRepNic, setCompanyRepNic] = useState('')
+  const [companyRepNic, setCompanyRepNic] = useState(defaultStaffRep?.nic || '')
+  const [companyRepAddress, setCompanyRepAddress] = useState(
+    defaultStaffRep?.address || defaultRegisteredOffice
+  )
   const [companyRepSignatureUrl, setCompanyRepSignatureUrl] = useState<string | null>(
     defaultStaffRep?.signature_url || null
   )
+  const [signatureMode, setSignatureMode] = useState<CompanySignatureMode>(
+    defaultStaffRep?.signature_url ? 'auto' : 'manual'
+  )
+  const [customCompanySignatureUrl, setCustomCompanySignatureUrl] = useState<string | null>(null)
+  const [signingLocation, setSigningLocation] = useState(defaultRegisteredOffice)
   const [companyWitnessName, setCompanyWitnessName] = useState('')
   const [companyWitnessNic, setCompanyWitnessNic] = useState('')
+  const [companyWitnessAddress, setCompanyWitnessAddress] = useState('')
+  const [companyWitnessContact, setCompanyWitnessContact] = useState('')
 
   const [ownerWitnessName, setOwnerWitnessName] = useState('')
   const [ownerWitnessNic, setOwnerWitnessNic] = useState('')
@@ -183,9 +318,74 @@ export function NewOwnerAgreementModal({
 
   const [specialRemarks, setSpecialRemarks] = useState('')
 
-  // Auto-fill when Owner changes
-  useEffect(() => {
-    if (!selectedOwnerId) {
+  const applyRepresentativeProfile = (rep: StaffModalOption) => {
+    setCompanyRepId(rep.id || '')
+    setCompanyRepName(rep.full_name || 'Authorized Officer')
+    setCompanyRepDesignation(rep.designation || formatRoleTitle(rep.role))
+    setCompanyRepNic(rep.nic || '')
+    setCompanyRepAddress(rep.address || defaultRegisteredOffice)
+    const savedUrl = rep.signature_url || null
+    setCompanyRepSignatureUrl(savedUrl)
+    setSignatureMode(savedUrl ? 'auto' : 'manual')
+  }
+
+  // Filter available vehicles for selected owner
+  const availableVehicles = selectedOwnerId
+    ? vehicles.filter((v) => v.vehicle_owner_id === selectedOwnerId)
+    : []
+
+  const applyVehicleSelection = (vids: string[]) => {
+    setSelectedVehicleIds(vids)
+    if (vids.length === 0) {
+      setVehicleMakeModel('')
+      setVehicleRegNo('')
+      setVehicleChassis('')
+      setVehicleEngine('')
+      setVehicleMileage('')
+      return
+    }
+
+    const v = vehicles.find((item) => item.id === vids[0])
+    if (!v) return
+
+    const makeModel = [v.brand, v.model].filter(Boolean).join(' ') || v.vehicle_name || ''
+    setVehicleMakeModel(makeModel)
+    setVehicleRegNo(v.registration_number || '')
+    setVehicleChassis(v.chassis_number || '')
+    setVehicleEngine(v.engine_number || '')
+    setVehicleMileage(v.current_mileage ? String(v.current_mileage) : '')
+
+    const mRate = getVehicleMonthlyRate(v)
+    if (mRate) setMonthlyRental(mRate)
+
+    const dRate = getVehicleDailyRate(v)
+    if (dRate) setFlatRatePerDay(dRate)
+
+    setMonthlyMileageQuota(
+      v.monthly_km_quota !== null && v.monthly_km_quota !== undefined
+        ? String(v.monthly_km_quota)
+        : '3000'
+    )
+    setAllowedKmPerDay(
+      v.allowed_km_per_day !== null && v.allowed_km_per_day !== undefined
+        ? String(v.allowed_km_per_day)
+        : '100'
+    )
+    setExcessMileageRate(
+      v.owner_excess_km_rate !== null && v.owner_excess_km_rate !== undefined
+        ? String(v.owner_excess_km_rate)
+        : v.extra_km_charge !== null && v.extra_km_charge !== undefined
+          ? String(v.extra_km_charge)
+          : '117'
+    )
+    if (v.service_interval_km) setServiceIntervalMileage(String(v.service_interval_km))
+  }
+
+  const applyOwnerSelection = (ownerId: string) => {
+    setSelectedOwnerId(ownerId)
+    applyVehicleSelection([])
+
+    if (!ownerId) {
       setOwnerFullName('')
       setOwnerNic('')
       setOwnerAddress('')
@@ -200,78 +400,24 @@ export function NewOwnerAgreementModal({
       return
     }
 
-    const o = owners.find((item) => item.id === selectedOwnerId)
-    if (o) {
-      setOwnerFullName(o.full_name || '')
-      setOwnerNic(o.national_id || '')
-      setOwnerAddress(o.address || '')
-      setOwnerPhone(o.mobile || o.whatsapp || '')
-      setOwnerEmail(o.email || '')
-      setBankName(o.bank_name || '')
-      setBankBranch(o.bank_branch || '')
-      setBankAccountNo(o.bank_account_number || '')
-      setAccountHolderName(o.bank_account_name || o.full_name || '')
-      setOwnerSavedSignatureUrl(o.signature_url || null)
-      setIncludeOwnerSignature(Boolean(o.signature_url))
-      if (o.revenue_share_pct) setRevenueSharePct(String(o.revenue_share_pct))
-      if (o.monthly_km_quota) setMonthlyMileageQuota(String(o.monthly_km_quota))
-      if (o.owner_excess_km_rate) setExcessMileageRate(String(o.owner_excess_km_rate))
-    }
-  }, [selectedOwnerId, owners])
+    const o = owners.find((item) => item.id === ownerId)
+    if (!o) return
 
-  // Filter available vehicles for selected owner
-  const availableVehicles = selectedOwnerId
-    ? vehicles.filter((v) => v.vehicle_owner_id === selectedOwnerId)
-    : []
-
-  // Auto-fill when Vehicle selection changes
-  useEffect(() => {
-    if (selectedVehicleIds.length === 0) {
-      setVehicleMakeModel('')
-      setVehicleRegNo('')
-      setVehicleChassis('')
-      setVehicleEngine('')
-      setVehicleMileage('')
-      return
-    }
-
-    const firstVid = selectedVehicleIds[0]
-    const v = vehicles.find((item) => item.id === firstVid)
-    if (v) {
-      const makeModel = [v.brand, v.model].filter(Boolean).join(' ') || v.vehicle_name || ''
-      setVehicleMakeModel(makeModel)
-      setVehicleRegNo(v.registration_number || '')
-      setVehicleChassis(v.chassis_number || '')
-      setVehicleEngine(v.engine_number || '')
-      setVehicleMileage(v.current_mileage ? String(v.current_mileage) : '')
-      const mRate = Number(v.owner_monthly_rate_self || 0) || Number(v.owner_monthly_rate_with_driver || 0) || Number(v.agreed_payout_rate || 0)
-      if (mRate > 0) {
-        setMonthlyRental(String(mRate))
-      }
-      const dRate = Number(v.owner_daily_rate_self || 0) || Number(v.owner_daily_rate_with_driver || 0) || Number(v.owner_flat_rate_per_day || 0)
-      if (dRate > 0) {
-        setFlatRatePerDay(String(dRate))
-      }
-      setMonthlyMileageQuota(
-        v.monthly_km_quota !== null && v.monthly_km_quota !== undefined
-          ? String(v.monthly_km_quota)
-          : '3000'
-      )
-      setAllowedKmPerDay(
-        v.allowed_km_per_day !== null && v.allowed_km_per_day !== undefined
-          ? String(v.allowed_km_per_day)
-          : '100'
-      )
-      setExcessMileageRate(
-        v.owner_excess_km_rate !== null && v.owner_excess_km_rate !== undefined
-          ? String(v.owner_excess_km_rate)
-          : v.extra_km_charge !== null && v.extra_km_charge !== undefined
-          ? String(v.extra_km_charge)
-          : '117'
-      )
-      if (v.service_interval_km) setServiceIntervalMileage(String(v.service_interval_km))
-    }
-  }, [selectedVehicleIds, vehicles])
+    setOwnerFullName(o.full_name || '')
+    setOwnerNic(o.national_id || '')
+    setOwnerAddress(o.address || '')
+    setOwnerPhone(o.mobile || o.whatsapp || '')
+    setOwnerEmail(o.email || '')
+    setBankName(o.bank_name || '')
+    setBankBranch(o.bank_branch || '')
+    setBankAccountNo(o.bank_account_number || '')
+    setAccountHolderName(o.bank_account_name || o.full_name || '')
+    setOwnerSavedSignatureUrl(o.signature_url || null)
+    setIncludeOwnerSignature(Boolean(o.signature_url))
+    if (o.revenue_share_pct) setRevenueSharePct(String(o.revenue_share_pct))
+    if (o.monthly_km_quota) setMonthlyMileageQuota(String(o.monthly_km_quota))
+    if (o.owner_excess_km_rate) setExcessMileageRate(String(o.owner_excess_km_rate))
+  }
 
   // Auto-calculate end date when startDate or termDuration changes
   const handleStartDateChange = (val: string) => {
@@ -291,24 +437,27 @@ export function NewOwnerAgreementModal({
 
   const toggleVehicleSelection = (vid: string) => {
     if (selectedVehicleIds.includes(vid)) {
-      setSelectedVehicleIds(selectedVehicleIds.filter((id) => id !== vid))
+      applyVehicleSelection(selectedVehicleIds.filter((id) => id !== vid))
     } else {
-      setSelectedVehicleIds([vid]) // Typically 1 vehicle per standard vehicle owner agreement
+      applyVehicleSelection([vid]) // Typically 1 vehicle per standard vehicle owner agreement
     }
   }
 
-  if (!isOpen) return null
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    setFormError(null)
     if (!selectedOwnerId) {
-      alert('Please select a Vehicle Owner')
+      const msg = 'Please select a Vehicle Owner'
+      setFormError(msg)
+      toast.error(msg)
       setActiveTab('parties')
       return
     }
 
     if (selectedVehicleIds.length === 0) {
-      alert('Please select at least one Vehicle for this Agreement')
+      const msg = 'Please select at least one Vehicle for this Agreement'
+      setFormError(msg)
+      toast.error(msg)
       setActiveTab('parties')
       return
     }
@@ -366,23 +515,58 @@ export function NewOwnerAgreementModal({
           bank_account_number: bankAccountNo,
         },
 
-        signatories: {
-          company_rep_id: companyRepId || currentUserId || null,
-          company_rep_name: companyRepName,
-          company_rep_designation: companyRepDesignation,
-          company_rep_nic: companyRepNic,
-          company_rep_signature_url: companyRepSignatureUrl || null,
-          include_owner_signature: Boolean(includeOwnerSignature && ownerSavedSignatureUrl),
-          owner_signature_url:
-            includeOwnerSignature && ownerSavedSignatureUrl ? ownerSavedSignatureUrl : null,
-          company_witness_name: companyWitnessName,
-          company_witness_nic: companyWitnessNic,
-          owner_witness_name: ownerWitnessName,
-          owner_witness_nic: ownerWitnessNic,
-          owner_witness_address: ownerWitnessAddress,
-          owner_witness_contact: ownerWitnessContact,
-          owner_witness_company: ownerWitnessCompany,
-        },
+        signatories: (() => {
+          const resolvedCompanySignatureUrl =
+            signatureMode === 'manual'
+              ? null
+              : signatureMode === 'custom'
+                ? customCompanySignatureUrl || null
+                : companyRepSignatureUrl || null
+          const resolvedRepAddress =
+            companyRepAddress.trim() || defaultRegisteredOffice
+          const resolvedSigningLocation = signingLocation.trim() || defaultRegisteredOffice
+          return {
+            company_rep_id: companyRepId || currentUserId || null,
+            company_rep_name: companyRepName.trim(),
+            company_rep_designation: companyRepDesignation.trim(),
+            company_rep_nic: companyRepNic.trim(),
+            company_rep_address: resolvedRepAddress,
+            signature_mode: signatureMode,
+            include_company_signature:
+              signatureMode !== 'manual' && Boolean(resolvedCompanySignatureUrl),
+            company_rep_signature_url: resolvedCompanySignatureUrl,
+            saved_signature_url: companyRepSignatureUrl || null,
+            custom_signature_url: customCompanySignatureUrl || null,
+            signing_location: resolvedSigningLocation,
+            include_owner_signature: Boolean(includeOwnerSignature && ownerSavedSignatureUrl),
+            owner_signature_url:
+              includeOwnerSignature && ownerSavedSignatureUrl ? ownerSavedSignatureUrl : null,
+            company_witness_name: companyWitnessName.trim(),
+            company_witness_nic: companyWitnessNic.trim(),
+            company_witness_address: companyWitnessAddress.trim(),
+            company_witness_contact: companyWitnessContact.trim(),
+            owner_witness_name: ownerWitnessName.trim(),
+            owner_witness_nic: ownerWitnessNic.trim(),
+            owner_witness_address: ownerWitnessAddress.trim(),
+            owner_witness_contact: ownerWitnessContact.trim(),
+            owner_witness_company: ownerWitnessCompany.trim(),
+            witness_1: {
+              role: 'Witness 1',
+              name: companyWitnessName.trim(),
+              nic: companyWitnessNic.trim(),
+              address: companyWitnessAddress.trim(),
+              contact: companyWitnessContact.trim(),
+            },
+            witness_2: {
+              role: 'Witness 2',
+              name: ownerWitnessName.trim(),
+              nic: ownerWitnessNic.trim(),
+              address: ownerWitnessAddress.trim(),
+              contact: ownerWitnessContact.trim(),
+              company: ownerWitnessCompany.trim(),
+            },
+          }
+        })(),
 
         special_remarks: specialRemarks || null,
       }
@@ -405,14 +589,19 @@ export function NewOwnerAgreementModal({
       })
 
       if (res.success && res.agreement) {
+        toast.success('Owner Agreement created successfully')
         onClose()
         router.push(`/dashboard/agreements/owner/${res.agreement.id}`)
         router.refresh()
       } else {
-        alert(res.error || 'Failed to create Owner Agreement')
+        const msg = res.error || 'Failed to create Owner Agreement'
+        setFormError(msg)
+        toast.error(msg)
       }
-    } catch (err: any) {
-      alert(err.message || 'An error occurred during submission.')
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'An error occurred during submission.'
+      setFormError(msg)
+      toast.error(msg)
     } finally {
       setSubmitting(false)
     }
@@ -490,6 +679,12 @@ export function NewOwnerAgreementModal({
 
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 space-y-5 text-xs">
+          {formError && (
+            <div className="p-3 rounded-lg border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 text-xs font-medium flex items-start gap-2">
+              <AlertCircle size={15} className="shrink-0 mt-0.5" />
+              <span>{formError}</span>
+            </div>
+          )}
           {/* TAB 1: OWNER & VEHICLE */}
           {activeTab === 'parties' && (
             <div className="space-y-4">
@@ -501,10 +696,7 @@ export function NewOwnerAgreementModal({
                 <select
                   required
                   value={selectedOwnerId}
-                  onChange={(e) => {
-                    setSelectedOwnerId(e.target.value)
-                    setSelectedVehicleIds([])
-                  }}
+                  onChange={(e) => applyOwnerSelection(e.target.value)}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white font-semibold focus:outline-none focus:ring-2 focus:ring-amber-500/20"
                 >
                   <option value="">Choose Registered Vehicle Owner...</option>
@@ -992,25 +1184,36 @@ export function NewOwnerAgreementModal({
           {/* TAB 4: SIGNATORIES & REMARKS */}
           {activeTab === 'signatories' && (
             <div className="space-y-4">
-              {/* Company Representative */}
-              <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-850/40 space-y-3">
-                <span className="font-bold text-slate-800 dark:text-slate-200 block border-b border-slate-200 dark:border-slate-800 pb-1">
-                  Thennakoon Tours (Pvt) Ltd Representative (First Party)
-                </span>
+              {/* Company Representative (The Lessee / on behalf of Thennakoon Tours (Pvt) Ltd) */}
+              <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-850/40 space-y-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-1.5">
+                  <span className="font-bold text-slate-800 dark:text-slate-200">
+                    The Lessee / on behalf of Thennakoon Tours (Pvt) Ltd
+                  </span>
+                  {defaultStaffRep && (
+                    <button
+                      type="button"
+                      onClick={() => applyRepresentativeProfile(defaultStaffRep)}
+                      className="text-[11px] font-bold text-amber-600 dark:text-amber-400 hover:underline cursor-pointer"
+                    >
+                      Reset to My Profile
+                    </button>
+                  )}
+                </div>
+
                 {staffProfiles.length > 0 && (
                   <div>
                     <label className="font-semibold text-slate-600 dark:text-slate-400 block mb-1">
-                      Select Authorized Staff Officer
+                      Authorized Staff Representative
                     </label>
                     <select
                       value={companyRepId}
                       onChange={(e) => {
                         const found = staffProfiles.find((p) => p.id === e.target.value)
-                        setCompanyRepId(e.target.value)
                         if (found) {
-                          setCompanyRepName(found.full_name || '')
-                          setCompanyRepDesignation(found.designation || formatRoleTitle(found.role))
-                          setCompanyRepSignatureUrl(found.signature_url || null)
+                          applyRepresentativeProfile(found)
+                        } else {
+                          setCompanyRepId(e.target.value)
                         }
                       }}
                       className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
@@ -1023,29 +1226,38 @@ export function NewOwnerAgreementModal({
                     </select>
                   </div>
                 )}
+
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
-                    <label className="font-semibold text-slate-600 dark:text-slate-400 block mb-1">Authorized Officer Name</label>
+                    <label className="font-semibold text-slate-600 dark:text-slate-400 block mb-1">
+                      Authorized Officer Name
+                    </label>
                     <input
                       type="text"
                       required
                       value={companyRepName}
                       onChange={(e) => setCompanyRepName(e.target.value)}
+                      placeholder="Full Name"
                       className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-bold"
                     />
                   </div>
                   <div>
-                    <label className="font-semibold text-slate-600 dark:text-slate-400 block mb-1">Designation</label>
+                    <label className="font-semibold text-slate-600 dark:text-slate-400 block mb-1">
+                      Designation
+                    </label>
                     <input
                       type="text"
                       required
                       value={companyRepDesignation}
                       onChange={(e) => setCompanyRepDesignation(e.target.value)}
+                      placeholder="e.g. Managing Director / Manager"
                       className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
                     />
                   </div>
                   <div>
-                    <label className="font-semibold text-slate-600 dark:text-slate-400 block mb-1">NIC Number</label>
+                    <label className="font-semibold text-slate-600 dark:text-slate-400 block mb-1">
+                      NIC Number
+                    </label>
                     <input
                       type="text"
                       value={companyRepNic}
@@ -1056,28 +1268,143 @@ export function NewOwnerAgreementModal({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-3 pt-1">
-                  <div className="w-32 h-11 rounded-lg bg-white dark:bg-slate-900 border border-dashed border-slate-200 dark:border-slate-700 flex items-center justify-center p-1 overflow-hidden shrink-0">
-                    {companyRepSignatureUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={companyRepSignatureUrl} alt="Staff signature" className="max-h-full max-w-full object-contain" />
-                    ) : (
-                      <span className="text-[10px] text-slate-400">No signature saved</span>
-                    )}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="font-semibold text-slate-600 dark:text-slate-400 block mb-1">
+                      Registered Company Address
+                    </label>
+                    <input
+                      type="text"
+                      value={companyRepAddress}
+                      onChange={(e) => setCompanyRepAddress(e.target.value)}
+                      placeholder={DEFAULT_OWNER_REGISTERED_OFFICE}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+                    />
                   </div>
-                  <span className="text-[11px] text-slate-500">
-                    {companyRepSignatureUrl
-                      ? 'Company representative digital signature loaded for agreement PDF.'
-                      : 'Blank space above signature line for manual signing.'}
-                  </span>
+                  <div>
+                    <label className="font-semibold text-slate-600 dark:text-slate-400 block mb-1">
+                      Signing Location (&ldquo;Signed before us ... at&rdquo;)
+                    </label>
+                    <input
+                      type="text"
+                      value={signingLocation}
+                      onChange={(e) => setSigningLocation(e.target.value)}
+                      placeholder="Kohuwala / Registered Office"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+                    />
+                  </div>
                 </div>
 
-                {/* Vehicle Owner Saved E-Signature Auto-Apply */}
-                <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2">
+                {/* Flexible Company Signature Mode */}
+                <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-bold text-slate-700 dark:text-slate-200 text-xs">
-                      Vehicle Owner E-Signature (Second Party)
+                    <span className="font-bold text-slate-700 dark:text-slate-200">
+                      Company Signature Mode
                     </span>
+                    <span className="text-[11px] text-slate-500">
+                      Choose automatic saved E-signature, blank space for wet-ink signing, or custom draw/upload
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    {[
+                      {
+                        value: 'auto' as CompanySignatureMode,
+                        title: 'Auto (Saved Signature)',
+                        desc: companyRepSignatureUrl
+                          ? 'Embed saved staff E-signature & seal'
+                          : 'No saved signature on profile yet',
+                      },
+                      {
+                        value: 'manual' as CompanySignatureMode,
+                        title: 'Manual (Pen Signing)',
+                        desc: 'Leave blank dotted line for hand signing',
+                      },
+                      {
+                        value: 'custom' as CompanySignatureMode,
+                        title: 'Custom (Upload / Draw)',
+                        desc: 'Upload image or draw signature below',
+                      },
+                    ].map((opt) => {
+                      const active = signatureMode === opt.value
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => setSignatureMode(opt.value)}
+                          className={`text-left p-2.5 rounded-lg border transition-all cursor-pointer ${
+                            active
+                              ? 'border-amber-500 bg-amber-50/80 dark:bg-amber-950/30 ring-1 ring-amber-400/50'
+                              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-slate-300'
+                          }`}
+                        >
+                          <div className="font-bold text-slate-900 dark:text-white text-xs">
+                            {opt.title}
+                          </div>
+                          <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                            {opt.desc}
+                          </div>
+                        </button>
+                      )
+                    })}
+                  </div>
+
+                  {signatureMode === 'auto' && (
+                    <div className="flex items-center gap-3 p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                      <div className="w-32 h-11 rounded bg-slate-50 dark:bg-slate-800 border border-dashed border-slate-200 dark:border-slate-700 flex items-center justify-center p-1 overflow-hidden shrink-0">
+                        {companyRepSignatureUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={companyRepSignatureUrl}
+                            alt="Staff signature"
+                            className="max-h-full max-w-full object-contain"
+                          />
+                        ) : (
+                          <span className="text-[10px] text-slate-400">No signature saved</span>
+                        )}
+                      </div>
+                      <span className="text-[11px] text-slate-500">
+                        {companyRepSignatureUrl
+                          ? 'Representative saved digital signature & company seal will render automatically on Print and PDF.'
+                          : 'This staff profile has no saved signature. Blank signing space will be shown unless you switch to Custom or upload one in Team settings.'}
+                      </span>
+                    </div>
+                  )}
+
+                  {signatureMode === 'manual' && (
+                    <div className="p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-700 text-[11px] text-slate-500">
+                      Digital company signature &amp; stamp omitted — a clean dotted signature line with generous vertical headroom will print for wet-ink pen signing.
+                    </div>
+                  )}
+
+                  {signatureMode === 'custom' && (
+                    <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                      <SignatureUploadField
+                        compact
+                        allowDraw
+                        entityFolder="staff"
+                        entityId={companyRepId || currentUserId || undefined}
+                        label="Custom Company Representative Signature"
+                        helperText="Upload a PNG/JPG or click Draw Signature to sketch directly with mouse/touch."
+                        value={customCompanySignatureUrl}
+                        onChange={setCustomCompanySignatureUrl}
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* Single Vehicle Owner / Lessor Signature Option */}
+                <div className="pt-2.5 border-t border-slate-200 dark:border-slate-800 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span className="font-bold text-slate-700 dark:text-slate-200 text-xs block">
+                        The Vehicle Owner / Lessor (Single Party)
+                      </span>
+                      <span className="text-[11px] text-slate-500">
+                        {ownerFullName || 'Selected Vehicle Owner'}
+                        {ownerNic ? ` • NIC: ${ownerNic}` : ''}
+                      </span>
+                    </div>
                     {ownerSavedSignatureUrl ? (
                       <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-bold text-slate-800 dark:text-slate-100">
                         <input
@@ -1090,101 +1417,146 @@ export function NewOwnerAgreementModal({
                       </label>
                     ) : (
                       <span className="text-[10px] text-slate-400">
-                        No saved E-signature on selected Owner profile
+                        No saved E-signature on selected Owner profile (manual dotted line)
                       </span>
                     )}
                   </div>
                   {ownerSavedSignatureUrl && includeOwnerSignature && (
                     <div className="w-32 h-11 rounded-lg bg-white dark:bg-slate-900 border border-dashed border-slate-200 dark:border-slate-700 flex items-center justify-center p-1">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={ownerSavedSignatureUrl} alt="Owner E-Signature" className="max-h-full max-w-full object-contain" />
+                      <img
+                        src={ownerSavedSignatureUrl}
+                        alt="Owner E-Signature"
+                        className="max-h-full max-w-full object-contain"
+                      />
                     </div>
                   )}
                 </div>
+              </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              {/* Witness 1 & Witness 2 Particulars (Matching 2-Column Layout) */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* Witness 1 */}
+                <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-850/40 space-y-3">
+                  <span className="font-bold text-slate-800 dark:text-slate-200 block border-b border-slate-200 dark:border-slate-800 pb-1">
+                    Witness 1 Particulars (Company / Optional)
+                  </span>
                   <div>
-                    <label className="font-semibold text-slate-600 dark:text-slate-400 block mb-1">Company Witness Name (Optional)</label>
+                    <label className="font-semibold text-slate-600 dark:text-slate-400 block mb-1">
+                      Name
+                    </label>
                     <input
                       type="text"
                       value={companyWitnessName}
                       onChange={(e) => setCompanyWitnessName(e.target.value)}
-                      placeholder="Witness Name"
+                      placeholder="Witness 1 Full Name"
                       className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
                     />
                   </div>
                   <div>
-                    <label className="font-semibold text-slate-600 dark:text-slate-400 block mb-1">Company Witness NIC (Optional)</label>
+                    <label className="font-semibold text-slate-600 dark:text-slate-400 block mb-1">
+                      ID No. (NIC / Passport)
+                    </label>
                     <input
                       type="text"
                       value={companyWitnessNic}
                       onChange={(e) => setCompanyWitnessNic(e.target.value)}
-                      placeholder="Witness NIC"
+                      placeholder="Witness 1 ID No."
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-semibold text-slate-600 dark:text-slate-400 block mb-1">
+                      Address
+                    </label>
+                    <input
+                      type="text"
+                      value={companyWitnessAddress}
+                      onChange={(e) => setCompanyWitnessAddress(e.target.value)}
+                      placeholder="Witness 1 Address"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-semibold text-slate-600 dark:text-slate-400 block mb-1">
+                      Mobile No
+                    </label>
+                    <input
+                      type="text"
+                      value={companyWitnessContact}
+                      onChange={(e) => setCompanyWitnessContact(e.target.value)}
+                      placeholder="Witness 1 Mobile"
                       className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
                     />
                   </div>
                 </div>
-              </div>
 
-              {/* Owner Witness Particulars */}
-              <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-850/40 space-y-3">
-                <span className="font-bold text-slate-800 dark:text-slate-200 block border-b border-slate-200 dark:border-slate-800 pb-1">
-                  Vehicle Owner Witness Particulars (Second Party)
-                </span>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {/* Witness 2 */}
+                <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-850/40 space-y-3">
+                  <span className="font-bold text-slate-800 dark:text-slate-200 block border-b border-slate-200 dark:border-slate-800 pb-1">
+                    Witness 2 Particulars (Owner / Optional)
+                  </span>
                   <div>
-                    <label className="font-semibold text-slate-600 dark:text-slate-400 block mb-1">Witness Full Name</label>
+                    <label className="font-semibold text-slate-600 dark:text-slate-400 block mb-1">
+                      Name
+                    </label>
                     <input
                       type="text"
                       value={ownerWitnessName}
                       onChange={(e) => setOwnerWitnessName(e.target.value)}
-                      placeholder="Full Name of Witness"
+                      placeholder="Witness 2 Full Name"
                       className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
                     />
                   </div>
                   <div>
-                    <label className="font-semibold text-slate-600 dark:text-slate-400 block mb-1">Witness NIC / Passport</label>
+                    <label className="font-semibold text-slate-600 dark:text-slate-400 block mb-1">
+                      ID No. (NIC / Passport)
+                    </label>
                     <input
                       type="text"
                       value={ownerWitnessNic}
                       onChange={(e) => setOwnerWitnessNic(e.target.value)}
-                      placeholder="Witness NIC"
-                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="font-semibold text-slate-600 dark:text-slate-400 block mb-1">Witness Residential Address</label>
-                  <input
-                    type="text"
-                    value={ownerWitnessAddress}
-                    onChange={(e) => setOwnerWitnessAddress(e.target.value)}
-                    placeholder="Witness Address"
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="font-semibold text-slate-600 dark:text-slate-400 block mb-1">Witness Contact Number</label>
-                    <input
-                      type="text"
-                      value={ownerWitnessContact}
-                      onChange={(e) => setOwnerWitnessContact(e.target.value)}
-                      placeholder="Phone / Mobile"
-                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+                      placeholder="Witness 2 ID No."
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-mono"
                     />
                   </div>
                   <div>
-                    <label className="font-semibold text-slate-600 dark:text-slate-400 block mb-1">Witness Company / Occupation (Optional)</label>
+                    <label className="font-semibold text-slate-600 dark:text-slate-400 block mb-1">
+                      Address
+                    </label>
                     <input
                       type="text"
-                      value={ownerWitnessCompany}
-                      onChange={(e) => setOwnerWitnessCompany(e.target.value)}
-                      placeholder="Company name or Occupation"
+                      value={ownerWitnessAddress}
+                      onChange={(e) => setOwnerWitnessAddress(e.target.value)}
+                      placeholder="Witness 2 Address"
                       className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
                     />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="font-semibold text-slate-600 dark:text-slate-400 block mb-1">
+                        Mobile No
+                      </label>
+                      <input
+                        type="text"
+                        value={ownerWitnessContact}
+                        onChange={(e) => setOwnerWitnessContact(e.target.value)}
+                        placeholder="Witness 2 Mobile"
+                        className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="font-semibold text-slate-600 dark:text-slate-400 block mb-1">
+                        Occupation (Opt.)
+                      </label>
+                      <input
+                        type="text"
+                        value={ownerWitnessCompany}
+                        onChange={(e) => setOwnerWitnessCompany(e.target.value)}
+                        placeholder="Occupation"
+                        className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+                      />
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1236,13 +1608,18 @@ export function NewOwnerAgreementModal({
                 <button
                   type="button"
                   onClick={() => {
+                    setFormError(null)
                     if (activeTab === 'parties') {
                       if (!selectedOwnerId) {
-                        alert('Please select a Vehicle Owner')
+                        const msg = 'Please select a Vehicle Owner'
+                        setFormError(msg)
+                        toast.error(msg)
                         return
                       }
                       if (selectedVehicleIds.length === 0) {
-                        alert('Please select a Vehicle')
+                        const msg = 'Please select a Vehicle'
+                        setFormError(msg)
+                        toast.error(msg)
                         return
                       }
                       setActiveTab('term')

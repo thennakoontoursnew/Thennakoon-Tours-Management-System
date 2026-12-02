@@ -1,21 +1,28 @@
 'use client'
 
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { ArrowLeft, Printer, ShieldCheck, FileText, Lock } from 'lucide-react'
-import { LegalDocumentViewer } from '@/lib/agreements/legal-document-viewer'
+import { ArrowLeft, Download, Loader2, Printer, FileText, Lock } from 'lucide-react'
+import {
+  LegalDocumentViewer,
+  OwnerExecutionSignatoryStrip,
+  buildLegalPrintPageCss,
+} from '@/lib/agreements/legal-document-viewer'
 import type { AgreementSection } from '@/lib/agreements/section-template-renderer'
 import {
   buildMileageTemplateVariables,
   replaceResidualMileageTagsInSections,
   replaceResidualMileageTagsInText,
 } from '@/lib/agreements/template-renderer'
+import { resolveOwnerAgreementExecutionBlock } from '@/lib/agreements/schedule-utils'
+import { generateAgreementPDF } from '@/lib/documents/agreement-pdf'
 import {
   AgreementExtensionsPanel,
   ExtendAgreementButton,
   ExtendedBadge,
   buildExtensionModalDefaults,
 } from '@/components/agreements/agreement-extensions-panel'
+import { toast } from '@/components/ui/app-toast'
 
 interface OwnerAgreementPreviewClientProps {
   agreement: any
@@ -138,23 +145,10 @@ export function OwnerAgreementPreviewClient({
   const bankBranch = data.bank_details?.bank_branch || owner?.bank_branch || '_______________'
   const bankAccountNo = data.bank_details?.bank_account_number || owner?.bank_account_number || '_______________'
 
-  // 6. Signatories & Witnesses
-  const companyRepName = data.signatories?.company_rep_name || 'Authorized Officer'
-  const companyRepDesignation = data.signatories?.company_rep_designation || 'Management'
-  const companyRepNic = data.signatories?.company_rep_nic || '_________________'
-  const companyRepSignatureUrl = data.signatories?.company_rep_signature_url || null
+  // 6. Signatories & Witnesses (Shared Owner Execution Resolver)
+  const ownerExecution = resolveOwnerAgreementExecutionBlock(agreement, companySettings)
   const companySealUrl = companySettings?.company_seal_url || null
-  const ownerSignatureUrl =
-    data.signatories?.owner_signature_url ||
-    (data.signatories?.include_owner_signature === false ? null : owner?.signature_url || null)
-  const companyWitnessName = data.signatories?.company_witness_name || ''
-  const companyWitnessNic = data.signatories?.company_witness_nic || ''
-
-  const ownerWitnessName = data.signatories?.owner_witness_name || ''
-  const ownerWitnessNic = data.signatories?.owner_witness_nic || ''
-  const ownerWitnessAddress = data.signatories?.owner_witness_address || ''
-  const ownerWitnessContact = data.signatories?.owner_witness_contact || ''
-  const ownerWitnessCompany = data.signatories?.owner_witness_company || ''
+  const [downloadingPdf, setDownloadingPdf] = useState(false)
 
   // 7. Special remarks
   const specialRemarks = data.special_remarks || agreement.special_conditions || ''
@@ -173,20 +167,34 @@ export function OwnerAgreementPreviewClient({
     }
   }
 
+  const handleDownloadPdf = async () => {
+    if (downloadingPdf) return
+    setDownloadingPdf(true)
+    try {
+      const doc = await generateAgreementPDF(agreement, companySettings)
+      doc.save(`${agreement?.agreement_number || vehicleRegNo}-Owner-Agreement.pdf`)
+      toast.success('Owner Agreement PDF downloaded.')
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Failed to generate Owner Agreement PDF.')
+    } finally {
+      setDownloadingPdf(false)
+    }
+  }
+
   return (
     <div className="min-h-screen bg-slate-900 text-slate-100 p-3 sm:p-6 md:p-8 flex flex-col items-center">
       {/* Print CSS forcing clean document rendering without web chrome (rich-legal-content governed by globals.css) */}
       <style jsx global>{`
         @media print {
-          @page {
-            size: legal portrait;
-            margin: 16mm 18mm;
-          }
+          ${buildLegalPrintPageCss(agreement?.agreement_number, 'legal')}
+          html,
           body {
             background: white !important;
             color: #0f172a !important;
-            -webkit-print-color-adjust: exact;
-            print-color-adjust: exact;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+            margin: 0 !important;
+            padding: 0 !important;
           }
           .no-print {
             display: none !important;
@@ -239,6 +247,15 @@ export function OwnerAgreementPreviewClient({
               variant="toolbar"
             />
           )}
+          <button
+            type="button"
+            onClick={handleDownloadPdf}
+            disabled={downloadingPdf}
+            className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 font-bold text-xs transition-all cursor-pointer flex items-center gap-1.5 border border-slate-700 disabled:opacity-50"
+          >
+            {downloadingPdf ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />}
+            <span>{downloadingPdf ? 'Generating PDF...' : 'Download PDF'}</span>
+          </button>
           <button
             onClick={handlePrint}
             className="px-5 py-2 rounded-xl bg-amber-400 text-slate-950 font-black text-xs hover:bg-amber-300 transition-all cursor-pointer flex items-center gap-1.5 shadow-md"
@@ -296,22 +313,14 @@ export function OwnerAgreementPreviewClient({
         {resolvedSections && resolvedSections.length > 0 ? (
           <LegalDocumentViewer
             sections={resolvedSections}
-            companyRepSignatureUrl={companyRepSignatureUrl}
             companySealUrl={companySealUrl}
-            recipientSignatureUrl={ownerSignatureUrl}
-            companyRepName={companyRepName}
-            recipientName={ownerFullName}
-            recipientRoleLabel="Signed by the VEHICLE OWNER"
+            ownerExecution={ownerExecution}
           />
         ) : resolvedContent ? (
           <LegalDocumentViewer
             content={resolvedContent}
-            companyRepSignatureUrl={companyRepSignatureUrl}
             companySealUrl={companySealUrl}
-            recipientSignatureUrl={ownerSignatureUrl}
-            companyRepName={companyRepName}
-            recipientName={ownerFullName}
-            recipientRoleLabel="Signed by the VEHICLE OWNER"
+            ownerExecution={ownerExecution}
           />
         ) : (
           <>
@@ -675,124 +684,14 @@ export function OwnerAgreementPreviewClient({
         )}
 
         {/* SIGNATURE AND WITNESS BLOCK */}
-        <div className="pt-8 avoid-break space-y-6">
-          <p className="text-center italic text-[11px]">
-            IN WITNESS WHEREOF the Parties hereto have set their hands hereunto and to one other of the same tenor and date as
-            hereinabove written.
-          </p>
-
-          <div className="grid grid-cols-2 gap-8 font-sans text-[11px]">
-            {/* FIRST PARTY: COMPANY */}
-            <div className="border border-slate-300 rounded p-4 space-y-4">
-              <div className="border-b border-slate-200 pb-2">
-                <p className="font-bold uppercase text-slate-900">For and on behalf of</p>
-                <p className="font-black text-slate-900">THENNAKOON TOURS (PVT) LTD</p>
-              </div>
-
-              <div className="h-[54px] flex items-end border-b border-dotted border-slate-400 pb-1">
-                {companyRepSignatureUrl && (
-                  <img
-                    src={companyRepSignatureUrl}
-                    alt={`${companyRepName} Signature`}
-                    className="h-[42px] max-w-[160px] object-contain object-left"
-                  />
-                )}
-                {companySealUrl && (
-                  <img
-                    src={companySealUrl}
-                    alt="Official Company Seal"
-                    className={`h-[52px] w-[52px] object-contain opacity-90 pointer-events-none select-none ${
-                      companyRepSignatureUrl ? '-ml-3' : ''
-                    }`}
-                  />
-                )}
-              </div>
-              <div className="space-y-1 text-[11px]">
-                <p>
-                  <strong>Authorized Signatory:</strong> {companyRepName}
-                </p>
-                <p>
-                  <strong>Designation:</strong> {companyRepDesignation}
-                </p>
-                <p>
-                  <strong>NIC No:</strong> {companyRepNic}
-                </p>
-                <p>
-                  <strong>Date:</strong> _______________________
-                </p>
-              </div>
-
-              {/* Company Witness */}
-              <div className="pt-3 border-t border-dashed border-slate-300 space-y-2">
-                <p className="font-bold text-[10px] uppercase text-slate-500">Witness for Company:</p>
-                <div className="pt-6 border-b border-slate-400"></div>
-                <p>
-                  <strong>Signature:</strong> ___________________
-                </p>
-                <p>
-                  <strong>Name:</strong> {companyWitnessName || '_______________________________'}
-                </p>
-                <p>
-                  <strong>NIC:</strong> {companyWitnessNic || '_______________________________'}
-                </p>
-              </div>
-            </div>
-
-            {/* SECOND PARTY: OWNER */}
-            <div className="border border-slate-300 rounded p-4 space-y-4">
-              <div className="border-b border-slate-200 pb-2">
-                <p className="font-bold uppercase text-slate-900">Signed by the</p>
-                <p className="font-black text-slate-900">VEHICLE OWNER</p>
-              </div>
-
-              <div className="h-[54px] flex items-end border-b border-dotted border-slate-400 pb-1">
-                {ownerSignatureUrl && (
-                  <img
-                    src={ownerSignatureUrl}
-                    alt={`${ownerFullName} Signature`}
-                    className="h-[42px] max-w-[160px] object-contain object-left"
-                  />
-                )}
-              </div>
-              <div className="space-y-1 text-[11px]">
-                <p>
-                  <strong>Owner Name:</strong> {ownerFullName}
-                </p>
-                <p>
-                  <strong>NIC No:</strong> {ownerNic}
-                </p>
-                <p>
-                  <strong>Date:</strong> _______________________
-                </p>
-              </div>
-
-              {/* Owner Witness */}
-              <div className="pt-3 border-t border-dashed border-slate-300 space-y-2">
-                <p className="font-bold text-[10px] uppercase text-slate-500">Witness for Vehicle Owner:</p>
-                <div className="pt-6 border-b border-slate-400"></div>
-                <p>
-                  <strong>Signature:</strong> ___________________
-                </p>
-                <p>
-                  <strong>Name:</strong> {ownerWitnessName || '_______________________________'}
-                </p>
-                <p>
-                  <strong>NIC:</strong> {ownerWitnessNic || '_______________________________'}
-                </p>
-                <p>
-                  <strong>Address:</strong> {ownerWitnessAddress || '_______________________________'}
-                </p>
-                <p>
-                  <strong>Contact No:</strong> {ownerWitnessContact || '_______________________________'}
-                </p>
-                {ownerWitnessCompany && (
-                  <p>
-                    <strong>Company/Occ:</strong> {ownerWitnessCompany}
-                  </p>
-                )}
-              </div>
-            </div>
-          </div>
+        <div className="pt-4 avoid-break [break-inside:avoid] [page-break-inside:avoid] space-y-3">
+          <h2 className="legal-section-heading font-sans font-bold text-slate-900 uppercase tracking-wide text-[11.5pt] border-b border-slate-300 pb-1 mt-4 [break-after:avoid] [page-break-after:avoid]">
+            SIGNATORIES
+          </h2>
+          <OwnerExecutionSignatoryStrip
+            execution={ownerExecution}
+            companySealUrl={companySealUrl}
+          />
         </div>
         </>
         )}

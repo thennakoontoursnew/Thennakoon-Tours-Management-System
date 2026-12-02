@@ -13,6 +13,8 @@ interface VehicleProfileClientWrapperProps {
   profileData: any
   userRole: string
   userId?: string
+  staffProfiles?: any[]
+  companyAddress?: string | null
 }
 
 export function VehicleProfileClientWrapper({
@@ -20,6 +22,8 @@ export function VehicleProfileClientWrapper({
   profileData = {},
   userRole = 'viewer',
   userId,
+  staffProfiles = [],
+  companyAddress = null,
 }: VehicleProfileClientWrapperProps) {
   const router = useRouter()
   const [modalType, setModalType] = useState<'odometer' | 'document' | 'owner_agreement' | null>(null)
@@ -76,6 +80,9 @@ export function VehicleProfileClientWrapper({
           onClose={() => setModalType(null)}
           initialOwnerId={vehicle.owner.id}
           initialVehicleId={vehicle.id}
+          staffProfiles={staffProfiles}
+          currentUserId={userId || null}
+          companyAddress={companyAddress}
         />
       )}
     </>

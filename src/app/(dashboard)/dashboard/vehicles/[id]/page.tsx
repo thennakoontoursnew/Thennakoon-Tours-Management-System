@@ -44,6 +44,24 @@ export default async function VehicleDetailPage({ params }: PageProps) {
       if (prof?.role) userRole = prof.role
     }
 
+    const [{ data: staffRows }, { data: csRow }] = await Promise.all([
+      supabase
+        .from('profiles')
+        .select('id, full_name, role, designation, nic, address, signature_url')
+        .eq('is_active', true)
+        .order('full_name', { ascending: true }),
+      supabase.from('company_settings').select('address').limit(1).maybeSingle(),
+    ])
+    const staffProfiles = staffRows || []
+    if (user?.id && !staffProfiles.some((p: any) => p.id === user.id)) {
+      const { data: ownProf } = await supabase
+        .from('profiles')
+        .select('id, full_name, role, designation, nic, address, signature_url')
+        .eq('id', user.id)
+        .maybeSingle()
+      if (ownProf) staffProfiles.unshift(ownProf)
+    }
+
     const canEdit = ['owner', 'manager', 'operations_staff'].includes(userRole)
 
     // Fetch full vehicle profile data via fleet service passing supabase client
@@ -144,6 +162,8 @@ export default async function VehicleDetailPage({ params }: PageProps) {
           profileData={profileData}
           userRole={userRole}
           userId={user?.id}
+          staffProfiles={staffProfiles}
+          companyAddress={csRow?.address || null}
         />
       </div>
     )

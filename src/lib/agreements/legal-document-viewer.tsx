@@ -11,6 +11,7 @@ import {
   ScheduleTableRow,
   PermittedDriver,
   UserAgreementExecutionBlock,
+  OwnerAgreementExecutionBlock,
   WitnessExecutionInfo,
   isScheduleSectionTitle,
   extractScheduleTableRows,
@@ -130,6 +131,83 @@ interface LegalDocumentViewerProps {
   scheduleFallbackVars?: Record<string, string>
   permittedDrivers?: PermittedDriver[]
   executionBlock?: UserAgreementExecutionBlock | null
+  ownerExecution?: OwnerAgreementExecutionBlock | null
+}
+
+function WitnessColumnsSection({
+  witness1,
+  witness2,
+}: {
+  witness1: WitnessExecutionInfo
+  witness2: WitnessExecutionInfo
+}) {
+  return (
+    <div className="pt-5 border-t border-slate-200 space-y-4 avoid-break [break-inside:avoid] [page-break-inside:avoid]">
+      <p className="font-bold text-slate-950 text-[11pt]">In the Presence of:</p>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-10">
+        {([
+          ['Witness 1', witness1],
+          ['Witness 2', witness2],
+        ] as Array<[string, WitnessExecutionInfo]>).map(([title, w]) => {
+          const blankLine = (
+            <span className="inline-block w-48 sm:w-56 max-w-full border-b border-dotted border-slate-500 h-4 align-bottom" />
+          )
+
+          return (
+            <div
+              key={title}
+              className="space-y-3 avoid-break [break-inside:avoid] [page-break-inside:avoid]"
+            >
+              <p className="font-bold text-slate-950 text-[10.5pt]">{title}</p>
+              <div className="space-y-3.5 text-[9.5pt]">
+                <div className="grid grid-cols-[84px_10px_1fr] items-end pt-2">
+                  <span className="font-semibold text-slate-900">Signature</span>
+                  <span className="font-semibold text-slate-900">:</span>
+                  <span>
+                    {w?.signatureUrl ? (
+                      <img
+                        src={w.signatureUrl}
+                        alt={`${title} Signature`}
+                        className="h-[34px] max-w-[140px] object-contain object-left -mb-1"
+                      />
+                    ) : (
+                      blankLine
+                    )}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-[84px_10px_1fr] items-end">
+                  <span className="font-semibold text-slate-900">Name</span>
+                  <span className="font-semibold text-slate-900">:</span>
+                  <span className="text-slate-950">{w?.name ? w.name : blankLine}</span>
+                </div>
+
+                <div className="grid grid-cols-[84px_10px_1fr] items-end">
+                  <span className="font-semibold text-slate-900">ID No.</span>
+                  <span className="font-semibold text-slate-900">:</span>
+                  <span className={w?.idNo ? 'text-slate-950' : ''}>
+                    {w?.idNo ? w.idNo : blankLine}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-[84px_10px_1fr] items-end">
+                  <span className="font-semibold text-slate-900">Address</span>
+                  <span className="font-semibold text-slate-900">:</span>
+                  <span className="text-slate-900">{w?.address ? w.address : blankLine}</span>
+                </div>
+
+                <div className="grid grid-cols-[84px_10px_1fr] items-end">
+                  <span className="font-semibold text-slate-900">Mobile No</span>
+                  <span className="font-semibold text-slate-900">:</span>
+                  <span className="text-slate-900">{w?.mobile ? w.mobile : blankLine}</span>
+                </div>
+              </div>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
 }
 
 /**
@@ -221,71 +299,98 @@ export function UserExecutionSignatoryStrip({
       </div>
 
       {/* Witnesses Section ("In the Presence of:") */}
-      <div className="pt-5 border-t border-slate-200 space-y-4 avoid-break [break-inside:avoid] [page-break-inside:avoid]">
-        <p className="font-bold text-slate-950 text-[11pt]">In the Presence of:</p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-10">
-          {([
-            ['Witness 1', execution.witness1],
-            ['Witness 2', execution.witness2],
-          ] as Array<[string, WitnessExecutionInfo]>).map(([title, w]) => {
-            const blankLine = (
-              <span className="inline-block w-48 sm:w-56 max-w-full border-b border-dotted border-slate-500 h-4 align-bottom" />
-            )
+      <WitnessColumnsSection witness1={execution.witness1} witness2={execution.witness2} />
+    </div>
+  )
+}
 
-            return (
-              <div
-                key={title}
-                className="space-y-3 avoid-break [break-inside:avoid] [page-break-inside:avoid]"
-              >
-                <p className="font-bold text-slate-950 text-[10.5pt]">{title}</p>
-                <div className="space-y-3.5 text-[9.5pt]">
-                  <div className="grid grid-cols-[84px_10px_1fr] items-end pt-2">
-                    <span className="font-semibold text-slate-900">Signature</span>
-                    <span className="font-semibold text-slate-900">:</span>
-                    <span>
-                      {w?.signatureUrl ? (
-                        <img
-                          src={w.signatureUrl}
-                          alt={`${title} Signature`}
-                          className="h-[34px] max-w-[140px] object-contain object-left -mb-1"
-                        />
-                      ) : (
-                        blankLine
-                      )}
-                    </span>
-                  </div>
+/**
+ * Renders the formal Vehicle Owner Agreement SIGNATORIES block:
+ * - Top-Left Company Rep block (`The Lessee / on behalf of Thennakoon Tours (Pvt) Ltd`) with Auto/Custom/Manual signature support
+ * - Single Vehicle Owner block (`The Vehicle Owner / Lessor`)
+ * - 2-Column Witness section (`In the Presence of:`) + bottom attestation line
+ */
+export function OwnerExecutionSignatoryStrip({
+  execution,
+  companySealUrl,
+}: {
+  execution: OwnerAgreementExecutionBlock
+  companySealUrl?: string | null
+}) {
+  const showCompanySig = execution.signatureMode !== 'manual' && Boolean(execution.companyRepSignatureUrl)
 
-                  <div className="grid grid-cols-[84px_10px_1fr] items-end">
-                    <span className="font-semibold text-slate-900">Name</span>
-                    <span className="font-semibold text-slate-900">:</span>
-                    <span className="text-slate-950">{w?.name ? w.name : blankLine}</span>
-                  </div>
+  return (
+    <div className="mt-5 pt-2 space-y-7 font-sans text-[10.5pt] leading-snug text-slate-950 avoid-break [break-inside:avoid] [page-break-inside:avoid]">
+      {/* Top Left-Aligned Company Representative Block */}
+      <div className="max-w-lg">
+        <div className="h-[52px] flex items-end pb-1">
+          {showCompanySig && execution.companyRepSignatureUrl && (
+            <img
+              src={execution.companyRepSignatureUrl}
+              alt="Company Representative Signature"
+              className="h-[44px] max-w-[175px] object-contain object-left"
+            />
+          )}
+          {showCompanySig && companySealUrl && (
+            <img
+              src={companySealUrl}
+              alt="Official Company Seal"
+              className="h-[50px] w-[50px] object-contain opacity-90 pointer-events-none select-none -ml-3"
+            />
+          )}
+        </div>
+        <div className="w-64 border-t border-dotted border-slate-700 pt-1.5" />
+        <p className="font-bold text-[11pt] text-slate-950 mb-1.5">
+          The Lessee / on behalf of Thennakoon Tours (Pvt) Ltd
+        </p>
+        <div className="grid grid-cols-[105px_12px_1fr] gap-y-1 text-[9.5pt]">
+          <span className="font-semibold text-slate-900">NIC</span>
+          <span className="font-semibold text-slate-900">:</span>
+          <span className="text-slate-950">{execution.companyRepNic || '........................'}</span>
 
-                  <div className="grid grid-cols-[84px_10px_1fr] items-end">
-                    <span className="font-semibold text-slate-900">ID No.</span>
-                    <span className="font-semibold text-slate-900">:</span>
-                    <span className={w?.idNo ? 'text-slate-950' : ''}>
-                      {w?.idNo ? w.idNo : blankLine}
-                    </span>
-                  </div>
+          <span className="font-semibold text-slate-900">Designation</span>
+          <span className="font-semibold text-slate-900">:</span>
+          <span className="text-slate-950">{execution.companyRepDesignation || 'Authorized Officer'}</span>
 
-                  <div className="grid grid-cols-[84px_10px_1fr] items-end">
-                    <span className="font-semibold text-slate-900">Address</span>
-                    <span className="font-semibold text-slate-900">:</span>
-                    <span className="text-slate-900">{w?.address ? w.address : blankLine}</span>
-                  </div>
+          <span className="font-semibold text-slate-900">Name</span>
+          <span className="font-semibold text-slate-900">:</span>
+          <span className="font-bold text-slate-950">{execution.companyRepName || 'Authorized Officer'}</span>
 
-                  <div className="grid grid-cols-[84px_10px_1fr] items-end">
-                    <span className="font-semibold text-slate-900">Mobile No</span>
-                    <span className="font-semibold text-slate-900">:</span>
-                    <span className="text-slate-900">{w?.mobile ? w.mobile : blankLine}</span>
-                  </div>
-                </div>
-              </div>
-            )
-          })}
+          <span className="font-semibold text-slate-900">Address</span>
+          <span className="font-semibold text-slate-900">:</span>
+          <span className="text-slate-900">{execution.companyRepAddress}</span>
         </div>
       </div>
+
+      {/* Single Vehicle Owner Signature Block */}
+      <div className="max-w-md pt-1 pb-4 border-b border-slate-200">
+        <div className="h-[52px] flex items-end pb-1">
+          {execution.ownerSignatureUrl && (
+            <img
+              src={execution.ownerSignatureUrl}
+              alt="The Vehicle Owner Signature"
+              className="h-[44px] max-w-[175px] object-contain object-left"
+            />
+          )}
+        </div>
+        <div className="w-72 border-t border-dotted border-slate-700 pt-1.5" />
+        <p className="font-bold text-[11pt] text-slate-950">The Vehicle Owner / Lessor</p>
+        {(execution.ownerName || execution.ownerNic) && (
+          <div className="mt-1 space-y-0.5 text-[9.5pt] text-slate-900">
+            {execution.ownerName && <p className="font-semibold text-slate-950">{execution.ownerName}</p>}
+            {execution.ownerNic && <p className="text-slate-700">NIC: {execution.ownerNic}</p>}
+          </div>
+        )}
+      </div>
+
+      {/* Witnesses Section ("In the Presence of:") */}
+      <WitnessColumnsSection witness1={execution.witness1} witness2={execution.witness2} />
+
+      {/* Execution Attestation Line */}
+      <p className="text-[10.5pt] text-slate-950 pt-1">
+        Signed before us on this <strong>{execution.agreementDateText}</strong> at{' '}
+        <strong>{execution.signingLocation}</strong>.
+      </p>
     </div>
   )
 }
@@ -306,6 +411,7 @@ export function LegalDocumentViewer({
   scheduleFallbackVars,
   permittedDrivers,
   executionBlock,
+  ownerExecution,
 }: LegalDocumentViewerProps) {
   const renderSignatoriesVisualStrip = () => (
     <div className="mt-4 pt-3 grid grid-cols-2 gap-10 font-sans text-[12px] text-slate-900 avoid-break [break-inside:avoid] [page-break-inside:avoid]">
@@ -359,8 +465,9 @@ export function LegalDocumentViewer({
     Boolean(title && (title.toUpperCase().includes('SIGNATOR') || title.toUpperCase().includes('WITNESS')))
 
   if (sections && Array.isArray(sections) && sections.length > 0) {
-    const locationAdjusted = executionBlock?.signingLocation
-      ? replaceSigningLocationInSections(sections, executionBlock.signingLocation)
+    const activeSigningLocation = executionBlock?.signingLocation || ownerExecution?.signingLocation
+    const locationAdjusted = activeSigningLocation
+      ? replaceSigningLocationInSections(sections, activeSigningLocation)
       : sections
     const sorted = [...locationAdjusted].sort((a, b) => (a.order || 0) - (b.order || 0))
     const hasExplicitSignatories = sorted.some((s) => isSignatoriesHeader(s.title, s.is_signatories))
@@ -387,12 +494,17 @@ export function LegalDocumentViewer({
             >
               {sec.title && (
                 <h2 className="legal-section-heading font-sans font-bold text-slate-900 uppercase tracking-wide text-[11.5pt] border-b border-slate-300 pb-1 mt-4 [break-after:avoid] [page-break-after:avoid]">
-                  {sec.title}
+                  {isSignatories && ownerExecution ? 'SIGNATORIES' : sec.title}
                 </h2>
               )}
               {isSignatories && executionBlock ? (
                 <UserExecutionSignatoryStrip
                   execution={executionBlock}
+                  companySealUrl={companySealUrl}
+                />
+              ) : isSignatories && ownerExecution ? (
+                <OwnerExecutionSignatoryStrip
+                  execution={ownerExecution}
                   companySealUrl={companySealUrl}
                 />
               ) : (
@@ -422,14 +534,27 @@ export function LegalDocumentViewer({
             />
           </div>
         )}
+
+        {ownerExecution && !hasExplicitSignatories && (
+          <div className="pt-3 avoid-break [break-inside:avoid] [page-break-inside:avoid]">
+            <h2 className="legal-section-heading font-sans font-bold text-slate-900 uppercase tracking-wide text-[11.5pt] border-b border-slate-300 pb-1 mt-4 [break-after:avoid] [page-break-after:avoid]">
+              SIGNATORIES
+            </h2>
+            <OwnerExecutionSignatoryStrip
+              execution={ownerExecution}
+              companySealUrl={companySealUrl}
+            />
+          </div>
+        )}
       </div>
     )
   }
 
   if (!content) return null
 
-  const locationAdjustedContent = executionBlock?.signingLocation
-    ? replaceSigningLocationInText(content, executionBlock.signingLocation)
+  const activeContentLocation = executionBlock?.signingLocation || ownerExecution?.signingLocation
+  const locationAdjustedContent = activeContentLocation
+    ? replaceSigningLocationInText(content, activeContentLocation)
     : content
 
   // Split content into major sections by "### "
@@ -472,11 +597,16 @@ export function LegalDocumentViewer({
               }`}
             >
               <h2 className="legal-section-heading font-sans font-bold text-slate-900 uppercase tracking-wide text-[11.5pt] border-b border-slate-300 pb-1 mt-4 [break-after:avoid] [page-break-after:avoid]">
-                {heading}
+                {isSignatories && ownerExecution ? 'SIGNATORIES' : heading}
               </h2>
               {isSignatories && executionBlock ? (
                 <UserExecutionSignatoryStrip
                   execution={executionBlock}
+                  companySealUrl={companySealUrl}
+                />
+              ) : isSignatories && ownerExecution ? (
+                <OwnerExecutionSignatoryStrip
+                  execution={ownerExecution}
                   companySealUrl={companySealUrl}
                 />
               ) : (
@@ -504,6 +634,18 @@ export function LegalDocumentViewer({
           </h2>
           <UserExecutionSignatoryStrip
             execution={executionBlock}
+            companySealUrl={companySealUrl}
+          />
+        </div>
+      )}
+
+      {ownerExecution && !hasContentSignatories && (
+        <div className="pt-3 avoid-break [break-inside:avoid] [page-break-inside:avoid]">
+          <h2 className="legal-section-heading font-sans font-bold text-slate-900 uppercase tracking-wide text-[11.5pt] border-b border-slate-300 pb-1 mt-4 [break-after:avoid] [page-break-after:avoid]">
+            SIGNATORIES
+          </h2>
+          <OwnerExecutionSignatoryStrip
+            execution={ownerExecution}
             companySealUrl={companySealUrl}
           />
         </div>

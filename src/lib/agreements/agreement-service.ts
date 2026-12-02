@@ -273,11 +273,11 @@ export async function getOwnerAgreementById(supabase: any, id: string) {
     supabase.from('owner_payouts').select('*').eq('vehicle_owner_id', agreement.vehicle_owner_id).order('period_start', { ascending: false }).limit(10),
     supabase.from('owner_statements').select('*').eq('vehicle_owner_id', agreement.vehicle_owner_id).order('period_start', { ascending: false }).limit(10),
     supabase.from('agreement_extensions').select('*').eq('owner_agreement_id', id).order('created_at', { ascending: false }),
-    supabase.from('profiles').select('id, full_name, role, designation, signature_url').eq('is_active', true).order('full_name', { ascending: true }),
+    supabase.from('profiles').select('id, full_name, role, designation, nic, address, signature_url').eq('is_active', true).order('full_name', { ascending: true }),
     user?.id
-      ? supabase.from('profiles').select('id, full_name, role, designation, signature_url').eq('id', user.id).maybeSingle()
+      ? supabase.from('profiles').select('id, full_name, role, designation, nic, address, signature_url').eq('id', user.id).maybeSingle()
       : Promise.resolve({ data: null }),
-    supabase.from('company_settings').select('id, company_name, company_seal_url, letterhead_url').limit(1).maybeSingle(),
+    supabase.from('company_settings').select('id, company_name, address, company_seal_url, letterhead_url').limit(1).maybeSingle(),
   ])
 
   const staffList = staffRes.data || []

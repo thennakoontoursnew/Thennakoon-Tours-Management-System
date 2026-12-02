@@ -23,7 +23,7 @@ export default async function AgreementsPage({ searchParams }: PageProps) {
   const params = await searchParams
   const supabase = await createClient()
 
-  const [kpis, userAgreements, ownerAgreements, ownersRes, vehiclesRes, bookingsRes, staffRes, authRes] = await Promise.all([
+  const [kpis, userAgreements, ownerAgreements, ownersRes, vehiclesRes, bookingsRes, staffRes, authRes, csRes] = await Promise.all([
     getAgreementsKPIs(supabase),
     getUserAgreements(supabase),
     getOwnerAgreements(supabase),
@@ -40,6 +40,7 @@ export default async function AgreementsPage({ searchParams }: PageProps) {
       .eq('is_active', true)
       .order('full_name', { ascending: true }),
     supabase.auth.getUser(),
+    supabase.from('company_settings').select('address').limit(1).maybeSingle(),
   ])
 
   const loggedInUserId = authRes.data?.user?.id || null
@@ -69,6 +70,7 @@ export default async function AgreementsPage({ searchParams }: PageProps) {
         bookings={bookingsRes.data || []}
         staffProfiles={staffProfiles}
         currentUserId={loggedInUserId}
+        companyAddress={csRes.data?.address || null}
         initialTab={params.tab === 'owner' ? 'owner' : 'user'}
         initialOpenOwnerModal={params.new_owner === '1'}
         initialOwnerId={preselectedOwnerId}

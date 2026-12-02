@@ -1,7 +1,7 @@
 'use client'
 
 import { useRef, useState } from 'react'
-import { PenTool, Upload, Trash2, Loader2, AlertCircle } from 'lucide-react'
+import { PenTool, Upload, Trash2, Loader2, AlertCircle, Check, RotateCcw } from 'lucide-react'
 import { uploadEntitySignatureAction } from '@/lib/actions/signature-upload-action'
 
 interface SignatureUploadFieldProps {
@@ -9,9 +9,10 @@ interface SignatureUploadFieldProps {
   helperText?: string
   value?: string | null
   onChange: (url: string | null) => void
-  entityFolder: 'owners' | 'customers'
+  entityFolder: 'owners' | 'customers' | 'staff'
   entityId?: string
   compact?: boolean
+  allowDraw?: boolean
 }
 
 export function SignatureUploadField({
@@ -22,10 +23,95 @@ export function SignatureUploadField({
   entityFolder,
   entityId,
   compact = false,
+  allowDraw = false,
 }: SignatureUploadFieldProps) {
   const inputRef = useRef<HTMLInputElement>(null)
+  const canvasRef = useRef<HTMLCanvasElement>(null)
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [drawMode, setDrawMode] = useState(false)
+  const [isDrawing, setIsDrawing] = useState(false)
+  const [hasStrokes, setHasStrokes] = useState(false)
+
+  const getCanvasPoint = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current
+    if (!canvas) return { x: 0, y: 0 }
+    const rect = canvas.getBoundingClientRect()
+    const scaleX = canvas.width / rect.width
+    const scaleY = canvas.height / rect.height
+    return {
+      x: (e.clientX - rect.left) * scaleX,
+      y: (e.clientY - rect.top) * scaleY,
+    }
+  }
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current
+    const ctx = canvas?.getContext('2d')
+    if (!canvas || !ctx) return
+    e.currentTarget.setPointerCapture(e.pointerId)
+    const { x, y } = getCanvasPoint(e)
+    ctx.strokeStyle = '#0f172a'
+    ctx.lineWidth = 2.2
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    ctx.beginPath()
+    ctx.moveTo(x, y)
+    setIsDrawing(true)
+    setHasStrokes(true)
+  }
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!isDrawing) return
+    const ctx = canvasRef.current?.getContext('2d')
+    if (!ctx) return
+    const { x, y } = getCanvasPoint(e)
+    ctx.lineTo(x, y)
+    ctx.stroke()
+  }
+
+  const handlePointerUp = () => {
+    setIsDrawing(false)
+  }
+
+  const handleClearCanvas = () => {
+    const canvas = canvasRef.current
+    const ctx = canvas?.getContext('2d')
+    if (!canvas || !ctx) return
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    setHasStrokes(false)
+  }
+
+  const handleSaveDrawnSignature = async () => {
+    const canvas = canvasRef.current
+    if (!canvas || !hasStrokes || uploading) return
+    setError(null)
+    setUploading(true)
+    try {
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
+      if (!blob) {
+        setError('Could not export drawn signature.')
+        return
+      }
+      const fd = new FormData()
+      fd.append('signature_file', new File([blob], 'drawn-signature.png', { type: 'image/png' }))
+      fd.append('entity_folder', entityFolder)
+      if (entityId) fd.append('entity_id', entityId)
+
+      const res = await uploadEntitySignatureAction(fd)
+      if (res.success && res.signatureUrl) {
+        onChange(res.signatureUrl)
+        setDrawMode(false)
+        setHasStrokes(false)
+      } else {
+        setError(res.error || 'Failed to upload drawn signature.')
+      }
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Upload failed.')
+    } finally {
+      setUploading(false)
+    }
+  }
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -54,8 +140,8 @@ export function SignatureUploadField({
       } else {
         setError(res.error || 'Failed to upload E-signature.')
       }
-    } catch (err: any) {
-      setError(err.message || 'Upload failed.')
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Upload failed.')
     } finally {
       setUploading(false)
       if (inputRef.current) inputRef.current.value = ''
@@ -95,6 +181,26 @@ export function SignatureUploadField({
             <span>{uploading ? 'Uploading...' : value ? 'Replace Signature' : 'Upload E-Signature'}</span>
           </button>
 
+          {allowDraw && (
+            <button
+              type="button"
+              disabled={uploading}
+              onClick={() => {
+                setError(null)
+                setDrawMode((prev) => !prev)
+                setHasStrokes(false)
+              }}
+              className={`px-3 py-1.5 rounded-lg border text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                drawMode
+                  ? 'bg-amber-400 text-slate-950 border-amber-400'
+                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-amber-400'
+              }`}
+            >
+              <PenTool size={13} />
+              <span>{drawMode ? 'Close Pad' : 'Draw Signature'}</span>
+            </button>
+          )}
+
           {value && (
             <button
               type="button"
@@ -116,14 +222,48 @@ export function SignatureUploadField({
         </div>
       )}
 
-      <div className="w-full max-w-xs h-16 rounded-xl bg-white dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-700 flex items-center justify-center p-2 overflow-hidden">
-        {value ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={value} alt="Saved E-Signature" className="max-h-full max-w-full object-contain" />
-        ) : (
-          <span className="text-[11px] text-slate-400">No E-signature uploaded yet</span>
-        )}
-      </div>
+      {allowDraw && drawMode ? (
+        <div className="space-y-2">
+          <canvas
+            ref={canvasRef}
+            width={340}
+            height={110}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            onPointerLeave={handlePointerUp}
+            className="w-full max-w-sm h-28 rounded-xl bg-white border border-dashed border-amber-400 touch-none cursor-crosshair"
+          />
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={uploading || !hasStrokes}
+              onClick={handleClearCanvas}
+              className="px-2.5 py-1 rounded-lg bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-40"
+            >
+              <RotateCcw size={12} /> Clear
+            </button>
+            <button
+              type="button"
+              disabled={uploading || !hasStrokes}
+              onClick={handleSaveDrawnSignature}
+              className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-40"
+            >
+              {uploading ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />}
+              <span>{uploading ? 'Saving...' : 'Use Drawn Signature'}</span>
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="w-full max-w-xs h-16 rounded-xl bg-white dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-700 flex items-center justify-center p-2 overflow-hidden">
+          {value ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={value} alt="Saved E-Signature" className="max-h-full max-w-full object-contain" />
+          ) : (
+            <span className="text-[11px] text-slate-400">No E-signature uploaded yet</span>
+          )}
+        </div>
+      )}
     </div>
   )
 }

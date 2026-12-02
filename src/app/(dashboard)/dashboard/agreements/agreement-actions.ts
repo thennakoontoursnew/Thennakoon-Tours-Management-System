@@ -440,17 +440,57 @@ export async function createOwnerAgreementAction(data: {
       }
     } catch (_) {}
 
-    const { data: callerProfile } = await supabase
-      .from('profiles')
-      .select('id, full_name, role, designation, signature_url')
-      .eq('id', user.id)
-      .maybeSingle()
+    const [{ data: callerProfile }, { data: companySettingsRow }] = await Promise.all([
+      supabase
+        .from('profiles')
+        .select('id, full_name, role, designation, nic, address, signature_url')
+        .eq('id', user.id)
+        .maybeSingle(),
+      supabase.from('company_settings').select('address, default_agreement_location').limit(1).maybeSingle(),
+    ])
 
     const callerRoleTitle = callerProfile?.role
       ? callerProfile.role.replace(/_/g, ' ').replace(/\b\w/g, (l: string) => l.toUpperCase())
       : 'Authorized Officer'
 
     const agrData = data.agreement_data || {}
+    const rawSig = agrData.signatories || {}
+    const defaultOfficeAddress =
+      companySettingsRow?.address || 'No. 146/5A, Dutugamunu Street, Caldera Gardens, Kohuwala.'
+    const resolvedSignatureMode: 'auto' | 'manual' | 'custom' =
+      rawSig.signature_mode === 'auto' || rawSig.signature_mode === 'manual' || rawSig.signature_mode === 'custom'
+        ? rawSig.signature_mode
+        : rawSig.company_rep_signature_url || callerProfile?.signature_url
+        ? 'auto'
+        : 'manual'
+    const resolvedRepSignatureUrl =
+      resolvedSignatureMode === 'manual'
+        ? null
+        : resolvedSignatureMode === 'custom'
+        ? rawSig.custom_signature_url || rawSig.company_rep_signature_url || null
+        : rawSig.saved_signature_url || rawSig.company_rep_signature_url || callerProfile?.signature_url || null
+    const resolvedRepName = rawSig.company_rep_name || callerProfile?.full_name || 'Authorized Officer'
+    const resolvedRepDesignation = rawSig.company_rep_designation || callerProfile?.designation || callerRoleTitle
+    const resolvedRepNic = rawSig.company_rep_nic ?? callerProfile?.nic ?? ''
+    const resolvedRepAddress = rawSig.company_rep_address || callerProfile?.address || defaultOfficeAddress
+    const resolvedSigningLocation = rawSig.signing_location || agrData.signing_location || defaultOfficeAddress
+
+    const normalizedAgreementData = {
+      ...agrData,
+      signing_location: resolvedSigningLocation,
+      signatories: {
+        ...rawSig,
+        company_rep_id: rawSig.company_rep_id || callerProfile?.id || user.id,
+        company_rep_name: resolvedRepName,
+        company_rep_designation: resolvedRepDesignation,
+        company_rep_nic: resolvedRepNic,
+        company_rep_address: resolvedRepAddress,
+        signature_mode: resolvedSignatureMode,
+        include_company_signature: resolvedSignatureMode !== 'manual' && Boolean(resolvedRepSignatureUrl),
+        company_rep_signature_url: resolvedRepSignatureUrl,
+        signing_location: resolvedSigningLocation,
+      },
+    }
     let linkedVehicle: {
       monthly_km_quota?: number | null
       allowed_km_per_day?: number | null
@@ -521,15 +561,18 @@ export async function createOwnerAgreementAction(data: {
       bank_name: agrData.bank_details?.bank_name || '',
       bank_branch: agrData.bank_details?.bank_branch || '',
       bank_account_no: agrData.bank_details?.bank_account_number || '',
-      company_rep_name: agrData.signatories?.company_rep_name || callerProfile?.full_name || 'Authorized Officer',
-      company_rep_designation: agrData.signatories?.company_rep_designation || callerProfile?.designation || callerRoleTitle,
-      company_rep_nic: agrData.signatories?.company_rep_nic || '',
-      company_witness_name: agrData.signatories?.company_witness_name || '',
-      company_witness_nic: agrData.signatories?.company_witness_nic || '',
-      owner_witness_name: agrData.signatories?.owner_witness_name || '',
-      owner_witness_nic: agrData.signatories?.owner_witness_nic || '',
-      owner_witness_address: agrData.signatories?.owner_witness_address || '',
-      owner_witness_phone: agrData.signatories?.owner_witness_contact || '',
+      company_rep_name: resolvedRepName,
+      company_rep_designation: resolvedRepDesignation,
+      company_rep_nic: resolvedRepNic,
+      company_rep_address: resolvedRepAddress,
+      signing_location: resolvedSigningLocation,
+      execution_location: resolvedSigningLocation,
+      company_witness_name: rawSig.company_witness_name || '',
+      company_witness_nic: rawSig.company_witness_nic || '',
+      owner_witness_name: rawSig.owner_witness_name || '',
+      owner_witness_nic: rawSig.owner_witness_nic || '',
+      owner_witness_address: rawSig.owner_witness_address || '',
+      owner_witness_phone: rawSig.owner_witness_contact || '',
       special_remarks: agrData.special_remarks || data.special_conditions || '',
     }
 
@@ -560,7 +603,8 @@ export async function createOwnerAgreementAction(data: {
         monthly_km_quota: resolvedMonthlyKmQuota,
         allowed_km_per_day: resolvedAllowedKmPerDay,
         extra_km_charge: resolvedExtraKmCharge,
-        agreement_data: data.agreement_data || {},
+        company_signed_by: normalizedAgreementData.signatories.company_rep_id,
+        agreement_data: normalizedAgreementData,
         rendered_sections_snapshot: resolvedOwnerSections,
         rendered_content_snapshot: renderedOwnerSnapshot,
         status: 'active',
