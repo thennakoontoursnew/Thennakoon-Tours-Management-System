@@ -7,13 +7,21 @@ import {
   type RichTextAlign,
 } from '@/lib/agreements/rich-text-utils'
 
+export const DEFAULT_PDF_LINE_HEIGHT = 4.6
+const DEFAULT_PARAGRAPH_SPACING = 2.8
+const DEFAULT_LIST_ITEM_SPACING = 2.6
+const DEFAULT_SUB_LIST_ITEM_SPACING = 1.9
+const HEADING_SPACING_BEFORE = 2.4
+const HEADING_SPACING_AFTER = 1.8
+
 export interface DrawRichPdfOptions {
   x: number
   startY: number
   maxWidth: number
-  lineHeight: number
+  lineHeight?: number
   blockSpacing?: number
   listItemSpacing?: number
+  subListItemSpacing?: number
   fontSize?: number
   textColor?: [number, number, number]
   fontFamily?: 'helvetica' | 'times' | 'courier'
@@ -223,6 +231,7 @@ interface PreparedPdfBlock {
   lines: WrappedLine[]
   isHeading: boolean
   contentHeight: number
+  spacingBefore: number
   spacingAfter: number
   blockHeight: number
 }
@@ -250,21 +259,35 @@ function preparePdfBlockLayouts(
   blocks: PdfRichBlock[],
   options: Pick<
     DrawRichPdfOptions,
-    'x' | 'maxWidth' | 'lineHeight' | 'blockSpacing' | 'listItemSpacing' | 'fontSize' | 'fontFamily'
+    | 'x'
+    | 'maxWidth'
+    | 'lineHeight'
+    | 'blockSpacing'
+    | 'listItemSpacing'
+    | 'subListItemSpacing'
+    | 'fontSize'
+    | 'fontFamily'
   >
 ): PreparedPdfBlock[] {
   const fontFamily = options.fontFamily || 'helvetica'
-  const blockSpacing = options.blockSpacing ?? 3.5
-  const listItemSpacing = options.listItemSpacing ?? 1.8
-  const prepared: PreparedPdfBlock[] = []
+  const lineHeight = options.lineHeight ?? DEFAULT_PDF_LINE_HEIGHT
+  const blockSpacing = options.blockSpacing ?? DEFAULT_PARAGRAPH_SPACING
+  const listItemSpacing = options.listItemSpacing ?? DEFAULT_LIST_ITEM_SPACING
+  const subListItemSpacing = options.subListItemSpacing ?? DEFAULT_SUB_LIST_ITEM_SPACING
 
-  for (let bIdx = 0; bIdx < blocks.length; bIdx++) {
-    const block = blocks[bIdx]
-    const nextBlock = blocks[bIdx + 1]
+  const renderable: Array<{
+    block: PdfRichBlock
+    isList: boolean
+    levelOffset: number
+    orderedLabel: string
+    drawX: number
+    availWidth: number
+    blockAlign: RichTextAlign
+    lines: WrappedLine[]
+  }> = []
+
+  for (const block of blocks) {
     const isList = block.type === 'bullet_item' || block.type === 'ordered_item'
-    const isNextSameListType =
-      Boolean(nextBlock) && (nextBlock.type === 'bullet_item' || nextBlock.type === 'ordered_item')
-
     const levelOffset = (block.indentLevel || 0) * 7
     const orderedLabel =
       block.type === 'ordered_item' ? formatOrderedListLabel(block.index, block.listType) : ''
@@ -287,28 +310,50 @@ function preparePdfBlockLayouts(
     const lines = tokenizeSegmentsForLines(doc, block.segments, availWidth, fontFamily, options.fontSize)
     if (lines.length === 0) continue
 
-    const isLast = bIdx === blocks.length - 1
-    const spacingAfter = isLast ? 0 : isList && isNextSameListType ? listItemSpacing : blockSpacing
-    const contentHeight = lines.length * options.lineHeight
-    const blockHeight = contentHeight + spacingAfter
-    const isHeading = isBlockHeading(block, lines, Boolean(nextBlock))
-
-    prepared.push({
+    renderable.push({
       block,
+      isList,
       levelOffset,
       orderedLabel,
       drawX,
       availWidth,
       blockAlign,
       lines,
-      isHeading,
-      contentHeight,
-      spacingAfter,
-      blockHeight,
     })
   }
 
-  return prepared
+  return renderable.map((item, idx) => {
+    const isFirst = idx === 0
+    const isLast = idx === renderable.length - 1
+    const isHeading = isBlockHeading(item.block, item.lines, !isLast)
+    const spacingBefore = isHeading && !isFirst ? HEADING_SPACING_BEFORE : 0
+    const spacingAfter = isLast
+      ? 0
+      : isHeading
+      ? HEADING_SPACING_AFTER
+      : item.isList
+      ? (item.block.indentLevel || 0) > 0
+        ? subListItemSpacing
+        : listItemSpacing
+      : blockSpacing
+    const contentHeight = item.lines.length * lineHeight
+    const blockHeight = contentHeight + spacingAfter
+
+    return {
+      block: item.block,
+      levelOffset: item.levelOffset,
+      orderedLabel: item.orderedLabel,
+      drawX: item.drawX,
+      availWidth: item.availWidth,
+      blockAlign: item.blockAlign,
+      lines: item.lines,
+      isHeading,
+      contentHeight,
+      spacingBefore,
+      spacingAfter,
+      blockHeight,
+    }
+  })
 }
 
 /**
@@ -320,13 +365,25 @@ export function measureFirstRichPdfBlockHeight(
   input: string | PdfRichBlock[],
   options: Pick<
     DrawRichPdfOptions,
-    'x' | 'maxWidth' | 'lineHeight' | 'blockSpacing' | 'listItemSpacing' | 'fontSize' | 'fontFamily'
+    | 'x'
+    | 'maxWidth'
+    | 'lineHeight'
+    | 'blockSpacing'
+    | 'listItemSpacing'
+    | 'subListItemSpacing'
+    | 'fontSize'
+    | 'fontFamily'
   >
 ): number {
   const blocks = typeof input === 'string' ? parseRichContentToPdfBlocks(input) : input
   if (!blocks || blocks.length === 0) return 0
   const prepared = preparePdfBlockLayouts(doc, blocks.slice(0, 2), options)
-  return prepared[0]?.contentHeight ?? 0
+  const first = prepared[0]
+  if (!first) return 0
+  if (first.isHeading && prepared[1]) {
+    return first.blockHeight + prepared[1].contentHeight
+  }
+  return first.contentHeight
 }
 
 /**
@@ -343,10 +400,11 @@ export function drawRichPdfBlocks(
   if (!blocks || blocks.length === 0) return options.startY
 
   const fontFamily = options.fontFamily || 'helvetica'
+  const lineHeight = options.lineHeight ?? DEFAULT_PDF_LINE_HEIGHT
   const textColor = options.textColor || [30, 41, 59]
   const topMargin = options.topMarginOnNewPage ?? 20
   const usablePageHeight = options.pageBottomY
-    ? Math.max(options.lineHeight * 2, options.pageBottomY - topMargin)
+    ? Math.max(lineHeight * 2, options.pageBottomY - topMargin)
     : Infinity
 
   if (options.fontSize) {
@@ -367,7 +425,7 @@ export function drawRichPdfBlocks(
   }
 
   const ensureLineSpace = () => {
-    if (options.pageBottomY && y + options.lineHeight > options.pageBottomY) {
+    if (options.pageBottomY && y + lineHeight > options.pageBottomY) {
       triggerPageBreak()
     }
   }
@@ -375,6 +433,9 @@ export function drawRichPdfBlocks(
   for (let pIdx = 0; pIdx < prepared.length; pIdx++) {
     const item = prepared[pIdx]
     const nextItem = prepared[pIdx + 1]
+    const atFreshPageTop = Boolean(options.pageBottomY && y <= topMargin + 0.01)
+    const effectiveBefore = atFreshPageTop ? 0 : item.spacingBefore
+    let didBreakBeforeBlock = false
 
     if (options.pageBottomY) {
       // Keep headings paired with at least the full opening paragraph / clause item below them
@@ -382,20 +443,28 @@ export function drawRichPdfBlocks(
         item.isHeading && nextItem ? item.blockHeight + nextItem.contentHeight : item.blockHeight
 
       if (item.isHeading && nextItem && requiredWithFollowing <= usablePageHeight) {
-        if (y + requiredWithFollowing > options.pageBottomY) {
+        if (y + effectiveBefore + requiredWithFollowing > options.pageBottomY) {
           triggerPageBreak()
+          didBreakBeforeBlock = true
         }
       } else if (item.blockHeight <= usablePageHeight) {
-        if (y + item.blockHeight > options.pageBottomY) {
+        if (y + effectiveBefore + item.blockHeight > options.pageBottomY) {
           triggerPageBreak()
+          didBreakBeforeBlock = true
         }
       } else if (item.contentHeight <= usablePageHeight) {
-        if (y + item.contentHeight > options.pageBottomY) {
+        if (y + effectiveBefore + item.contentHeight > options.pageBottomY) {
           triggerPageBreak()
+          didBreakBeforeBlock = true
         }
-      } else {
-        ensureLineSpace()
+      } else if (y + effectiveBefore + lineHeight > options.pageBottomY) {
+        triggerPageBreak()
+        didBreakBeforeBlock = true
       }
+    }
+
+    if (!didBreakBeforeBlock) {
+      y += effectiveBefore
     }
 
     doc.setTextColor(textColor[0], textColor[1], textColor[2])
@@ -426,7 +495,7 @@ export function drawRichPdfBlocks(
         textColor
       )
 
-      y += options.lineHeight
+      y += lineHeight
     }
 
     if (pIdx < prepared.length - 1) {

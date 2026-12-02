@@ -105,11 +105,30 @@ body {
   margin: 0;
 }
 
+.rich-legal-content {
+  line-height: 1.55;
+}
+
+.rich-legal-content > :first-child {
+  margin-top: 0;
+}
+
+.rich-legal-content > :last-child {
+  margin-bottom: 0;
+}
+
+.rich-legal-content p {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
 .rich-legal-content ul,
 .rich-clause-editor ul {
   list-style-type: disc;
   padding-left: 1.5rem;
   margin-left: 0;
+  margin-top: 0;
+  margin-bottom: 0;
 }
 
 .rich-legal-content ol,
@@ -117,6 +136,16 @@ body {
   list-style-type: decimal;
   padding-left: 1.5rem;
   margin-left: 0;
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+.rich-legal-content p + p,
+.rich-legal-content p + ol,
+.rich-legal-content p + ul,
+.rich-legal-content ol + p,
+.rich-legal-content ul + p {
+  margin-top: 0.65rem;
 }
 
 .rich-legal-content ol ol,
@@ -128,7 +157,7 @@ body {
 .rich-clause-editor ol ul,
 .rich-clause-editor ul ol {
   padding-left: 1.5rem !important;
-  margin-top: 0.25rem;
+  margin-top: 0.4rem;
   margin-bottom: 0.25rem;
 }
 
@@ -168,15 +197,30 @@ body {
 }
 
 .rich-legal-content li > p,
+.rich-legal-content li p,
 .rich-clause-editor li > p {
   margin-top: 0 !important;
   margin-bottom: 0 !important;
 }
 
+.rich-legal-content li + li {
+  margin-top: 0.55rem;
+}
+
+.rich-legal-content ol ol li + li,
+.rich-legal-content ol ul li + li,
+.rich-legal-content ul ol li + li,
+.rich-legal-content ul ul li + li {
+  margin-top: 0.4rem;
+}
+
 .rich-legal-content ol + ol,
 .rich-legal-content ul + ul,
 .rich-legal-content ol + ul,
-.rich-legal-content ul + ol,
+.rich-legal-content ul + ol {
+  margin-top: 0.55rem;
+}
+
 .rich-clause-editor ol + ol,
 .rich-clause-editor ul + ul,
 .rich-clause-editor ol + ul,
@@ -229,8 +273,41 @@ body {
   }
 
   .rich-legal-content {
+    line-height: 1.55 !important;
     orphans: 3;
     widows: 3;
+  }
+
+  .rich-legal-content p + p,
+  .rich-legal-content p + ol,
+  .rich-legal-content p + ul,
+  .rich-legal-content ol + p,
+  .rich-legal-content ul + p {
+    margin-top: 0.65rem !important;
+  }
+
+  .rich-legal-content ol + ol,
+  .rich-legal-content ul + ul,
+  .rich-legal-content ol + ul,
+  .rich-legal-content ul + ol {
+    margin-top: 0.55rem !important;
+  }
+
+  .rich-legal-content li + li {
+    margin-top: 0.55rem !important;
+  }
+
+  .rich-legal-content ol ol li + li,
+  .rich-legal-content ol ul li + li,
+  .rich-legal-content ul ol li + li,
+  .rich-legal-content ul ul li + li {
+    margin-top: 0.4rem !important;
+  }
+
+  .rich-legal-content li > p,
+  .rich-legal-content li p {
+    margin-top: 0 !important;
+    margin-bottom: 0 !important;
   }
 
   .rich-legal-content p,
@@ -251,7 +328,7 @@ body {
   .rich-legal-content ul ol,
   .rich-legal-content ol ol ol {
     padding-left: 1.5rem !important;
-    margin-top: 0.25rem !important;
+    margin-top: 0.4rem !important;
     margin-bottom: 0.25rem !important;
   }
 

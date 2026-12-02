@@ -21,7 +21,19 @@ import {
   resolveAgreementPermittedDrivers,
   resolveUserAgreementExecutionBlock,
 } from '@/lib/agreements/schedule-utils'
-import { drawRichPdfBlocks, measureFirstRichPdfBlockHeight } from './pdf-rich-text'
+import {
+  DEFAULT_PDF_LINE_HEIGHT,
+  drawRichPdfBlocks,
+  measureFirstRichPdfBlockHeight,
+} from './pdf-rich-text'
+
+const AGREEMENT_BODY_TYPOGRAPHY = {
+  lineHeight: DEFAULT_PDF_LINE_HEIGHT,
+  blockSpacing: 2.8,
+  listItemSpacing: 2.6,
+  subListItemSpacing: 1.9,
+  fontSize: 9.2,
+} as const
 
 /**
  * Normalizes non-WinAnsi symbols (like checkboxes & horizontal ellipsis)
@@ -259,10 +271,7 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
         const firstBlockHeight = measureFirstRichPdfBlockHeight(doc, resolvedSecBody, {
           x: marginLeft,
           maxWidth: contentWidth,
-          lineHeight: 4.7,
-          blockSpacing: 2.4,
-          listItemSpacing: 1.4,
-          fontSize: 9.2,
+          ...AGREEMENT_BODY_TYPOGRAPHY,
         })
         if (firstBlockHeight > 0) {
           const usableHeight = Math.max(24, pageBottomY - topMarginOnNewPage)
@@ -412,16 +421,13 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
           x: marginLeft,
           startY: currentY,
           maxWidth: contentWidth,
-          lineHeight: 4.7,
-          blockSpacing: 2.4,
-          listItemSpacing: 1.4,
-          fontSize: 9.2,
+          ...AGREEMENT_BODY_TYPOGRAPHY,
           textColor: [30, 41, 59],
           pageBottomY,
           topMarginOnNewPage,
         })
       }
-      currentY += 3.5
+      currentY += 4.2
     }
   } else {
     const terms = [
@@ -435,9 +441,7 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
       x: marginLeft,
       startY: currentY,
       maxWidth: contentWidth,
-      lineHeight: 4.7,
-      blockSpacing: 2.4,
-      fontSize: 9.2,
+      ...AGREEMENT_BODY_TYPOGRAPHY,
       textColor: [30, 41, 59],
       pageBottomY,
       topMarginOnNewPage,
@@ -654,9 +658,7 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
         x: marginLeft,
         startY: attY,
         maxWidth: contentWidth,
-        lineHeight: 4.8,
-        blockSpacing: 2.2,
-        fontSize: 9.2,
+        ...AGREEMENT_BODY_TYPOGRAPHY,
         textColor: [15, 23, 42],
         pageBottomY,
         topMarginOnNewPage,

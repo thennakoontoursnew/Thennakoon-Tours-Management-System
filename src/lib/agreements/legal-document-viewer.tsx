@@ -350,7 +350,7 @@ export function LegalDocumentViewer({
     const hasExplicitSignatories = sorted.some((s) => isSignatoriesHeader(s.title, s.is_signatories))
 
     return (
-      <div className="space-y-5 text-justify leading-[1.6] font-serif text-[14.5px] text-slate-900">
+      <div className="space-y-5 text-justify leading-[1.55] font-serif text-[14.5px] text-slate-900">
         {sorted.map((sec, sIdx) => {
           const isSignatories = isSignatoriesHeader(sec.title, sec.is_signatories)
           const isSchedule = isScheduleSectionTitle(sec.title, sec.is_schedule)
@@ -425,7 +425,7 @@ export function LegalDocumentViewer({
   })
 
   return (
-    <div className="space-y-5 text-justify leading-[1.6] font-serif text-[14.5px] text-slate-900">
+    <div className="space-y-5 text-justify leading-[1.55] font-serif text-[14.5px] text-slate-900">
       {rawSections.map((section, sIdx) => {
         const trimmed = section.trim()
         if (!trimmed) return null
@@ -597,7 +597,7 @@ function renderSectionBody(
     const safeHtml = sanitizeRichHtml(body).replace(/\*\*([^*<>]+)\*\*/g, '<b>$1</b>')
     return (
       <div
-        className={`rich-legal-content space-y-1.5 [&_ul]:list-disc [&_ul]:pl-6 [&_ul]:my-1 [&_ol]:pl-6 [&_ol]:my-1 [&_ol_ol]:pl-6 [&_ul_ul]:pl-6 [&_ol_ol_ol]:pl-6 [&_li]:my-0.5 [&_li>p]:my-0 [&_li_p]:my-0 [&_p]:my-1.5 [&_p:first-child]:mt-0 [&_p:last-child]:mb-0 [&_b]:font-bold [&_strong]:font-bold ${
+        className={`rich-legal-content leading-[1.55] [&_ul]:list-disc [&_ul]:pl-6 [&_ol]:pl-6 [&_ol_ol]:pl-6 [&_ul_ul]:pl-6 [&_ol_ol_ol]:pl-6 [&_li>p]:my-0 [&_li_p]:my-0 [&_b]:font-bold [&_strong]:font-bold ${
           isSchedule
             ? 'my-2 p-3 bg-slate-50 border border-slate-300 rounded font-sans text-[12.5px] avoid-break [break-inside:avoid] [page-break-inside:avoid]'
             : 'text-justify'
@@ -614,61 +614,71 @@ function renderParagraphs(text: string) {
   if (!text) return null
   const paragraphs = text.split(/\n\n+/)
 
-  return paragraphs.map((para, pIdx) => {
-    const trimmedPara = para.trim()
-    if (!trimmedPara) return null
+  const rendered = paragraphs
+    .map((para, pIdx) => {
+      const trimmedPara = para.trim()
+      if (!trimmedPara) return null
 
-    // Main Title #
-    if (trimmedPara.startsWith('# ')) {
+      // Main Title #
+      if (trimmedPara.startsWith('# ')) {
+        return (
+          <h1
+            key={pIdx}
+            className="font-sans font-black text-center uppercase tracking-wide text-base text-slate-900 border-b-2 border-slate-900 pb-2 mb-3 [break-after:avoid] [page-break-after:avoid]"
+          >
+            {trimmedPara.slice(2).trim()}
+          </h1>
+        )
+      }
+
+      // List items (e.g. Schedule rows or bullet points)
+      if (trimmedPara.includes('\n- ') || trimmedPara.startsWith('- ') || trimmedPara.startsWith('• ')) {
+        const items = trimmedPara.split(/\n[-•]\s*/).filter(Boolean)
+        return (
+          <div
+            key={pIdx}
+            className="my-2 p-3 bg-slate-50 border border-slate-300 rounded font-sans text-[12.5px] leading-[1.55] space-y-1.5 avoid-break [break-inside:avoid] [page-break-inside:avoid]"
+          >
+            {items.map((item, iIdx) => (
+              <div key={iIdx} className="flex gap-2">
+                <span className="text-slate-400 font-bold">•</span>
+                <div>{renderInlineFormatting(item.trim())}</div>
+              </div>
+            ))}
+          </div>
+        )
+      }
+
+      // Indented parties block or preamble
+      if (trimmedPara.startsWith('1. ') || trimmedPara.startsWith('2. ')) {
+        return (
+          <div
+            key={pIdx}
+            className="pl-4 border-l-2 border-slate-300 leading-[1.55] avoid-break [break-inside:avoid] [page-break-inside:avoid]"
+          >
+            <p>{renderInlineFormatting(trimmedPara)}</p>
+          </div>
+        )
+      }
+
       return (
-        <h1
+        <p
           key={pIdx}
-          className="font-sans font-black text-center uppercase tracking-wide text-base text-slate-900 border-b-2 border-slate-900 pb-2 mb-3 [break-after:avoid] [page-break-after:avoid]"
+          className="text-justify leading-[1.55] avoid-break [break-inside:avoid] [page-break-inside:avoid]"
         >
-          {trimmedPara.slice(2).trim()}
-        </h1>
+          {renderInlineFormatting(trimmedPara)}
+        </p>
       )
-    }
+    })
+    .filter(Boolean)
 
-    // List items (e.g. Schedule rows or bullet points)
-    if (trimmedPara.includes('\n- ') || trimmedPara.startsWith('- ') || trimmedPara.startsWith('• ')) {
-      const items = trimmedPara.split(/\n[-•]\s*/).filter(Boolean)
-      return (
-        <div
-          key={pIdx}
-          className="my-2 p-3 bg-slate-50 border border-slate-300 rounded font-sans text-[12.5px] space-y-1 avoid-break [break-inside:avoid] [page-break-inside:avoid]"
-        >
-          {items.map((item, iIdx) => (
-            <div key={iIdx} className="flex gap-2">
-              <span className="text-slate-400 font-bold">•</span>
-              <div>{renderInlineFormatting(item.trim())}</div>
-            </div>
-          ))}
-        </div>
-      )
-    }
+  if (rendered.length === 0) return null
 
-    // Indented parties block or preamble
-    if (trimmedPara.startsWith('1. ') || trimmedPara.startsWith('2. ')) {
-      return (
-        <div
-          key={pIdx}
-          className="pl-4 border-l-2 border-slate-300 my-2 avoid-break [break-inside:avoid] [page-break-inside:avoid]"
-        >
-          <p>{renderInlineFormatting(trimmedPara)}</p>
-        </div>
-      )
-    }
-
-    return (
-      <p
-        key={pIdx}
-        className="text-justify my-2 avoid-break [break-inside:avoid] [page-break-inside:avoid]"
-      >
-        {renderInlineFormatting(trimmedPara)}
-      </p>
-    )
-  })
+  return (
+    <div className="space-y-2.5 leading-[1.55] text-justify">
+      {rendered}
+    </div>
+  )
 }
 
 function renderInlineFormatting(text: string): React.ReactNode {
