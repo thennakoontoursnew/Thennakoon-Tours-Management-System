@@ -80,6 +80,279 @@ export function formatOrderedListLabel(
   return `${safeIndex}.`
 }
 
+function isEmptyRichFragment(fragment: string): boolean {
+  const withoutTagsAndNbsp = fragment
+    .replace(/<br\s*\/?>/gi, '')
+    .replace(/<\/?(?:p|b|strong|i|em|u|span)\b[^>]*>/gi, '')
+    .replace(/&nbsp;|&#160;/gi, ' ')
+    .replace(/[\s\u200B-\u200D\uFEFF]/g, '')
+  return withoutTagsAndNbsp.length === 0
+}
+
+function unwrapListsFromParagraphs(html: string): string {
+  const tokenRe = /<[^>]+>|[^<]+/g
+  const out: string[] = []
+  let openParagraphTag: string | null = null
+  let paraSegmentBuf: string[] = []
+  let hasSeenListInsideParagraph = false
+  let listDepth = 0
+
+  const flushParagraphSegment = (trimMode: 'leading' | 'trailing' | 'both') => {
+    if (!openParagraphTag) return
+    let body = paraSegmentBuf.join('')
+    paraSegmentBuf = []
+    if (isEmptyRichFragment(body)) {
+      if (!hasSeenListInsideParagraph && /<br\b/i.test(body)) {
+        out.push(`${openParagraphTag}<br /></p>`)
+      }
+      return
+    }
+    if (trimMode === 'trailing' || trimMode === 'both') {
+      body = body.replace(/(?:\s|&nbsp;|&#160;|<br\s*\/?>)+$/gi, '')
+    }
+    if (trimMode === 'leading' || trimMode === 'both') {
+      body = body.replace(/^(?:\s|&nbsp;|&#160;|<br\s*\/?>)+/gi, '')
+    }
+    if (!isEmptyRichFragment(body)) {
+      out.push(`${openParagraphTag}${body}</p>`)
+    }
+  }
+
+  let match: RegExpExecArray | null
+  while ((match = tokenRe.exec(html)) !== null) {
+    const token = match[0]
+    if (token.startsWith('<')) {
+      const tagMatch = token.match(/^<(\/)?([a-z0-9]+)\b/i)
+      const isClose = Boolean(tagMatch?.[1])
+      const tag = (tagMatch?.[2] || '').toLowerCase()
+
+      if (listDepth > 0) {
+        if ((tag === 'ol' || tag === 'ul') && !isClose) {
+          listDepth += 1
+        } else if ((tag === 'ol' || tag === 'ul') && isClose) {
+          listDepth = Math.max(0, listDepth - 1)
+        }
+        out.push(token)
+        continue
+      }
+
+      if (tag === 'p' && !isClose) {
+        if (openParagraphTag) {
+          flushParagraphSegment('both')
+        }
+        openParagraphTag = token
+        paraSegmentBuf = []
+        hasSeenListInsideParagraph = false
+        continue
+      }
+
+      if (tag === 'p' && isClose) {
+        if (openParagraphTag) {
+          flushParagraphSegment(hasSeenListInsideParagraph ? 'leading' : 'both')
+          openParagraphTag = null
+          hasSeenListInsideParagraph = false
+        }
+        continue
+      }
+
+      if ((tag === 'ol' || tag === 'ul') && !isClose) {
+        if (openParagraphTag) {
+          flushParagraphSegment('trailing')
+          hasSeenListInsideParagraph = true
+        }
+        listDepth += 1
+        out.push(token)
+        continue
+      }
+    }
+
+    if (listDepth === 0 && openParagraphTag) {
+      paraSegmentBuf.push(token)
+    } else {
+      out.push(token)
+    }
+  }
+
+  if (openParagraphTag) {
+    flushParagraphSegment(hasSeenListInsideParagraph ? 'leading' : 'both')
+  }
+
+  return out.join('')
+}
+
+function stripListAdjacentSpacers(html: string): string {
+  // Remove non-list completely empty paragraphs anywhere (`<p></p>`, `<p>&nbsp;</p>` without `<br>`)
+  let result = html.replace(
+    /<p\b[^>]*>((?:(?!(?:<\/?p|<\/?(?:ul|ol|li)|<br)\b)[\s\S])*?)<\/p>/gi,
+    (full, inner) => (isEmptyRichFragment(inner) ? '' : full)
+  )
+
+  // Iteratively collapse spacer `<p><br /></p>` or bare `<br />` directly before or after any `<ul>` / `<ol>`
+  let prev = ''
+  while (result !== prev) {
+    prev = result
+    result = result
+      .replace(/(<\/(?:ol|ul)>)(?:\s|&nbsp;|&#160;|<br\s*\/?>)+/gi, '$1')
+      .replace(
+        /(<\/(?:ol|ul)>)\s*<p\b[^>]*>((?:(?!(?:<\/?p|<\/?(?:ul|ol|li))\b)[\s\S])*?)<\/p>/gi,
+        (full, closeTag, paraInner) => (isEmptyRichFragment(paraInner) ? closeTag : full)
+      )
+      .replace(/(?:\s|&nbsp;|&#160;|<br\s*\/?>)+(<(?:ol|ul)\b)/gi, '$1')
+      .replace(
+        /<p\b[^>]*>((?:(?!(?:<\/?p|<\/?(?:ul|ol|li))\b)[\s\S])*?)<\/p>\s*(<(?:ol|ul)\b)/gi,
+        (full, paraInner, openTag) => (isEmptyRichFragment(paraInner) ? openTag : full)
+      )
+  }
+
+  return result
+}
+
+function mergeStyleStrings(primaryAttrs: string, fallbackAttrs: string): string {
+  const extractAlign = (attrs: string) => {
+    const m = attrs.match(/style\s*=\s*"([^"]*)"/i)
+    return m ? m[1] : ''
+  }
+  const primaryStyle = extractAlign(primaryAttrs)
+  const fallbackStyle = extractAlign(fallbackAttrs)
+  if (!primaryStyle) return fallbackAttrs
+  if (!fallbackStyle) return primaryAttrs
+  const merged = `${fallbackStyle.replace(/;\s*$/, '')}; ${primaryStyle}`
+  return ` style="${merged}"`
+}
+
+function cleanListItemContents(html: string): string {
+  let result = html
+  let prev = ''
+  while (result !== prev) {
+    prev = result
+    // Strip empty spacer `<p>` inside list items before `</li>`, after `<li>`, or before nested lists
+    result = result
+      .replace(/(<li\b[^>]*>)(?:\s|&nbsp;|&#160;|<br\s*\/?>)+/gi, '$1')
+      .replace(
+        /(<li\b[^>]*>)\s*<p\b[^>]*>((?:(?!(?:<\/?p|<\/?(?:ul|ol|li))\b)[\s\S])*?)<\/p>/gi,
+        (full, liOpen, paraInner) => (isEmptyRichFragment(paraInner) ? liOpen : full)
+      )
+      .replace(/(?:\s|&nbsp;|&#160;|<br\s*\/?>)+(<\/li>|<(?:ul|ol)\b)/gi, '$1')
+      .replace(
+        /<p\b[^>]*>((?:(?!(?:<\/?p|<\/?(?:ul|ol|li))\b)[\s\S])*?)<\/p>\s*(<\/li>|<(?:ul|ol)\b)/gi,
+        (full, paraInner, tail) => (isEmptyRichFragment(paraInner) ? tail : full)
+      )
+  }
+
+  // Unwrap single-paragraph `<p>` inside `<li>` so `<p>` vertical margins never double item spacing
+  result = result.replace(
+    /<li([^>]*)><p([^>]*)>((?:(?!(?:<\/?p|<\/?(?:ul|ol|li))\b)[\s\S])*)<\/p>(\s*(?:<(?:ul|ol)\b|<\/li>))/gi,
+    (_full, liAttrs: string, pAttrs: string, inner: string, tail: string) => {
+      const mergedAttrs = liAttrs.trim() && pAttrs.trim()
+        ? mergeStyleStrings(liAttrs, pAttrs)
+        : liAttrs.trim()
+          ? liAttrs
+          : pAttrs
+      return `<li${mergedAttrs}>${inner.trim()}${tail}`
+    }
+  )
+
+  return result
+}
+
+function mergeContinuingOrderedLists(html: string): string {
+  const tokenRe = /<\/?(?:ol|ul|li)\b[^>]*>/gi
+  const out: string[] = []
+  const listStack: Array<{
+    tag: 'ol' | 'ul'
+    attrs: string
+    listType: OrderedListStyleType
+    start: number
+    topLiCount: number
+  }> = []
+
+  let cursor = 0
+  let match: RegExpExecArray | null
+  while ((match = tokenRe.exec(html)) !== null) {
+    const token = match[0]
+    const idx = match.index
+    if (idx > cursor) {
+      out.push(html.slice(cursor, idx))
+    }
+    cursor = idx + token.length
+
+    const parsed = token.match(/^<(\/)?(ol|ul|li)\b([^>]*)>$/i)
+    if (!parsed) {
+      out.push(token)
+      continue
+    }
+    const isClose = Boolean(parsed[1])
+    const tag = parsed[2].toLowerCase() as 'ol' | 'ul' | 'li'
+    const attrs = parsed[3] || ''
+
+    if (tag === 'li') {
+      if (!isClose && listStack.length > 0) {
+        listStack[listStack.length - 1].topLiCount += 1
+      }
+      out.push(token)
+      continue
+    }
+
+    if (!isClose) {
+      const olInfo = tag === 'ol' ? extractOlAttributes(attrs) : { listType: '1' as OrderedListStyleType, start: 1 }
+      listStack.push({
+        tag,
+        attrs,
+        listType: olInfo.listType,
+        start: olInfo.start,
+        topLiCount: 0,
+      })
+      out.push(token)
+      continue
+    }
+
+    // Closing </ol> or </ul>
+    const top = listStack[listStack.length - 1]
+    if (tag === 'ol' && top && top.tag === 'ol') {
+      const rest = html.slice(cursor)
+      const nextOlMatch = rest.match(/^\s*<ol\b([^>]*)>/i)
+      if (nextOlMatch) {
+        const nextAttrs = nextOlMatch[1] || ''
+        const hasExplicitStart = /\bstart\s*=/i.test(nextAttrs)
+        const nextInfo = extractOlAttributes(nextAttrs)
+        const prevLayoutKey = buildSafeBlockAttributes(extractSafeBlockLayout(top.attrs))
+        const nextLayoutKey = buildSafeBlockAttributes(extractSafeBlockLayout(nextAttrs))
+        const layoutCompatible = !nextLayoutKey || prevLayoutKey === nextLayoutKey
+
+        if (
+          hasExplicitStart &&
+          nextInfo.listType === top.listType &&
+          nextInfo.start === top.start + top.topLiCount &&
+          layoutCompatible
+        ) {
+          // Stitch continuing <ol> items directly into the open list
+          cursor += nextOlMatch[0].length
+          tokenRe.lastIndex = cursor
+          continue
+        }
+      }
+    }
+
+    if (listStack.length > 0) {
+      listStack.pop()
+    }
+    out.push(token)
+  }
+
+  if (cursor < html.length) {
+    out.push(html.slice(cursor))
+  }
+
+  return out.join('')
+}
+
+function cleanRichListHtml(html: string): string {
+  const unwrapped = unwrapListsFromParagraphs(html)
+  const despaced = stripListAdjacentSpacers(unwrapped)
+  const cleanedItems = cleanListItemContents(despaced)
+  return mergeContinuingOrderedLists(cleanedItems)
+}
+
 function extractOlAttributes(attrs: string): {
   listType: OrderedListStyleType
   hasExplicitType: boolean
@@ -96,21 +369,27 @@ function extractOlAttributes(attrs: string): {
   const styleVal = (styleMatch?.[1] || '').toLowerCase()
   const hasListStyleProp = /list-style-type\s*:/.test(styleVal)
 
-  if (explicitTypeRaw === '1' || explicitTypeRaw === 'A' || explicitTypeRaw === 'a' || explicitTypeRaw === 'i') {
-    return { listType: explicitTypeRaw, hasExplicitType: true, hasStyle: hasListStyleProp, start }
-  }
-
+  // CSS list-style-type wins over default type="1" when pasted or mutated via style
   if (/list-style-type\s*:\s*(?:upper-alpha|upper-latin)/.test(styleVal)) {
     return { listType: 'A', hasExplicitType: true, hasStyle: true, start }
   }
   if (/list-style-type\s*:\s*(?:lower-alpha|lower-latin)/.test(styleVal)) {
     return { listType: 'a', hasExplicitType: true, hasStyle: true, start }
   }
-  if (/list-style-type\s*:\s*lower-roman/.test(styleVal)) {
+  if (/list-style-type\s*:\s*(?:lower-roman|upper-roman)/.test(styleVal)) {
     return { listType: 'i', hasExplicitType: true, hasStyle: true, start }
   }
+
+  if (explicitTypeRaw === 'A' || explicitTypeRaw === 'a' || explicitTypeRaw === 'i' || explicitTypeRaw === 'I') {
+    const mappedType: OrderedListStyleType = explicitTypeRaw === 'I' ? 'i' : explicitTypeRaw
+    return { listType: mappedType, hasExplicitType: true, hasStyle: hasListStyleProp, start }
+  }
+
   if (/list-style-type\s*:\s*decimal/.test(styleVal)) {
     return { listType: '1', hasExplicitType: true, hasStyle: true, start }
+  }
+  if (explicitTypeRaw === '1') {
+    return { listType: '1', hasExplicitType: true, hasStyle: hasListStyleProp, start }
   }
 
   return { listType: '1', hasExplicitType: false, hasStyle: false, start }
@@ -366,14 +645,10 @@ export function sanitizeRichHtml(rawHtml?: string | null): string {
 
     if (tag === 'ol') {
       if (isClosing) return '</ol>'
-      const { listType, hasExplicitType, hasStyle, start } = extractOlAttributes(attrs)
+      const { listType, start } = extractOlAttributes(attrs)
       const layout = extractSafeBlockLayout(attrs)
-      const extraAttrs: string[] = []
-      const extraStyles: string[] = []
-      if (hasExplicitType || hasStyle || listType !== '1') {
-        extraAttrs.push(`type="${listType}"`)
-        extraStyles.push(`list-style-type: ${ORDERED_LIST_STYLE_CSS[listType]}`)
-      }
+      const extraAttrs: string[] = [`type="${listType}"`]
+      const extraStyles: string[] = [`list-style-type: ${ORDERED_LIST_STYLE_CSS[listType]}`]
       if (start > 1) {
         extraAttrs.push(`start="${start}"`)
       }
@@ -390,7 +665,7 @@ export function sanitizeRichHtml(rawHtml?: string | null): string {
     return isClosing ? `</${tag}>` : `<${tag}>`
   })
 
-  return cleaned.trim()
+  return cleanRichListHtml(cleaned).trim()
 }
 
 /**

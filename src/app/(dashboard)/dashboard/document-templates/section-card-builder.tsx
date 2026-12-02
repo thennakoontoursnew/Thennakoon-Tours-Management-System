@@ -1,6 +1,7 @@
 'use client'
 
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect } from 'react'
+import { useRouter } from 'next/navigation'
 import {
   AgreementSection,
   DEFAULT_OWNER_AGREEMENT_SECTIONS,
@@ -24,7 +25,7 @@ import type {
 import { downloadSampleTemplatePdf } from '@/lib/documents/sample-template-pdf'
 import { TemplatePreviewModal } from '@/components/templates/TemplatePreviewModal'
 import { RichClauseEditor, type RichClauseEditorHandle } from '@/components/templates/RichClauseEditor'
-import { getNextOrderedListStart } from '@/lib/agreements/rich-text-utils'
+import { getNextOrderedListStart, sanitizeRichHtml } from '@/lib/agreements/rich-text-utils'
 import { updateDocumentTemplate, resetDocumentTemplateToDefault } from './template-actions'
 import {
   Plus,
@@ -45,8 +46,24 @@ import {
   Search,
 } from 'lucide-react'
 
+const HTML_BODY_RE = /<\/?(?:p|ul|ol|li|b|strong|i|em|u|div|span|br)\b/i
+
+function normalizeSectionsForBuilder(raw: AgreementSection[]): AgreementSection[] {
+  return raw.map((s, idx) => ({
+    ...s,
+    order: idx + 1,
+    body: HTML_BODY_RE.test(s.body || '') ? sanitizeRichHtml(s.body || '') : s.body || '',
+  }))
+}
+
+interface DocumentTemplateProp {
+  document_type: string
+  display_name?: string | null
+  sections_json?: AgreementSection[] | null
+}
+
 interface Props {
-  template: any
+  template: DocumentTemplateProp
   previewBranding?: SampleTemplateBranding
   companySettings?: CompanySettingsPreview | null
 }
@@ -130,10 +147,11 @@ export default function SectionCardBuilder({
     availableTags,
   } = getBuilderConfig(template.document_type)
 
-  const initialSections: AgreementSection[] =
+  const initialSections: AgreementSection[] = normalizeSectionsForBuilder(
     template.sections_json && Array.isArray(template.sections_json) && template.sections_json.length > 0
       ? template.sections_json
       : defaultSections
+  )
 
   const [sections, setSections] = useState<AgreementSection[]>(initialSections)
   const [displayName, setDisplayName] = useState(template.display_name || '')
@@ -149,6 +167,23 @@ export default function SectionCardBuilder({
 
   // Map of rich editor refs by section ID
   const editorRefs = useRef<Record<string, RichClauseEditorHandle | null>>({})
+  const router = useRouter()
+
+  const prevDocTypeRef = useRef<string>(template.document_type)
+
+  useEffect(() => {
+    if (prevDocTypeRef.current === template.document_type) return
+    prevDocTypeRef.current = template.document_type
+    const nextConfig = getBuilderConfig(template.document_type)
+    const synced: AgreementSection[] = normalizeSectionsForBuilder(
+      template.sections_json && Array.isArray(template.sections_json) && template.sections_json.length > 0
+        ? template.sections_json
+        : nextConfig.defaultSections
+    )
+    setSections(synced)
+    setDisplayName(template.display_name || '')
+    setActiveCardId(synced[0]?.id || null)
+  }, [template.document_type, template.sections_json, template.display_name])
 
   const categories = [
     { id: 'all', label: 'All Tags' },
@@ -263,12 +298,34 @@ export default function SectionCardBuilder({
     setTimeout(() => setCopiedTag(null), 1200)
   }
 
+  const getFlushedSections = (): AgreementSection[] => {
+    const flushedMap = new Map<string, string>()
+    for (const s of sections) {
+      const handle = editorRefs.current[s.id]
+      if (handle) {
+        flushedMap.set(s.id, handle.flush())
+      }
+    }
+    const nextSections = sections.map((s, idx) => ({
+      ...s,
+      order: idx + 1,
+      body: flushedMap.has(s.id) ? (flushedMap.get(s.id) ?? s.body) : s.body,
+    }))
+    setSections(nextSections)
+    return nextSections
+  }
+
+  const handleOpenPreview = () => {
+    getFlushedSections()
+    setPreviewModalOpen(true)
+  }
+
   // 8. Save Template Action
   const handleSave = async () => {
     setSaving(true)
     setToast(null)
 
-    const normalizedSections = sections.map((s, idx) => ({ ...s, order: idx + 1 }))
+    const normalizedSections = getFlushedSections()
     const res = await updateDocumentTemplate(template.document_type, {
       display_name: displayName,
       sections_json: normalizedSections,
@@ -277,7 +334,17 @@ export default function SectionCardBuilder({
 
     setSaving(false)
     if (res.success) {
+      const savedTemplate = (res as { template?: { sections_json?: AgreementSection[]; display_name?: string } })
+        .template
+      if (
+        savedTemplate?.sections_json &&
+        Array.isArray(savedTemplate.sections_json) &&
+        savedTemplate.sections_json.length > 0
+      ) {
+        setSections(savedTemplate.sections_json)
+      }
       setToast({ type: 'success', text: 'Master Agreement Template saved successfully!' })
+      router.refresh()
       setTimeout(() => setToast(null), 4000)
     } else {
       setToast({ type: 'error', text: res.error || 'Failed to save template.' })
@@ -298,14 +365,16 @@ export default function SectionCardBuilder({
     setResetting(false)
 
     if (res.success && res.template) {
-      const restored =
+      const restored = normalizeSectionsForBuilder(
         res.template.sections_json && res.template.sections_json.length > 0
           ? res.template.sections_json
           : defaultSections
+      )
       setSections(restored)
       setDisplayName(res.template.display_name || displayName)
       setActiveCardId(restored[0]?.id || null)
       setToast({ type: 'success', text: 'Template successfully reset to official Thennakoon Tours legal defaults!' })
+      router.refresh()
       setTimeout(() => setToast(null), 4000)
     } else {
       setToast({ type: 'error', text: res.error || 'Failed to reset template.' })
@@ -316,14 +385,16 @@ export default function SectionCardBuilder({
     setDownloadingPdf(true)
     setToast(null)
     try {
+      const normalizedSections = getFlushedSections()
       await downloadSampleTemplatePdf({
         documentType: template.document_type,
-        sections: sections.map((s, idx) => ({ ...s, order: idx + 1 })),
+        sections: normalizedSections,
         branding: previewBranding,
         companySettings,
       })
-    } catch (err: any) {
-      setToast({ type: 'error', text: err?.message || 'Failed to generate sample PDF.' })
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to generate sample PDF.'
+      setToast({ type: 'error', text: msg || 'Failed to generate sample PDF.' })
     } finally {
       setDownloadingPdf(false)
     }
@@ -352,7 +423,7 @@ export default function SectionCardBuilder({
           <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
             <button
               type="button"
-              onClick={() => setPreviewModalOpen(true)}
+              onClick={handleOpenPreview}
               className="px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer border bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-750"
             >
               <Eye size={14} className="text-amber-500" />
@@ -727,7 +798,7 @@ export default function SectionCardBuilder({
               </span>
               <button
                 type="button"
-                onClick={() => setPreviewModalOpen(true)}
+                onClick={handleOpenPreview}
                 className="px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700 transition-all flex items-center gap-1.5 cursor-pointer shadow-sm"
               >
                 <Eye size={15} className="text-amber-500" />

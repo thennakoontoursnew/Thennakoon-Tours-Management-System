@@ -35,6 +35,7 @@ import {
 export interface RichClauseEditorHandle {
   focus: () => void
   insertTextAtCursor: (text: string) => void
+  flush: () => string
 }
 
 interface RichClauseEditorProps {
@@ -450,9 +451,9 @@ export const RichClauseEditor = forwardRef<RichClauseEditorHandle, RichClauseEdi
       }
     }, [isSelectionInsideEditor, refreshActiveFormats])
 
-    const emitNormalizedHtml = useCallback(() => {
+    const emitNormalizedHtml = useCallback((): string => {
       const el = editorRef.current
-      if (!el) return
+      if (!el) return lastEmittedValueRef.current ?? ''
       const clean = sanitizeRichHtml(el.innerHTML)
       const plainLen = stripHtmlToPlainText(clean).length
       const hasList = Boolean(el.querySelector('ul, ol'))
@@ -460,6 +461,7 @@ export const RichClauseEditor = forwardRef<RichClauseEditorHandle, RichClauseEdi
       const output = plainLen === 0 ? '' : clean
       lastEmittedValueRef.current = output
       onChange(output)
+      return output
     }, [onChange])
 
     const restoreOrCreateEndRange = useCallback((): Range | null => {
@@ -1044,8 +1046,9 @@ export const RichClauseEditor = forwardRef<RichClauseEditorHandle, RichClauseEdi
         insertTextAtCursor: (text: string) => {
           insertHtmlOrTextAtCaret(text, true)
         },
+        flush: () => emitNormalizedHtml(),
       }),
-      [insertHtmlOrTextAtCaret, restoreOrCreateEndRange]
+      [emitNormalizedHtml, insertHtmlOrTextAtCaret, restoreOrCreateEndRange]
     )
 
     const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -1365,7 +1368,7 @@ export const RichClauseEditor = forwardRef<RichClauseEditorHandle, RichClauseEdi
               emitNormalizedHtml()
             }}
             onPaste={handlePaste}
-            className={`rich-clause-editor w-full ${minHeightClass} p-4 text-sm leading-relaxed text-slate-900 dark:text-slate-100 outline-none [&_ul]:list-disc [&_ul]:pl-6 [&_ul]:my-1.5 [&_ol]:pl-6 [&_ol]:my-1.5 [&_ol_ol]:pl-6 [&_ul_ul]:pl-6 [&_li]:my-0.5 [&_p]:my-1.5 [&_p:first-child]:mt-0 [&_p:last-child]:mb-0`}
+            className={`rich-clause-editor w-full ${minHeightClass} p-4 text-sm leading-relaxed text-slate-900 dark:text-slate-100 outline-none [&_ul]:list-disc [&_ul]:pl-6 [&_ul]:my-1 [&_ol]:pl-6 [&_ol]:my-1 [&_ol_ol]:pl-6 [&_ul_ul]:pl-6 [&_li]:my-0.5 [&_li>p]:my-0 [&_li_p]:my-0 [&_p]:my-1 [&_p:first-child]:mt-0 [&_p:last-child]:mb-0`}
           />
         </div>
       </div>

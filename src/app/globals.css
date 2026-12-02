@@ -167,6 +167,23 @@ body {
   margin-left: 9rem !important;
 }
 
+.rich-legal-content li > p,
+.rich-clause-editor li > p {
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+}
+
+.rich-legal-content ol + ol,
+.rich-legal-content ul + ul,
+.rich-legal-content ol + ul,
+.rich-legal-content ul + ol,
+.rich-clause-editor ol + ol,
+.rich-clause-editor ul + ul,
+.rich-clause-editor ol + ul,
+.rich-clause-editor ul + ol {
+  margin-top: 0.125rem;
+}
+
 .rich-legal-content ol[type="1"],
 .rich-clause-editor ol[type="1"] {
   list-style-type: decimal !important;
@@ -183,7 +200,9 @@ body {
 }
 
 .rich-legal-content ol[type="i" s],
-.rich-clause-editor ol[type="i" s] {
+.rich-clause-editor ol[type="i" s],
+.rich-legal-content ol[type="I" s],
+.rich-clause-editor ol[type="I" s] {
   list-style-type: lower-roman !important;
 }
 
