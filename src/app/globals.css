@@ -197,6 +197,30 @@ body {
     string-set: agreement-ref attr(data-agreement-ref);
   }
 
+  .legal-clause-section > h2,
+  .legal-clause-section > h3,
+  .rich-legal-content h1,
+  .rich-legal-content h2,
+  .rich-legal-content h3,
+  .rich-legal-content h4 {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+    break-after: avoid !important;
+    page-break-after: avoid !important;
+  }
+
+  .rich-legal-content {
+    orphans: 3;
+    widows: 3;
+  }
+
+  .rich-legal-content p,
+  .rich-legal-content li,
+  .rich-legal-content blockquote {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
   .rich-legal-content ol,
   .rich-legal-content ul {
     padding-left: 1.5rem !important;

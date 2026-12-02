@@ -531,7 +531,13 @@ export interface PdfTextSegment {
 }
 
 export type PdfRichBlock =
-  | { type: 'paragraph'; segments: PdfTextSegment[]; indentLevel?: number; textAlign?: RichTextAlign }
+  | {
+      type: 'paragraph'
+      segments: PdfTextSegment[]
+      indentLevel?: number
+      textAlign?: RichTextAlign
+      isHeading?: boolean
+    }
   | { type: 'bullet_item'; segments: PdfTextSegment[]; indentLevel?: number; textAlign?: RichTextAlign }
   | {
       type: 'ordered_item'
@@ -810,9 +816,10 @@ export function parseRichContentToPdfBlocks(input?: string | null): PdfRichBlock
       continue
     }
 
-    const paraOpenMatch = trimmed.match(/^<(?:p|div)(?:\s+([^>]*))?>/i)
+    const isHeadingBlock = /^<h[1-4]\b/i.test(trimmed)
+    const paraOpenMatch = trimmed.match(/^<(?:h[1-4]|p|div)(?:\s+([^>]*))?>/i)
     const paraLayout = extractSafeBlockLayout(paraOpenMatch?.[1] || '')
-    const innerPara = trimmed.replace(/^<(?:p|div)[^>]*>|<\/(?:p|div)>$/gi, '')
+    const innerPara = trimmed.replace(/^<(?:h[1-4]|p|div)[^>]*>|<\/(?:h[1-4]|p|div)>$/gi, '')
     const segments = parseInlineFragmentToPdfSegments(innerPara)
     if (segments.length > 0) {
       results.push({
@@ -820,6 +827,7 @@ export function parseRichContentToPdfBlocks(input?: string | null): PdfRichBlock
         segments,
         indentLevel: paraLayout.indentLevel || undefined,
         textAlign: paraLayout.textAlign,
+        ...(isHeadingBlock ? { isHeading: true } : {}),
       })
     }
   }

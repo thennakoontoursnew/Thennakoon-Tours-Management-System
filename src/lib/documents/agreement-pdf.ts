@@ -21,7 +21,7 @@ import {
   resolveAgreementPermittedDrivers,
   resolveUserAgreementExecutionBlock,
 } from '@/lib/agreements/schedule-utils'
-import { drawRichPdfBlocks } from './pdf-rich-text'
+import { drawRichPdfBlocks, measureFirstRichPdfBlockHeight } from './pdf-rich-text'
 
 /**
  * Normalizes non-WinAnsi symbols (like checkboxes & horizontal ellipsis)
@@ -253,8 +253,22 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
         continue
       }
 
-      // Keep heading paired with at least the start of its body / schedule (break-after: avoid)
-      const headingMinHeight = isSchedule || isDrivers ? 28 : 18
+      // Keep heading paired with at least its entire first opening paragraph / clause item
+      let headingMinHeight = isSchedule || isDrivers ? 28 : 18
+      if (resolvedSecTitle && !isSchedule && !isDrivers && resolvedSecBody.trim()) {
+        const firstBlockHeight = measureFirstRichPdfBlockHeight(doc, resolvedSecBody, {
+          x: marginLeft,
+          maxWidth: contentWidth,
+          lineHeight: 4.7,
+          blockSpacing: 2.4,
+          listItemSpacing: 1.4,
+          fontSize: 9.2,
+        })
+        if (firstBlockHeight > 0) {
+          const usableHeight = Math.max(24, pageBottomY - topMarginOnNewPage)
+          headingMinHeight = Math.min(usableHeight, 6 + firstBlockHeight)
+        }
+      }
       if (currentY + headingMinHeight > pageBottomY) {
         doc.addPage()
         currentY = topMarginOnNewPage

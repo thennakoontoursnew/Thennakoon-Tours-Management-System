@@ -82,6 +82,23 @@ export function buildLegalPrintPageCss(
         vertical-align: top;
       }
     }
+    .legal-clause-section > h2,
+    .legal-clause-section > h3 {
+      break-inside: avoid !important;
+      page-break-inside: avoid !important;
+      break-after: avoid !important;
+      page-break-after: avoid !important;
+    }
+    .rich-legal-content {
+      orphans: 3;
+      widows: 3;
+    }
+    .rich-legal-content p,
+    .rich-legal-content li,
+    .rich-legal-content blockquote {
+      break-inside: avoid !important;
+      page-break-inside: avoid !important;
+    }
   `
 }
 
@@ -342,7 +359,7 @@ export function LegalDocumentViewer({
           return (
             <div
               key={sec.id || sIdx}
-              className={`space-y-2 text-justify ${
+              className={`legal-clause-section space-y-2 text-justify ${
                 isSignatories
                   ? 'pt-3 avoid-break [break-inside:avoid] [page-break-inside:avoid]'
                   : isSchedule || isDrivers
@@ -426,7 +443,7 @@ export function LegalDocumentViewer({
           return (
             <div
               key={sIdx}
-              className={`space-y-2 text-justify ${
+              className={`legal-clause-section space-y-2 text-justify ${
                 isSignatories
                   ? 'pt-3 avoid-break [break-inside:avoid] [page-break-inside:avoid]'
                   : isSchedule || isDrivers
@@ -634,14 +651,20 @@ function renderParagraphs(text: string) {
     // Indented parties block or preamble
     if (trimmedPara.startsWith('1. ') || trimmedPara.startsWith('2. ')) {
       return (
-        <div key={pIdx} className="pl-4 border-l-2 border-slate-300 my-2">
+        <div
+          key={pIdx}
+          className="pl-4 border-l-2 border-slate-300 my-2 avoid-break [break-inside:avoid] [page-break-inside:avoid]"
+        >
           <p>{renderInlineFormatting(trimmedPara)}</p>
         </div>
       )
     }
 
     return (
-      <p key={pIdx} className="text-justify my-2">
+      <p
+        key={pIdx}
+        className="text-justify my-2 avoid-break [break-inside:avoid] [page-break-inside:avoid]"
+      >
         {renderInlineFormatting(trimmedPara)}
       </p>
     )

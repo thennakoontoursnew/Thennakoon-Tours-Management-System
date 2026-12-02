@@ -213,52 +213,61 @@ function drawAlignedLine(
   }
 }
 
-/**
- * Renders structured PdfRichBlock[] (paragraphs, unordered bullet lists, ordered numbered lists,
- * hierarchical indent levels, text alignment, and bold/italic/underline inline spans) onto jsPDF
- * cleanly with multi-page pagination.
- */
-export function drawRichPdfBlocks(
-  doc: jsPDF,
-  input: string | PdfRichBlock[],
-  options: DrawRichPdfOptions
-): number {
-  const blocks = typeof input === 'string' ? parseRichContentToPdfBlocks(input) : input
-  if (!blocks || blocks.length === 0) return options.startY
+interface PreparedPdfBlock {
+  block: PdfRichBlock
+  levelOffset: number
+  orderedLabel: string
+  drawX: number
+  availWidth: number
+  blockAlign: RichTextAlign
+  lines: WrappedLine[]
+  isHeading: boolean
+  contentHeight: number
+  spacingAfter: number
+  blockHeight: number
+}
 
+function isBlockHeading(
+  block: PdfRichBlock,
+  lines: WrappedLine[],
+  hasNextBlock: boolean
+): boolean {
+  if (block.type !== 'paragraph') return false
+  if (block.isHeading) return true
+  if (!hasNextBlock || lines.length === 0 || lines.length > 2) return false
+  let hasText = false
+  for (const seg of block.segments) {
+    const trimmed = String(seg.text || '').trim()
+    if (!trimmed) continue
+    hasText = true
+    if (!seg.bold) return false
+  }
+  return hasText
+}
+
+function preparePdfBlockLayouts(
+  doc: jsPDF,
+  blocks: PdfRichBlock[],
+  options: Pick<
+    DrawRichPdfOptions,
+    'x' | 'maxWidth' | 'lineHeight' | 'blockSpacing' | 'listItemSpacing' | 'fontSize' | 'fontFamily'
+  >
+): PreparedPdfBlock[] {
   const fontFamily = options.fontFamily || 'helvetica'
-  const textColor = options.textColor || [30, 41, 59]
   const blockSpacing = options.blockSpacing ?? 3.5
   const listItemSpacing = options.listItemSpacing ?? 1.8
-
-  if (options.fontSize) {
-    doc.setFontSize(options.fontSize)
-  }
-
-  let y = options.startY
-
-  const ensurePageSpace = () => {
-    if (options.pageBottomY && y + options.lineHeight > options.pageBottomY) {
-      doc.addPage()
-      options.onNewPage?.()
-      if (options.fontSize) doc.setFontSize(options.fontSize)
-      doc.setTextColor(textColor[0], textColor[1], textColor[2])
-      y = options.topMarginOnNewPage ?? 20
-    }
-  }
+  const prepared: PreparedPdfBlock[] = []
 
   for (let bIdx = 0; bIdx < blocks.length; bIdx++) {
     const block = blocks[bIdx]
     const nextBlock = blocks[bIdx + 1]
     const isList = block.type === 'bullet_item' || block.type === 'ordered_item'
     const isNextSameListType =
-      nextBlock && (nextBlock.type === 'bullet_item' || nextBlock.type === 'ordered_item')
+      Boolean(nextBlock) && (nextBlock.type === 'bullet_item' || nextBlock.type === 'ordered_item')
 
     const levelOffset = (block.indentLevel || 0) * 7
     const orderedLabel =
-      block.type === 'ordered_item'
-        ? formatOrderedListLabel(block.index, block.listType)
-        : ''
+      block.type === 'ordered_item' ? formatOrderedListLabel(block.index, block.listType) : ''
 
     if (options.fontSize) doc.setFontSize(options.fontSize)
     doc.setFont(fontFamily, 'bold')
@@ -278,29 +287,140 @@ export function drawRichPdfBlocks(
     const lines = tokenizeSegmentsForLines(doc, block.segments, availWidth, fontFamily, options.fontSize)
     if (lines.length === 0) continue
 
-    ensurePageSpace()
+    const isLast = bIdx === blocks.length - 1
+    const spacingAfter = isLast ? 0 : isList && isNextSameListType ? listItemSpacing : blockSpacing
+    const contentHeight = lines.length * options.lineHeight
+    const blockHeight = contentHeight + spacingAfter
+    const isHeading = isBlockHeading(block, lines, Boolean(nextBlock))
+
+    prepared.push({
+      block,
+      levelOffset,
+      orderedLabel,
+      drawX,
+      availWidth,
+      blockAlign,
+      lines,
+      isHeading,
+      contentHeight,
+      spacingAfter,
+      blockHeight,
+    })
+  }
+
+  return prepared
+}
+
+/**
+ * Measures the height (in PDF units / mm) required by the first renderable block of rich text
+ * so callers can keep section headings attached to their opening paragraph or clause item.
+ */
+export function measureFirstRichPdfBlockHeight(
+  doc: jsPDF,
+  input: string | PdfRichBlock[],
+  options: Pick<
+    DrawRichPdfOptions,
+    'x' | 'maxWidth' | 'lineHeight' | 'blockSpacing' | 'listItemSpacing' | 'fontSize' | 'fontFamily'
+  >
+): number {
+  const blocks = typeof input === 'string' ? parseRichContentToPdfBlocks(input) : input
+  if (!blocks || blocks.length === 0) return 0
+  const prepared = preparePdfBlockLayouts(doc, blocks.slice(0, 2), options)
+  return prepared[0]?.contentHeight ?? 0
+}
+
+/**
+ * Renders structured PdfRichBlock[] (paragraphs, unordered bullet lists, ordered numbered lists,
+ * hierarchical indent levels, text alignment, and bold/italic/underline inline spans) onto jsPDF
+ * cleanly with atomic block page-break protection so paragraphs and clause items never split mid-sentence.
+ */
+export function drawRichPdfBlocks(
+  doc: jsPDF,
+  input: string | PdfRichBlock[],
+  options: DrawRichPdfOptions
+): number {
+  const blocks = typeof input === 'string' ? parseRichContentToPdfBlocks(input) : input
+  if (!blocks || blocks.length === 0) return options.startY
+
+  const fontFamily = options.fontFamily || 'helvetica'
+  const textColor = options.textColor || [30, 41, 59]
+  const topMargin = options.topMarginOnNewPage ?? 20
+  const usablePageHeight = options.pageBottomY
+    ? Math.max(options.lineHeight * 2, options.pageBottomY - topMargin)
+    : Infinity
+
+  if (options.fontSize) {
+    doc.setFontSize(options.fontSize)
+  }
+
+  const prepared = preparePdfBlockLayouts(doc, blocks, options)
+  if (prepared.length === 0) return options.startY
+
+  let y = options.startY
+
+  const triggerPageBreak = () => {
+    doc.addPage()
+    options.onNewPage?.()
+    if (options.fontSize) doc.setFontSize(options.fontSize)
+    doc.setTextColor(textColor[0], textColor[1], textColor[2])
+    y = topMargin
+  }
+
+  const ensureLineSpace = () => {
+    if (options.pageBottomY && y + options.lineHeight > options.pageBottomY) {
+      triggerPageBreak()
+    }
+  }
+
+  for (let pIdx = 0; pIdx < prepared.length; pIdx++) {
+    const item = prepared[pIdx]
+    const nextItem = prepared[pIdx + 1]
+
+    if (options.pageBottomY) {
+      // Keep headings paired with at least the full opening paragraph / clause item below them
+      const requiredWithFollowing =
+        item.isHeading && nextItem ? item.blockHeight + nextItem.contentHeight : item.blockHeight
+
+      if (item.isHeading && nextItem && requiredWithFollowing <= usablePageHeight) {
+        if (y + requiredWithFollowing > options.pageBottomY) {
+          triggerPageBreak()
+        }
+      } else if (item.blockHeight <= usablePageHeight) {
+        if (y + item.blockHeight > options.pageBottomY) {
+          triggerPageBreak()
+        }
+      } else if (item.contentHeight <= usablePageHeight) {
+        if (y + item.contentHeight > options.pageBottomY) {
+          triggerPageBreak()
+        }
+      } else {
+        ensureLineSpace()
+      }
+    }
+
     doc.setTextColor(textColor[0], textColor[1], textColor[2])
 
-    for (let lIdx = 0; lIdx < lines.length; lIdx++) {
-      ensurePageSpace()
+    for (let lIdx = 0; lIdx < item.lines.length; lIdx++) {
+      // Only break mid-block if a single block is taller than an entire usable page
+      ensureLineSpace()
       if (lIdx === 0) {
-        if (block.type === 'bullet_item') {
+        if (item.block.type === 'bullet_item') {
           doc.setFont(fontFamily, 'bold')
-          doc.text('•', options.x + levelOffset + 2.2, y)
-        } else if (block.type === 'ordered_item') {
+          doc.text('•', options.x + item.levelOffset + 2.2, y)
+        } else if (item.block.type === 'ordered_item') {
           doc.setFont(fontFamily, 'bold')
-          doc.text(orderedLabel, options.x + levelOffset + 1.5, y)
+          doc.text(item.orderedLabel, options.x + item.levelOffset + 1.5, y)
         }
       }
 
       drawAlignedLine(
         doc,
-        lines[lIdx],
-        lIdx === lines.length - 1,
-        drawX,
+        item.lines[lIdx],
+        lIdx === item.lines.length - 1,
+        item.drawX,
         y,
-        availWidth,
-        blockAlign,
+        item.availWidth,
+        item.blockAlign,
         fontFamily,
         options.fontSize,
         textColor
@@ -309,10 +429,8 @@ export function drawRichPdfBlocks(
       y += options.lineHeight
     }
 
-    if (isList && isNextSameListType) {
-      y += listItemSpacing
-    } else if (bIdx < blocks.length - 1) {
-      y += blockSpacing
+    if (pIdx < prepared.length - 1) {
+      y += item.spacingAfter
     }
   }
 
