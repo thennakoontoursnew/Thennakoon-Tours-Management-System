@@ -67,7 +67,7 @@ function drawRichParagraph(
   return drawRichPdfBlocks(
     doc,
     [{ type: 'paragraph', segments: pdfSegments }],
-    { x, startY, maxWidth, lineHeight, blockSpacing: 0 }
+    { x, startY, maxWidth, lineHeight, fontSize: 10, blockSpacing: 0 }
   )
 }
 

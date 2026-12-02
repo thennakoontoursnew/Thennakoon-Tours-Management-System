@@ -1,6 +1,6 @@
 import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
-import { PDF_FONT_FAMILY, PDF_FONT_SIZES } from './pdf-typography'
+import { COMMERCIAL_PDF_FONT_SIZES, PDF_FONT_FAMILY } from './pdf-typography'
 
 export { jsPDF }
 
@@ -213,7 +213,7 @@ export function drawAlignedKeyValueRow(
 
   const labelWidth = options.labelWidth ?? 25 // 25mm (~70pt)
   const colonGap = options.colonGap ?? 2 // 2mm gap after colon
-  const fontSize = options.fontSize ?? PDF_FONT_SIZES.smallLabel
+  const fontSize = options.fontSize ?? COMMERCIAL_PDF_FONT_SIZES.smallLabel
   const labelColor = options.labelColor ?? [71, 85, 105] // slate-600
   const valueColor = options.valueColor ?? [15, 23, 42] // slate-900
   const isBoldValue = options.isBoldValue ?? true
@@ -279,7 +279,7 @@ export function drawPreparedBySection(
 
   // 1. Heading
   doc.setFont(PDF_FONT_FAMILY, 'bold')
-  doc.setFontSize(PDF_FONT_SIZES.tableHeader)
+  doc.setFontSize(COMMERCIAL_PDF_FONT_SIZES.tableHeader)
   doc.setTextColor(153, 119, 17) // Brand Gold #997711
   doc.text(title, x, currentY)
   currentY += 4.5
@@ -299,14 +299,14 @@ export function drawPreparedBySection(
 
   // 3. Preparer Name
   doc.setFont(PDF_FONT_FAMILY, 'bold')
-  doc.setFontSize(PDF_FONT_SIZES.docRef)
+  doc.setFontSize(COMMERCIAL_PDF_FONT_SIZES.docRef)
   doc.setTextColor(15, 23, 42)
   doc.text(preparerName, x, currentY)
   currentY += 4.0
 
   // 4. Designation & Company
   doc.setFont(PDF_FONT_FAMILY, 'normal')
-  doc.setFontSize(PDF_FONT_SIZES.footer)
+  doc.setFontSize(COMMERCIAL_PDF_FONT_SIZES.footer)
   doc.setTextColor(100, 116, 139)
   if (preparerDesignation) {
     doc.text(preparerDesignation, x, currentY)

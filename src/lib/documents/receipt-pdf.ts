@@ -9,7 +9,11 @@ import {
 } from './pdf-engine'
 import { formatDateOrdinal } from '@/lib/utils/formatters'
 import { setPdfBrandGoldText } from './pdf-theme'
-import { PDF_FONT_FAMILY, PDF_FONT_SIZES, PDF_LINE_HEIGHTS } from './pdf-typography'
+import {
+  COMMERCIAL_PDF_FONT_SIZES as PDF_FONT_SIZES,
+  COMMERCIAL_PDF_LINE_HEIGHTS as PDF_LINE_HEIGHTS,
+  PDF_FONT_FAMILY,
+} from './pdf-typography'
 import { COMPANY_CONFIG } from '../company-config'
 
 function formatCurrency(val: unknown): string {

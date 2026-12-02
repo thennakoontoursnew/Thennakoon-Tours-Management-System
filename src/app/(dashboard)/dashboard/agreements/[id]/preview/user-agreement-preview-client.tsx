@@ -413,7 +413,7 @@ export function UserAgreementDocument({
   return (
     <div
       data-agreement-ref={agreement.agreement_number}
-      className="legal-agreement-sheet relative w-full max-w-[215.9mm] min-h-[355.6mm] h-auto bg-white text-slate-950 shadow-2xl rounded-none px-[0.6in] pt-[0.55in] pb-[0.7in] space-y-6 text-[9.5pt] leading-[1.55] text-justify print:p-0 print:shadow-none print:w-full print:max-w-none font-sans"
+      className="legal-agreement-sheet relative w-full max-w-[215.9mm] min-h-[355.6mm] h-auto bg-white text-slate-950 shadow-2xl rounded-none px-[0.6in] pt-[0.55in] pb-[0.7in] space-y-6 text-[11pt] leading-[1.55] text-justify print:p-0 print:shadow-none print:w-full print:max-w-none font-sans"
     >
       <AgreementLetterheadHeader
         title="VEHICLE RENTAL AGREEMENT"

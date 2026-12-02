@@ -342,7 +342,7 @@ export function TemplatePreviewModal({
         ) : (
           <div
             data-agreement-ref={sampleVars.agreement_number}
-            className={`template-sample-print-area template-sample-agreement-sheet legal-agreement-sheet w-full ${screenSheetWidthClass} h-auto mx-auto bg-white text-slate-900 shadow-2xl rounded-sm px-[0.6in] pt-[0.55in] pb-[0.7in] space-y-6 text-[9.5pt] leading-[1.55] text-justify font-sans`}
+            className={`template-sample-print-area template-sample-agreement-sheet legal-agreement-sheet w-full ${screenSheetWidthClass} h-auto mx-auto bg-white text-slate-900 shadow-2xl rounded-sm px-[0.6in] pt-[0.55in] pb-[0.7in] space-y-6 text-[11pt] leading-[1.55] text-justify font-sans`}
           >
             <AgreementLetterheadHeader
               title={isOwner ? 'VEHICLE OWNER RENTAL AGREEMENT' : 'VEHICLE RENTAL AGREEMENT'}

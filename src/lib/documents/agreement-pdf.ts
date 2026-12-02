@@ -38,11 +38,20 @@ const AGREEMENT_BODY_TYPOGRAPHY = {
 } as const
 
 const SECTION_SPACING_BEFORE = 8.0
+const SECTION_HEADING_LINE_HEIGHT = 5.0
 const SCHEDULE_LABEL_COL_WIDTH = 64
 const SCHEDULE_HEAD_FONT_SIZE = PDF_FONT_SIZES.tableHeader
 const SCHEDULE_FONT_SIZE = PDF_FONT_SIZES.tableBody
-const SCHEDULE_HEAD_PADDING = { top: 1.8, right: 3, bottom: 1.8, left: 3 } as const
-const SCHEDULE_BODY_PADDING = { top: 1.6, right: 3, bottom: 1.6, left: 3 } as const
+const SCHEDULE_HEAD_PADDING = { top: 1.4, right: 3, bottom: 1.4, left: 3 } as const
+const SCHEDULE_BODY_PADDING = { top: 1.25, right: 3, bottom: 1.25, left: 3 } as const
+
+function stripCheckboxGlyphs(text: string): string {
+  return text
+    .replace(/[☑☐✓□]/g, '')
+    .replace(/\[[xX ]?\]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
 
 function estimateScheduleTableHeight(
   doc: jsPDF,
@@ -169,7 +178,7 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
   doc.setTextColor(15, 23, 42)
   doc.text('THENNAKOON TOURS (PRIVATE) LIMITED', pageWidth / 2, currentY, { align: 'center' })
 
-  currentY += 5.0
+  currentY += 5.4
   doc.setFontSize(PDF_FONT_SIZES.companyMeta)
   const subPrefix = 'Company Registration No: '
   const subReg = USER_AGREEMENT_COMPANY_REG_NO
@@ -191,7 +200,7 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
   doc.setTextColor(71, 85, 105)
   doc.text(subSuffix, subStartX + wPrefix + wReg, currentY)
 
-  currentY += 4.3
+  currentY += 4.6
   doc.setFont(PDF_FONT_FAMILY, 'normal')
   doc.setFontSize(PDF_FONT_SIZES.companyMeta)
   doc.setTextColor(71, 85, 105)
@@ -202,12 +211,12 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
     { align: 'center' }
   )
 
-  currentY += 3.2
+  currentY += 3.4
   doc.setDrawColor(226, 232, 240)
   doc.setLineWidth(0.25)
   doc.line(marginLeft, currentY, rightX, currentY)
 
-  currentY += 5.3
+  currentY += 5.8
   doc.setFont(PDF_FONT_FAMILY, 'bold')
   doc.setFontSize(PDF_FONT_SIZES.docTitle)
   doc.setTextColor(30, 41, 59)
@@ -308,15 +317,36 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
         continue
       }
 
-      const scheduleRows: Array<[string, string]> = isSchedule
-        ? extractScheduleTableRows(resolvedSecBody, scheduleFallbackVars).map((row) => [
-            sanitizePdfScheduleCell(row.label),
-            sanitizePdfScheduleCell(formatScheduleRowDisplayValue(row)),
-          ])
+      const extractedScheduleRows = isSchedule
+        ? extractScheduleTableRows(resolvedSecBody, scheduleFallbackVars)
         : []
+      const scheduleRows: Array<[string, string]> = extractedScheduleRows.map((row) => {
+        if (row.isPickupRow) {
+          const feeText = sanitizePdfScheduleCell(row.value || '0.00')
+          const windowLabel = sanitizePdfScheduleCell(
+            stripCheckboxGlyphs(row.secondaryValue || 'From (8.am to 6.P.M)')
+          )
+          return [sanitizePdfScheduleCell(row.label), `${feeText}   |      ${windowLabel}`]
+        }
+        return [
+          sanitizePdfScheduleCell(row.label),
+          sanitizePdfScheduleCell(formatScheduleRowDisplayValue(row)),
+        ]
+      })
+
+      let headingLines: string[] = []
+      let headingHeight = 0
+      if (resolvedSecTitle) {
+        doc.setFont(PDF_FONT_FAMILY, 'bold')
+        doc.setFontSize(PDF_FONT_SIZES.sectionHeading)
+        headingLines = doc.splitTextToSize(
+          sanitizePdfScheduleCell(resolvedSecTitle.toUpperCase()),
+          contentWidth
+        ) as string[]
+        headingHeight = Math.max(0, headingLines.length - 1) * SECTION_HEADING_LINE_HEIGHT + 6.5
+      }
 
       const usableHeight = Math.max(24, pageBottomY - topMarginOnNewPage)
-      const headingHeight = resolvedSecTitle ? 6 : 0
       let minSectionBlockHeight = isSchedule || isDrivers ? 28 : 18
       if (isSchedule && scheduleRows.length > 0) {
         minSectionBlockHeight =
@@ -342,15 +372,19 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
       }
       hasRenderedSection = true
 
-      if (resolvedSecTitle) {
+      if (headingLines.length > 0) {
         doc.setFont(PDF_FONT_FAMILY, 'bold')
         doc.setFontSize(PDF_FONT_SIZES.sectionHeading)
         doc.setTextColor(15, 23, 42)
-        doc.text(resolvedSecTitle.toUpperCase(), marginLeft, currentY)
+        for (let hIdx = 0; hIdx < headingLines.length; hIdx++) {
+          doc.text(headingLines[hIdx], marginLeft, currentY + hIdx * SECTION_HEADING_LINE_HEIGHT)
+        }
+        const lastHeadingBaselineY =
+          currentY + (headingLines.length - 1) * SECTION_HEADING_LINE_HEIGHT
         doc.setDrawColor(203, 213, 225)
         doc.setLineWidth(0.25)
-        doc.line(marginLeft, currentY + 1.6, rightX, currentY + 1.6)
-        currentY += 6
+        doc.line(marginLeft, lastHeadingBaselineY + 1.8, rightX, lastHeadingBaselineY + 1.8)
+        currentY = lastHeadingBaselineY + 6.5
       }
 
       if (isDrivers) {
@@ -465,6 +499,49 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
             },
             body: scheduleRows,
             showHead: 'everyPage',
+            didDrawCell: (data) => {
+              if (data.section !== 'body' || data.column.index !== 1) return
+              const rowMeta = extractedScheduleRows[data.row.index]
+              if (!rowMeta?.isPickupRow) return
+
+              // Repaint cell interior cleanly and draw crisp vector 3.2x3.2 checkbox next to From (8.am to 6.P.M)
+              doc.setFillColor(255, 255, 255)
+              doc.rect(
+                data.cell.x + 0.35,
+                data.cell.y + 0.35,
+                data.cell.width - 0.7,
+                data.cell.height - 0.7,
+                'F'
+              )
+
+              const startX = data.cell.x + SCHEDULE_BODY_PADDING.left
+              const baselineY = data.cell.y + data.cell.height / 2 + 1.25
+              const feePrefix = `${sanitizePdfScheduleCell(rowMeta.value || '0.00')}   |   `
+              const windowLabel = sanitizePdfScheduleCell(
+                stripCheckboxGlyphs(rowMeta.secondaryValue || 'From (8.am to 6.P.M)')
+              )
+
+              doc.setFont(PDF_FONT_FAMILY, 'normal')
+              doc.setFontSize(SCHEDULE_FONT_SIZE)
+              doc.setTextColor(30, 41, 59)
+              doc.text(feePrefix, startX, baselineY)
+
+              const boxX = startX + doc.getTextWidth(feePrefix)
+              const boxY = baselineY - 3.0
+              doc.setDrawColor(51, 65, 85)
+              doc.setLineWidth(0.32)
+              doc.rect(boxX, boxY, 3.2, 3.2, 'S')
+
+              if (rowMeta.pickupChecked) {
+                doc.setDrawColor(15, 23, 42)
+                doc.setLineWidth(0.45)
+                doc.line(boxX + 0.65, boxY + 1.7, boxX + 1.3, boxY + 2.45)
+                doc.line(boxX + 1.3, boxY + 2.45, boxX + 2.55, boxY + 0.75)
+              }
+
+              doc.setTextColor(30, 41, 59)
+              doc.text(windowLabel, boxX + 3.2 + 1.6, baselineY)
+            },
           })
           const finalAutoY = (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY
           currentY = finalAutoY ?? currentY
@@ -653,9 +730,9 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
       doc.text(wTitle, colX, witnessColsTopY)
 
       let wRowY = witnessColsTopY + 7.5
-      const wColonX = colX + 18.5
-      const lineStartX = colX + 21.5
-      const lineEndX = colX + 78
+      const wColonX = colX + 19.5
+      const lineStartX = colX + 22.5
+      const lineEndX = colX + 79
 
       // Signature row
       doc.setFont(PDF_FONT_FAMILY, 'bold')
