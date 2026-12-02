@@ -279,7 +279,7 @@ export function TemplatePreviewModal({
               className="relative z-10"
               style={{
                 padding: '44mm 18mm 46mm 18mm',
-                fontFamily: 'Georgia, Cambria, "Times New Roman", Times, serif',
+                fontFamily: "'Helvetica Neue', Helvetica, Arial, sans-serif",
               }}
             >
               <div className="flex justify-end mb-2 no-print">
@@ -342,8 +342,7 @@ export function TemplatePreviewModal({
         ) : (
           <div
             data-agreement-ref={sampleVars.agreement_number}
-            className={`template-sample-print-area template-sample-agreement-sheet legal-agreement-sheet w-full ${screenSheetWidthClass} h-auto mx-auto bg-white text-slate-900 shadow-2xl rounded-sm px-[0.6in] pt-[0.55in] pb-[0.7in] space-y-6 text-[14.5px] leading-[1.6] text-justify font-serif`}
-            style={{ fontFamily: 'Georgia, Cambria, "Times New Roman", Times, serif' }}
+            className={`template-sample-print-area template-sample-agreement-sheet legal-agreement-sheet w-full ${screenSheetWidthClass} h-auto mx-auto bg-white text-slate-900 shadow-2xl rounded-sm px-[0.6in] pt-[0.55in] pb-[0.7in] space-y-6 text-[9.5pt] leading-[1.55] text-justify font-sans`}
           >
             <AgreementLetterheadHeader
               title={isOwner ? 'VEHICLE OWNER RENTAL AGREEMENT' : 'VEHICLE RENTAL AGREEMENT'}

@@ -186,7 +186,7 @@ export function ExtensionLetterPreviewClient({
           className="relative z-10"
           style={{
             padding: '44mm 18mm 56mm 18mm',
-            fontFamily: 'Georgia, Cambria, "Times New Roman", Times, serif',
+            fontFamily: "'Helvetica Neue', Helvetica, Arial, sans-serif",
           }}
         >
           {/* Letter Body Section (Immutable Template Snapshot or Legacy Fallback) */}

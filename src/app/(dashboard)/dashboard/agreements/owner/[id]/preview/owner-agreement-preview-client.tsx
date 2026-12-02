@@ -262,34 +262,34 @@ export function OwnerAgreementPreviewClient({
 
       {/* Formal Legal Document Paper Container */}
       <div
-        className="relative w-full max-w-[215.9mm] min-h-[355.6mm] h-auto bg-white text-slate-900 shadow-2xl rounded-sm px-[18mm] py-[16mm] space-y-6 text-[14.5px] leading-[1.6] text-justify font-serif print:p-0 print:shadow-none print:w-full print:max-w-none"
-        style={{ fontFamily: 'Georgia, Cambria, "Times New Roman", Times, serif' }}
+        data-agreement-ref={agreement.agreement_number}
+        className="legal-agreement-sheet relative w-full max-w-[215.9mm] min-h-[355.6mm] h-auto bg-white text-slate-900 shadow-2xl rounded-sm px-[18mm] py-[16mm] space-y-6 text-[9.5pt] leading-[1.55] text-justify font-sans print:p-0 print:shadow-none print:w-full print:max-w-none"
       >
         {/* Document Header */}
         <div className="border-b-2 border-slate-900 pb-4 text-center space-y-1">
-          <h1 className="text-xl font-bold tracking-wide uppercase text-slate-900 font-sans">
+          <h1 className="legal-company-title text-[15pt] font-bold tracking-wide uppercase text-slate-900 font-sans">
             THENNAKOON TOURS (PRIVATE) LIMITED
           </h1>
-          <p className="text-[10px] text-slate-600 font-sans tracking-tight">
+          <p className="legal-company-meta text-[8.5pt] text-slate-600 font-sans tracking-tight">
             Company Registration No: <strong>PV 00312253</strong> • Registered under the Companies Act No. 07 of 2007
           </p>
-          <p className="text-[10px] text-slate-600 font-sans">
+          <p className="legal-company-meta text-[8.5pt] text-slate-600 font-sans">
             Registered Office: No. 146/5A, Dutugamunu Street, Caldera Gardens, Kohuwala, Sri Lanka.
           </p>
-          <p className="text-[10px] text-slate-600 font-sans">
+          <p className="legal-company-meta text-[8.5pt] text-slate-600 font-sans">
             Hotline: +94 112 823 723 / +94 777 273 820 / +94 777 474 938 • Email: thennakoontours2023@gmail.com
           </p>
         </div>
 
         {/* Document Title & Reference Bar */}
-        <div className="flex items-center justify-between border-b border-slate-300 py-2 text-[11px] font-sans">
+        <div className="flex items-center justify-between border-b border-slate-300 py-2 font-sans">
           <div>
-            <span className="font-bold text-slate-700">DOCUMENT: </span>
-            <span className="font-black uppercase tracking-wider text-slate-900">VEHICLE RENTAL AGREEMENT</span>
+            <span className="font-bold text-slate-700 text-[9.5pt]">DOCUMENT: </span>
+            <span className="legal-doc-title font-black uppercase tracking-wider text-slate-900 text-[11.5pt]">VEHICLE RENTAL AGREEMENT</span>
           </div>
           <div className="text-right">
-            <span className="font-bold text-slate-700">AGREEMENT REF: </span>
-            <span className="font-mono font-bold text-slate-900">{agreement.agreement_number}</span>
+            <span className="font-bold text-slate-700 text-[9.5pt]">AGREEMENT REF: </span>
+            <span className="legal-doc-ref font-bold text-slate-900 text-[9.5pt]">{agreement.agreement_number}</span>
           </div>
         </div>
 

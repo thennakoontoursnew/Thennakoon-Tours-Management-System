@@ -28,18 +28,18 @@ export function AgreementLetterheadHeader({
 }) {
   return (
     <div className="border-b-2 border-slate-900 pb-3 mb-5 text-center space-y-1">
-      <h1 className="text-xl font-bold tracking-wide uppercase text-slate-900 font-sans [break-after:avoid] [page-break-after:avoid]">
+      <h1 className="legal-company-title text-[15pt] font-bold tracking-wide uppercase text-slate-900 font-sans [break-after:avoid] [page-break-after:avoid]">
         THENNAKOON TOURS (PRIVATE) LIMITED
       </h1>
-      <p className="text-[10.5px] text-slate-600 font-sans">
+      <p className="legal-company-meta text-[8.5pt] text-slate-600 font-sans">
         Company Registration No: <strong>{USER_AGREEMENT_COMPANY_REG_NO}</strong> • Registered under the Companies Act No. 07 of 2007
       </p>
-      <p className="text-[10.5px] text-slate-600 font-sans">
+      <p className="legal-company-meta text-[8.5pt] text-slate-600 font-sans">
         Registered Office: No. 146/5A, Dutugamunu Street, Caldera Gardens, Kohuwala, Sri Lanka.
       </p>
-      <div className="pt-2.5 flex items-center justify-between text-[11.5px] font-sans text-slate-800 border-t border-slate-200 mt-2">
-        <span className="font-bold uppercase tracking-wide">{title}</span>
-        <span className="font-mono font-bold">Ref: {refNumber || 'N/A'}</span>
+      <div className="pt-2.5 flex items-center justify-between font-sans text-slate-800 border-t border-slate-200 mt-2">
+        <span className="legal-doc-title text-[11.5pt] font-bold uppercase tracking-wide">{title}</span>
+        <span className="legal-doc-ref text-[9.5pt] font-bold">Ref: {refNumber || 'N/A'}</span>
       </div>
     </div>
   )
@@ -60,8 +60,8 @@ export function buildLegalPrintPageCss(
       @top-right { content: ""; }
       @bottom-left {
         content: "Ref: ${safeRef}";
-        font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
-        font-size: 8.5pt;
+        font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+        font-size: 8pt;
         color: #475569;
         border-top: 0.75pt solid #cbd5e1;
         padding-top: 6pt;
@@ -74,13 +74,22 @@ export function buildLegalPrintPageCss(
       }
       @bottom-right {
         content: "Page " counter(page) " of " counter(pages);
-        font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
-        font-size: 8.5pt;
+        font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+        font-size: 8pt;
         color: #475569;
         border-top: 0.75pt solid #cbd5e1;
         padding-top: 6pt;
         vertical-align: top;
       }
+    }
+    .legal-agreement-sheet,
+    .legal-agreement-sheet .font-sans,
+    .legal-agreement-sheet .font-serif {
+      font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif !important;
+    }
+    .legal-agreement-sheet {
+      font-size: 9.5pt !important;
+      line-height: 1.55 !important;
     }
     .legal-clause-section + .legal-clause-section {
       margin-top: 1.75rem !important;
@@ -138,7 +147,7 @@ export function UserExecutionSignatoryStrip({
   const showLessorSig = Boolean(execution.includeLessorSignature && execution.lessorSignatureUrl)
 
   return (
-    <div className="mt-5 pt-2 space-y-8 font-sans text-[12.5px] leading-snug text-slate-950 avoid-break [break-inside:avoid] [page-break-inside:avoid]">
+    <div className="mt-5 pt-2 space-y-8 font-sans text-[9pt] leading-snug text-slate-950 avoid-break [break-inside:avoid] [page-break-inside:avoid]">
       {/* Top Left-Aligned Lessor Execution Block */}
       <div className="max-w-lg">
         <div className="h-[52px] flex items-end pb-1">
@@ -158,11 +167,11 @@ export function UserExecutionSignatoryStrip({
           )}
         </div>
         <div className="w-64 border-t border-dotted border-slate-700 pt-1.5" />
-        <p className="font-bold text-slate-950 mb-1.5">The Lessor/ on behalf of the Lessor</p>
-        <div className="grid grid-cols-[105px_12px_1fr] gap-y-1 text-[12px]">
+        <p className="font-bold text-[9.5pt] text-slate-950 mb-1.5">The Lessor/ on behalf of the Lessor</p>
+        <div className="grid grid-cols-[105px_12px_1fr] gap-y-1 text-[8.5pt]">
           <span className="font-semibold text-slate-900">NIC</span>
           <span className="font-semibold text-slate-900">:</span>
-          <span className="font-mono text-slate-950">{execution.lessorOfficerNic || '........................'}</span>
+          <span className="text-slate-950">{execution.lessorOfficerNic || '........................'}</span>
 
           <span className="font-semibold text-slate-900">Designation</span>
           <span className="font-semibold text-slate-900">:</span>
@@ -213,7 +222,7 @@ export function UserExecutionSignatoryStrip({
 
       {/* Witnesses Section ("In the Presence of:") */}
       <div className="pt-5 border-t border-slate-200 space-y-4 avoid-break [break-inside:avoid] [page-break-inside:avoid]">
-        <p className="font-bold text-slate-950 text-[12.5px]">In the Presence of:</p>
+        <p className="font-bold text-slate-950 text-[9.5pt]">In the Presence of:</p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-10">
           {([
             ['Witness 1', execution.witness1],
@@ -228,8 +237,8 @@ export function UserExecutionSignatoryStrip({
                 key={title}
                 className="space-y-3 avoid-break [break-inside:avoid] [page-break-inside:avoid]"
               >
-                <p className="font-bold text-slate-950 text-[12px]">{title}</p>
-                <div className="space-y-3.5 text-[12px]">
+                <p className="font-bold text-slate-950 text-[9pt]">{title}</p>
+                <div className="space-y-3.5 text-[8.5pt]">
                   <div className="grid grid-cols-[78px_10px_1fr] items-end pt-2">
                     <span className="font-semibold text-slate-900">Signature</span>
                     <span className="font-semibold text-slate-900">:</span>
@@ -255,7 +264,7 @@ export function UserExecutionSignatoryStrip({
                   <div className="grid grid-cols-[78px_10px_1fr] items-end">
                     <span className="font-semibold text-slate-900">ID No.</span>
                     <span className="font-semibold text-slate-900">:</span>
-                    <span className={w?.idNo ? 'font-mono text-slate-950' : ''}>
+                    <span className={w?.idNo ? 'text-slate-950' : ''}>
                       {w?.idNo ? w.idNo : blankLine}
                     </span>
                   </div>
@@ -357,7 +366,7 @@ export function LegalDocumentViewer({
     const hasExplicitSignatories = sorted.some((s) => isSignatoriesHeader(s.title, s.is_signatories))
 
     return (
-      <div className="space-y-7 text-justify leading-[1.55] font-serif text-[14.5px] text-slate-900">
+      <div className="space-y-7 text-justify text-[9.5pt] leading-[1.55] text-slate-900">
         {sorted.map((sec, sIdx) => {
           const isSignatories = isSignatoriesHeader(sec.title, sec.is_signatories)
           const isSchedule = isScheduleSectionTitle(sec.title, sec.is_schedule)
@@ -377,7 +386,7 @@ export function LegalDocumentViewer({
               }`}
             >
               {sec.title && (
-                <h2 className="font-sans font-bold text-slate-900 uppercase tracking-wide text-[13px] border-b border-slate-300 pb-1 mt-4 [break-after:avoid] [page-break-after:avoid]">
+                <h2 className="legal-section-heading font-sans font-bold text-slate-900 uppercase tracking-wide text-[10pt] border-b border-slate-300 pb-1 mt-4 [break-after:avoid] [page-break-after:avoid]">
                   {sec.title}
                 </h2>
               )}
@@ -404,7 +413,7 @@ export function LegalDocumentViewer({
 
         {executionBlock && !hasExplicitSignatories && (
           <div className="pt-3 avoid-break [break-inside:avoid] [page-break-inside:avoid]">
-            <h2 className="font-sans font-bold text-slate-900 uppercase tracking-wide text-[13px] border-b border-slate-300 pb-1 mt-4 [break-after:avoid] [page-break-after:avoid]">
+            <h2 className="legal-section-heading font-sans font-bold text-slate-900 uppercase tracking-wide text-[10pt] border-b border-slate-300 pb-1 mt-4 [break-after:avoid] [page-break-after:avoid]">
               SIGNATORIES
             </h2>
             <UserExecutionSignatoryStrip
@@ -434,7 +443,7 @@ export function LegalDocumentViewer({
   })
 
   return (
-    <div className="space-y-7 text-justify leading-[1.55] font-serif text-[14.5px] text-slate-900">
+    <div className="space-y-7 text-justify text-[9.5pt] leading-[1.55] text-slate-900">
       {rawSections.map((section, sIdx) => {
         const trimmed = section.trim()
         if (!trimmed) return null
@@ -462,7 +471,7 @@ export function LegalDocumentViewer({
                   : ''
               }`}
             >
-              <h2 className="font-sans font-bold text-slate-900 uppercase tracking-wide text-[13px] border-b border-slate-300 pb-1 mt-4 [break-after:avoid] [page-break-after:avoid]">
+              <h2 className="legal-section-heading font-sans font-bold text-slate-900 uppercase tracking-wide text-[10pt] border-b border-slate-300 pb-1 mt-4 [break-after:avoid] [page-break-after:avoid]">
                 {heading}
               </h2>
               {isSignatories && executionBlock ? (
@@ -490,7 +499,7 @@ export function LegalDocumentViewer({
 
       {executionBlock && !hasContentSignatories && (
         <div className="pt-3 avoid-break [break-inside:avoid] [page-break-inside:avoid]">
-          <h2 className="font-sans font-bold text-slate-900 uppercase tracking-wide text-[13px] border-b border-slate-300 pb-1 mt-4 [break-after:avoid] [page-break-after:avoid]">
+          <h2 className="legal-section-heading font-sans font-bold text-slate-900 uppercase tracking-wide text-[10pt] border-b border-slate-300 pb-1 mt-4 [break-after:avoid] [page-break-after:avoid]">
             SIGNATORIES
           </h2>
           <UserExecutionSignatoryStrip
@@ -506,9 +515,9 @@ export function LegalDocumentViewer({
 function renderScheduleTable(rows: ScheduleTableRow[]) {
   return (
     <div className="my-2 overflow-hidden rounded border border-slate-300 schedule-keep-together avoid-break [break-inside:avoid] [page-break-inside:avoid]">
-      <table className="w-full border-collapse font-sans text-[12.5px] leading-snug text-slate-900">
+      <table className="schedule-table w-full border-collapse font-sans text-[9pt] leading-snug text-slate-900">
         <thead>
-          <tr className="bg-slate-100 border-b border-slate-300 text-[11px] uppercase tracking-wider text-slate-700">
+          <tr className="bg-slate-100 border-b border-slate-300 text-[9pt] uppercase tracking-wider text-slate-700">
             <th className="w-[38%] px-3 py-1.5 text-left font-bold border-r border-slate-300">
               Field / Particular
             </th>
@@ -556,8 +565,8 @@ function renderPermittedDriversBlock(
   drivers: PermittedDriver[]
 ) {
   return (
-    <div className="my-2 space-y-2.5 font-sans text-[12.5px] text-slate-900">
-      <p className="font-bold text-slate-900 leading-snug">{introText}</p>
+    <div className="my-2 space-y-2.5 font-sans text-[9pt] text-slate-900">
+      <p className="font-bold text-[9.5pt] text-slate-900 leading-snug">{introText}</p>
       {drivers.length > 0 ? (
         <div className="space-y-1.5">
           {drivers.map((d, idx) => (
@@ -571,7 +580,7 @@ function renderPermittedDriversBlock(
               </div>
               <div className="flex flex-wrap gap-1.5">
                 <span className="font-bold text-slate-800">Driving license Number :</span>
-                <span className="font-mono text-slate-900">{d.license_number || '—'}</span>
+                <span className="text-slate-900">{d.license_number || '—'}</span>
               </div>
             </div>
           ))}

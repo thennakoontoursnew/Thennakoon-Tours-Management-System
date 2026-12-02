@@ -9,6 +9,7 @@ import {
 } from './pdf-engine'
 import { formatDateOrdinal } from '@/lib/utils/formatters'
 import { setPdfBrandGoldText } from './pdf-theme'
+import { PDF_FONT_FAMILY, PDF_FONT_SIZES, PDF_LINE_HEIGHTS } from './pdf-typography'
 import { COMPANY_CONFIG } from '../company-config'
 
 function formatCurrency(val: unknown): string {
@@ -109,9 +110,9 @@ export async function generateReceiptPDF(receiptData: any, companySettings?: any
     const rightX = A4_MARGINS.right
 
     // 1. LEFT-ALIGNED HEADER STACK
-    // Main Document Title (Left-aligned, 18pt Bold Brand Gold #997711)
-    doc.setFont('helvetica', 'bold')
-    doc.setFontSize(18)
+    // Main Document Title (Left-aligned, Bold Brand Gold #997711)
+    doc.setFont(PDF_FONT_FAMILY, 'bold')
+    doc.setFontSize(PDF_FONT_SIZES.docTitle)
     setPdfBrandGoldText(doc) // Brand Gold #997711
     doc.text('CASH RECEIPT', leftX, currentY)
 
@@ -122,14 +123,17 @@ export async function generateReceiptPDF(receiptData: any, companySettings?: any
         : `#${receipt.receipt_number}`
       : '#CR8076'
 
-    doc.setFontSize(10.5)
-    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(PDF_FONT_SIZES.docRef)
+    doc.setFont(PDF_FONT_FAMILY, 'bold')
     doc.setTextColor(15, 23, 42)
     doc.text(`Receipt No.: ${receiptNoStr}`, rightX, currentY, { align: 'right' })
 
     currentY += 5.5
 
     // Document Date
+    doc.setFont(PDF_FONT_FAMILY, 'normal')
+    doc.setFontSize(PDF_FONT_SIZES.docRef)
+    doc.setTextColor(71, 85, 105)
     const receiptDateStr = formatDateOrdinal(receipt.receipt_date || receipt.created_at || new Date())
     drawTextWithOrdinalSuperscript(doc, `Date: ${receiptDateStr || 'N/A'}`, leftX, currentY)
 
@@ -163,19 +167,19 @@ export async function generateReceiptPDF(receiptData: any, companySettings?: any
     const vehicleUserName = custName
 
     // Left Column Key-Values
-    rowLeftY = drawAlignedKeyValueRow(doc, 'Received From', custName, gridLeftX, rowLeftY, { labelWidth: 32, isBoldLabel: true, maxWidth: 58 })
-    rowLeftY = drawAlignedKeyValueRow(doc, 'Amount', formattedAmountStr, gridLeftX, rowLeftY, { labelWidth: 32, isBoldValue: true, maxWidth: 58 })
-    rowLeftY = drawAlignedKeyValueRow(doc, 'Reason for Payment', reasonForPayment, gridLeftX, rowLeftY, { labelWidth: 32, maxWidth: 58 })
+    rowLeftY = drawAlignedKeyValueRow(doc, 'Received From', custName, gridLeftX, rowLeftY, { labelWidth: 32, fontSize: PDF_FONT_SIZES.smallLabel, isBoldLabel: true, maxWidth: 58 })
+    rowLeftY = drawAlignedKeyValueRow(doc, 'Amount', formattedAmountStr, gridLeftX, rowLeftY, { labelWidth: 32, fontSize: PDF_FONT_SIZES.smallLabel, isBoldValue: true, maxWidth: 58 })
+    rowLeftY = drawAlignedKeyValueRow(doc, 'Reason for Payment', reasonForPayment, gridLeftX, rowLeftY, { labelWidth: 32, fontSize: PDF_FONT_SIZES.smallLabel, maxWidth: 58 })
 
     // Right Column Key-Values
-    rowRightY = drawAlignedKeyValueRow(doc, 'Vehicle Number', vehicleReg, gridRightX, rowRightY, { labelWidth: 32, isBoldValue: true, maxWidth: 58 })
-    rowRightY = drawAlignedKeyValueRow(doc, 'Vehicle Model', vehicleModel, gridRightX, rowRightY, { labelWidth: 32, maxWidth: 58 })
-    rowRightY = drawAlignedKeyValueRow(doc, 'Vehicle User’s Name', vehicleUserName, gridRightX, rowRightY, { labelWidth: 32, maxWidth: 58 })
+    rowRightY = drawAlignedKeyValueRow(doc, 'Vehicle Number', vehicleReg, gridRightX, rowRightY, { labelWidth: 32, fontSize: PDF_FONT_SIZES.smallLabel, isBoldValue: true, maxWidth: 58 })
+    rowRightY = drawAlignedKeyValueRow(doc, 'Vehicle Model', vehicleModel, gridRightX, rowRightY, { labelWidth: 32, fontSize: PDF_FONT_SIZES.smallLabel, maxWidth: 58 })
+    rowRightY = drawAlignedKeyValueRow(doc, 'Vehicle User’s Name', vehicleUserName, gridRightX, rowRightY, { labelWidth: 32, fontSize: PDF_FONT_SIZES.smallLabel, maxWidth: 58 })
 
     // Payment Method Checkboxes Row
     const checkY = currentY + 36.5
-    doc.setFont('helvetica', 'bold')
-    doc.setFontSize(8.5)
+    doc.setFont(PDF_FONT_FAMILY, 'bold')
+    doc.setFontSize(PDF_FONT_SIZES.smallLabel)
     doc.setTextColor(15, 23, 42)
     doc.text('Payment Method:', gridLeftX, checkY)
 
@@ -196,29 +200,29 @@ export async function generateReceiptPDF(receiptData: any, companySettings?: any
     // Cash Checkbox
     doc.rect(chkX1, checkY - 3, 3.2, 3.2)
     if (isCash) {
-      doc.setFont('helvetica', 'bold')
+      doc.setFont(PDF_FONT_FAMILY, 'bold')
       doc.text('X', chkX1 + 0.6, checkY - 0.5)
     }
-    doc.setFont('helvetica', 'normal')
-    doc.setFontSize(8)
+    doc.setFont(PDF_FONT_FAMILY, 'normal')
+    doc.setFontSize(PDF_FONT_SIZES.footer)
     doc.text('Cash', chkX1 + 5, checkY)
 
     // Bank Transfer Checkbox
     doc.rect(chkX2, checkY - 3, 3.2, 3.2)
     if (isBank) {
-      doc.setFont('helvetica', 'bold')
+      doc.setFont(PDF_FONT_FAMILY, 'bold')
       doc.text('X', chkX2 + 0.6, checkY - 0.5)
     }
-    doc.setFont('helvetica', 'normal')
+    doc.setFont(PDF_FONT_FAMILY, 'normal')
     doc.text('Bank Transfer', chkX2 + 5, checkY)
 
     // Cheque Checkbox
     doc.rect(chkX3, checkY - 3, 3.2, 3.2)
     if (isCheque) {
-      doc.setFont('helvetica', 'bold')
+      doc.setFont(PDF_FONT_FAMILY, 'bold')
       doc.text('X', chkX3 + 0.6, checkY - 0.5)
     }
-    doc.setFont('helvetica', 'normal')
+    doc.setFont(PDF_FONT_FAMILY, 'normal')
     const chequeNoDisplay = isCheque && receipt.reference_number ? receipt.reference_number : '________'
     doc.text(`Cheque No: ${chequeNoDisplay}`, chkX3 + 5, checkY)
 
@@ -226,10 +230,10 @@ export async function generateReceiptPDF(receiptData: any, companySettings?: any
     if (isCard || (!isCash && !isBank && !isCheque)) {
       doc.rect(chkX4, checkY - 3, 3.2, 3.2)
       if (isCard) {
-        doc.setFont('helvetica', 'bold')
+        doc.setFont(PDF_FONT_FAMILY, 'bold')
         doc.text('X', chkX4 + 0.6, checkY - 0.5)
       }
-      doc.setFont('helvetica', 'normal')
+      doc.setFont(PDF_FONT_FAMILY, 'normal')
       doc.text('Card', chkX4 + 5, checkY)
     }
 
@@ -254,12 +258,13 @@ export async function generateReceiptPDF(receiptData: any, companySettings?: any
       head: tableHead,
       body: tableRows,
       margin: { left: A4_MARGINS.left, right: 210 - A4_MARGINS.right },
-      styles: { fontSize: 8.5, cellPadding: 2.8, textColor: [34, 34, 34], valign: 'middle' },
+      styles: { font: PDF_FONT_FAMILY, fontSize: PDF_FONT_SIZES.tableBody, cellPadding: 2.8, textColor: [34, 34, 34], valign: 'middle' },
       headStyles: {
+        font: PDF_FONT_FAMILY,
         fillColor: [23, 23, 26],
         textColor: [255, 255, 255],
         fontStyle: 'bold',
-        fontSize: 8.5,
+        fontSize: PDF_FONT_SIZES.tableHeader,
         halign: 'center',
         valign: 'middle',
       },
@@ -281,27 +286,27 @@ export async function generateReceiptPDF(receiptData: any, companySettings?: any
     doc.setDrawColor(226, 232, 240)
     doc.roundedRect(A4_MARGINS.left, currentY, A4_MARGINS.width, highlightBoxHeight, 2, 2, 'FD')
 
-    doc.setFont('helvetica', 'bold')
-    doc.setFontSize(9)
+    doc.setFont(PDF_FONT_FAMILY, 'bold')
+    doc.setFontSize(PDF_FONT_SIZES.sectionHeading)
     setPdfBrandGoldText(doc) // Brand Gold #997711
     doc.text('AMOUNT RECEIVED IN WORDS', A4_MARGINS.left + 4, currentY + 6.5)
 
     const wordsText = numberToWords(amtPaid, cur)
-    doc.setFont('helvetica', 'italic')
-    doc.setFontSize(7.5)
+    doc.setFont(PDF_FONT_FAMILY, 'italic')
+    doc.setFontSize(PDF_FONT_SIZES.smallLabel)
     doc.setTextColor(100, 116, 139)
     doc.text(wordsText, A4_MARGINS.left + 4, currentY + 12.5)
 
-    doc.setFont('helvetica', 'bold')
-    doc.setFontSize(14)
+    doc.setFont(PDF_FONT_FAMILY, 'bold')
+    doc.setFontSize(PDF_FONT_SIZES.docTitle)
     doc.setTextColor(15, 23, 42)
     doc.text(formattedAmountStr, A4_MARGINS.right - 4, currentY + 11.5, { align: 'right' })
 
     currentY += highlightBoxHeight + 6
 
     // 5. Terms & Conditions Section
-    doc.setFont('helvetica', 'bold')
-    doc.setFontSize(9)
+    doc.setFont(PDF_FONT_FAMILY, 'bold')
+    doc.setFontSize(PDF_FONT_SIZES.sectionHeading)
     setPdfBrandGoldText(doc) // Brand Gold #997711
     doc.text('Terms & Conditions', A4_MARGINS.left, currentY)
     currentY += 4.5
@@ -316,14 +321,14 @@ export async function generateReceiptPDF(receiptData: any, companySettings?: any
       ? String(rawTerms).split('\n').filter((t) => t.trim())
       : defaultTerms
 
-    doc.setFont('helvetica', 'normal')
-    doc.setFontSize(7.5)
+    doc.setFont(PDF_FONT_FAMILY, 'normal')
+    doc.setFontSize(PDF_FONT_SIZES.body)
     doc.setTextColor(71, 85, 105)
 
     for (const term of termsLines) {
       const splitTerm = doc.splitTextToSize(term, A4_MARGINS.width)
       doc.text(splitTerm, A4_MARGINS.left, currentY)
-      currentY += splitTerm.length * 3.5 + 1.0
+      currentY += splitTerm.length * PDF_LINE_HEIGHTS.compact + 1.0
     }
 
     currentY += 5
@@ -349,32 +354,32 @@ export async function generateReceiptPDF(receiptData: any, companySettings?: any
     }
 
     // Dotted Lines for Signatures
-    doc.setFont('helvetica', 'normal')
-    doc.setFontSize(8)
+    doc.setFont(PDF_FONT_FAMILY, 'normal')
+    doc.setFontSize(PDF_FONT_SIZES.footer)
     doc.setTextColor(148, 163, 184)
     doc.text('...............................................................................', sigLeftX, sigY)
     doc.text('...............................................................................', sigRightX, sigY)
 
     // Left Signature Details (Authorized Signature)
-    doc.setFont('helvetica', 'bold')
-    doc.setFontSize(8.5)
+    doc.setFont(PDF_FONT_FAMILY, 'bold')
+    doc.setFontSize(PDF_FONT_SIZES.smallLabel)
     doc.setTextColor(15, 23, 42)
     doc.text('Authorized Signature', sigLeftX, sigY + 4)
 
-    doc.setFont('helvetica', 'normal')
-    doc.setFontSize(7.5)
+    doc.setFont(PDF_FONT_FAMILY, 'normal')
+    doc.setFontSize(PDF_FONT_SIZES.footer)
     doc.setTextColor(71, 85, 105)
     doc.text(`Name: ${staffName}`, sigLeftX, sigY + 8)
     doc.text(`Designation: ${staffDesignation}`, sigLeftX, sigY + 11.5)
 
     // Right Signature Details (Payee's Signature)
-    doc.setFont('helvetica', 'bold')
-    doc.setFontSize(8.5)
+    doc.setFont(PDF_FONT_FAMILY, 'bold')
+    doc.setFontSize(PDF_FONT_SIZES.smallLabel)
     doc.setTextColor(15, 23, 42)
     doc.text("Payee's Signature", sigRightX, sigY + 4)
 
-    doc.setFont('helvetica', 'normal')
-    doc.setFontSize(7.5)
+    doc.setFont(PDF_FONT_FAMILY, 'normal')
+    doc.setFontSize(PDF_FONT_SIZES.footer)
     doc.setTextColor(71, 85, 105)
     doc.text('(Customer / Hirer Signature)', sigRightX, sigY + 8)
 
@@ -393,28 +398,28 @@ export async function generateReceiptPDF(receiptData: any, companySettings?: any
     const bankSwift = companySettings?.bank_swift_code || COMPANY_CONFIG.bank.swiftCode
 
     let bY = bankBoxY + 4.5
-    doc.setFont('helvetica', 'bold')
-    doc.setFontSize(8)
+    doc.setFont(PDF_FONT_FAMILY, 'bold')
+    doc.setFontSize(PDF_FONT_SIZES.smallLabel)
     setPdfBrandGoldText(doc) // Brand Gold #997711
     doc.text('BANK DETAILS', A4_MARGINS.left + 4, bY)
 
-    bY += 4.0
-    doc.setFont('helvetica', 'normal')
-    doc.setFontSize(7.5)
+    bY += 4.2
+    doc.setFont(PDF_FONT_FAMILY, 'normal')
+    doc.setFontSize(PDF_FONT_SIZES.footer)
     doc.setTextColor(15, 23, 42)
     doc.text(bankAccName, A4_MARGINS.left + 4, bY)
 
-    bY += 3.8
-    doc.setFont('helvetica', 'bold')
+    bY += 4.0
+    doc.setFont(PDF_FONT_FAMILY, 'bold')
     doc.text(`Account # ${bankAccNum}`, A4_MARGINS.left + 4, bY)
 
-    bY += 3.8
-    doc.setFont('helvetica', 'normal')
+    bY += 4.0
+    doc.setFont(PDF_FONT_FAMILY, 'normal')
     doc.setTextColor(71, 85, 105)
     doc.text(`${bankName} | Swift: ${bankSwift}`, A4_MARGINS.left + 4, bY)
 
     return doc
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error('[generateReceiptPDF Error]:', err)
     return doc
   }

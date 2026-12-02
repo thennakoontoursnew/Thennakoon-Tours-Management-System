@@ -4,7 +4,6 @@ import { calculateCommercialInvoiceFinancials, unwrapDeductionsRelation } from '
 import { formatDateOrdinal, formatRentalPeriodOrdinal, normalizeNewlines } from '../utils/formatters'
 import {
   PDF_COLORS,
-  PDF_TYPOGRAPHY,
   setPdfBrandGoldText,
   setPdfDarkText,
   setPdfDarkFill,
@@ -13,6 +12,7 @@ import {
   setPdfLightMutedText,
   setPdfWhiteText,
 } from './pdf-theme'
+import { PDF_FONT_FAMILY, PDF_FONT_SIZES, PDF_LINE_HEIGHTS } from './pdf-typography'
 
 function hasMeaningfulValue(val: unknown): boolean {
   if (val === null || val === undefined) return false
@@ -60,13 +60,13 @@ export async function generateCommercialInvoicePDF(invoice: Record<string, any>,
   // STEP 1: SPLIT HEADER (Left: INVOICE Title & Date | Right: INVOICE NO Label & Number)
 
   // LEFT SIDE: INVOICE Title & Date
-  doc.setFont('helvetica', 'bold')
-  doc.setFontSize(PDF_TYPOGRAPHY.documentTitle)
+  doc.setFont(PDF_FONT_FAMILY, 'bold')
+  doc.setFontSize(PDF_FONT_SIZES.docTitle)
   setPdfBrandGoldText(doc) // Brand Gold #997711
   doc.text('COMMERCIAL INVOICE', CONTENT_LEFT, CONTENT_TOP)
 
-  doc.setFont('helvetica', 'normal')
-  doc.setFontSize(PDF_TYPOGRAPHY.metadata)
+  doc.setFont(PDF_FONT_FAMILY, 'normal')
+  doc.setFontSize(PDF_FONT_SIZES.docRef)
   setPdfMutedText(doc)
   const formattedInvoiceDate = formatDateSafe(invoice.invoice_date)
   if (formattedInvoiceDate) {
@@ -74,13 +74,13 @@ export async function generateCommercialInvoicePDF(invoice: Record<string, any>,
   }
 
   // RIGHT SIDE: INVOICE NO Label & Number
-  doc.setFont('helvetica', 'bold')
-  doc.setFontSize(9)
+  doc.setFont(PDF_FONT_FAMILY, 'bold')
+  doc.setFontSize(PDF_FONT_SIZES.smallLabel)
   setPdfLightMutedText(doc)
   doc.text('INVOICE NO:', CONTENT_RIGHT, CONTENT_TOP, { align: 'right' })
 
-  doc.setFont('helvetica', 'bold')
-  doc.setFontSize(PDF_TYPOGRAPHY.invoiceNumber)
+  doc.setFont(PDF_FONT_FAMILY, 'bold')
+  doc.setFontSize(PDF_FONT_SIZES.docTitle)
   setPdfDarkText(doc)
   doc.text(invoice.invoice_number || 'TT-IN-10001', CONTENT_RIGHT, CONTENT_TOP + 6.2, { align: 'right' })
 
@@ -151,35 +151,35 @@ export async function generateCommercialInvoicePDF(invoice: Record<string, any>,
     : (hasMeaningfulValue(invoice.rental_days) ? invoice.rental_days : null)
 
   // LEFT COLUMN: INVOICE TO
-  doc.setFont('helvetica', 'bold')
-  doc.setFontSize(PDF_TYPOGRAPHY.sectionHeading)
+  doc.setFont(PDF_FONT_FAMILY, 'bold')
+  doc.setFontSize(PDF_FONT_SIZES.sectionHeading)
   setPdfBrandGoldText(doc) // Brand Gold #997711
   doc.text('INVOICE TO:', CONTENT_LEFT, currentY)
 
   let leftY = currentY + 4.8
-  doc.setFont('helvetica', 'bold')
-  doc.setFontSize(PDF_TYPOGRAPHY.customerName)
+  doc.setFont(PDF_FONT_FAMILY, 'bold')
+  doc.setFontSize(PDF_FONT_SIZES.docRef)
   setPdfDarkText(doc)
   doc.text(custName, CONTENT_LEFT, leftY)
   leftY += 4.5
 
   if (custPhone) {
-    leftY = drawAlignedKeyValueRow(doc, 'Phone', custPhone, CONTENT_LEFT, leftY, { labelWidth: 16, maxWidth: 65 })
+    leftY = drawAlignedKeyValueRow(doc, 'Phone', custPhone, CONTENT_LEFT, leftY, { labelWidth: 16, fontSize: PDF_FONT_SIZES.smallLabel, maxWidth: 65 })
   }
   if (custEmail) {
-    leftY = drawAlignedKeyValueRow(doc, 'Email', custEmail, CONTENT_LEFT, leftY, { labelWidth: 16, maxWidth: 65 })
+    leftY = drawAlignedKeyValueRow(doc, 'Email', custEmail, CONTENT_LEFT, leftY, { labelWidth: 16, fontSize: PDF_FONT_SIZES.smallLabel, maxWidth: 65 })
   }
   if (custCompany) {
-    leftY = drawAlignedKeyValueRow(doc, 'Company', custCompany, CONTENT_LEFT, leftY, { labelWidth: 16, maxWidth: 65 })
+    leftY = drawAlignedKeyValueRow(doc, 'Company', custCompany, CONTENT_LEFT, leftY, { labelWidth: 16, fontSize: PDF_FONT_SIZES.smallLabel, maxWidth: 65 })
   }
   if (custAddress) {
-    leftY = drawAlignedKeyValueRow(doc, 'Address', custAddress, CONTENT_LEFT, leftY, { labelWidth: 16, maxWidth: 65 })
+    leftY = drawAlignedKeyValueRow(doc, 'Address', custAddress, CONTENT_LEFT, leftY, { labelWidth: 16, fontSize: PDF_FONT_SIZES.smallLabel, maxWidth: 65 })
   }
 
   // RIGHT COLUMN: INVOICE METADATA & RENTAL
   const rightX = 108
-  doc.setFont('helvetica', 'bold')
-  doc.setFontSize(PDF_TYPOGRAPHY.sectionHeading)
+  doc.setFont(PDF_FONT_FAMILY, 'bold')
+  doc.setFontSize(PDF_FONT_SIZES.sectionHeading)
   setPdfBrandGoldText(doc) // Brand Gold #997711
   doc.text('INVOICE METADATA & RENTAL:', rightX, currentY)
 
@@ -187,25 +187,25 @@ export async function generateCommercialInvoicePDF(invoice: Record<string, any>,
 
   const formattedDueDate = formatDateSafe(invoice.due_date || invoice.invoice_date)
   if (formattedDueDate) {
-    rightY = drawAlignedKeyValueRow(doc, 'Due Date', formattedDueDate, rightX, rightY, { labelWidth: 23, maxWidth: 60 })
+    rightY = drawAlignedKeyValueRow(doc, 'Due Date', formattedDueDate, rightX, rightY, { labelWidth: 23, fontSize: PDF_FONT_SIZES.smallLabel, maxWidth: 60 })
   }
 
   if (hasMeaningfulValue(invoice.payment_terms)) {
-    rightY = drawAlignedKeyValueRow(doc, 'Terms', invoice.payment_terms, rightX, rightY, { labelWidth: 23, maxWidth: 60 })
+    rightY = drawAlignedKeyValueRow(doc, 'Terms', invoice.payment_terms, rightX, rightY, { labelWidth: 23, fontSize: PDF_FONT_SIZES.smallLabel, maxWidth: 60 })
   }
 
   if (vehicleStr) {
-    rightY = drawAlignedKeyValueRow(doc, 'Vehicle', vehicleStr, rightX, rightY, { labelWidth: 23, maxWidth: 60 })
+    rightY = drawAlignedKeyValueRow(doc, 'Vehicle', vehicleStr, rightX, rightY, { labelWidth: 23, fontSize: PDF_FONT_SIZES.smallLabel, maxWidth: 60 })
   }
 
   if (rentalStart && rentalEnd) {
-    rightY = drawAlignedKeyValueRow(doc, 'Rental Period', formatRentalPeriodOrdinal(rentalStart, rentalEnd, rentalDays), rightX, rightY, { labelWidth: 23, maxWidth: 60 })
+    rightY = drawAlignedKeyValueRow(doc, 'Rental Period', formatRentalPeriodOrdinal(rentalStart, rentalEnd, rentalDays), rightX, rightY, { labelWidth: 23, fontSize: PDF_FONT_SIZES.smallLabel, maxWidth: 60 })
   }
 
   if (hasMeaningfulValue(booking.booking_number)) {
-    rightY = drawAlignedKeyValueRow(doc, 'Booking', `#${booking.booking_number}`, rightX, rightY, { labelWidth: 23, maxWidth: 60 })
+    rightY = drawAlignedKeyValueRow(doc, 'Booking', `#${booking.booking_number}`, rightX, rightY, { labelWidth: 23, fontSize: PDF_FONT_SIZES.smallLabel, maxWidth: 60 })
   } else if (hasMeaningfulValue(invoice.quotation_number) || hasMeaningfulValue(invoice.quotation_id)) {
-    rightY = drawAlignedKeyValueRow(doc, 'Quotation', `#${invoice.quotation_number}`, rightX, rightY, { labelWidth: 23, maxWidth: 60 })
+    rightY = drawAlignedKeyValueRow(doc, 'Quotation', `#${invoice.quotation_number}`, rightX, rightY, { labelWidth: 23, fontSize: PDF_FONT_SIZES.smallLabel, maxWidth: 60 })
   }
 
   currentY = Math.max(leftY, rightY) + 5.0
@@ -216,8 +216,8 @@ export async function generateCommercialInvoicePDF(invoice: Record<string, any>,
   setPdfDarkFill(doc) // Black Header #17171A
   doc.rect(CONTENT_LEFT, tableHeaderY, CONTENT_WIDTH, headerHeight, 'F')
 
-  doc.setFont('helvetica', 'bold')
-  doc.setFontSize(PDF_TYPOGRAPHY.tableHeader)
+  doc.setFont(PDF_FONT_FAMILY, 'bold')
+  doc.setFontSize(PDF_FONT_SIZES.tableHeader)
   setPdfWhiteText(doc)
   doc.text('#', 22, tableHeaderY + 5.0, { align: 'center' })
   doc.text('Description', 28, tableHeaderY + 5.0)
@@ -228,8 +228,8 @@ export async function generateCommercialInvoicePDF(invoice: Record<string, any>,
   currentY = tableHeaderY + headerHeight
 
   const items = invoice.items || []
-  doc.setFont('helvetica', 'normal')
-  doc.setFontSize(PDF_TYPOGRAPHY.tableBody)
+  doc.setFont(PDF_FONT_FAMILY, 'normal')
+  doc.setFontSize(PDF_FONT_SIZES.tableBody)
   setPdfBodyText(doc)
 
   function checkPageOverflow(neededHeight: number, isTableContext: boolean = false) {
@@ -243,8 +243,8 @@ export async function generateCommercialInvoicePDF(invoice: Record<string, any>,
       if (isTableContext) {
         setPdfDarkFill(doc)
         doc.rect(CONTENT_LEFT, currentY, CONTENT_WIDTH, headerHeight, 'F')
-        doc.setFont('helvetica', 'bold')
-        doc.setFontSize(PDF_TYPOGRAPHY.tableHeader)
+        doc.setFont(PDF_FONT_FAMILY, 'bold')
+        doc.setFontSize(PDF_FONT_SIZES.tableHeader)
         setPdfWhiteText(doc)
         doc.text('#', 22, currentY + 5.0, { align: 'center' })
         doc.text('Description (Cont.)', 28, currentY + 5.0)
@@ -252,8 +252,8 @@ export async function generateCommercialInvoicePDF(invoice: Record<string, any>,
         doc.text('Unit Price', 156, currentY + 5.0, { align: 'right' })
         doc.text('Line Total', 189, currentY + 5.0, { align: 'right' })
         currentY += headerHeight
-        doc.setFont('helvetica', 'normal')
-        doc.setFontSize(PDF_TYPOGRAPHY.tableBody)
+        doc.setFont(PDF_FONT_FAMILY, 'normal')
+        doc.setFontSize(PDF_FONT_SIZES.tableBody)
         setPdfBodyText(doc)
       }
     }
@@ -302,8 +302,8 @@ export async function generateCommercialInvoicePDF(invoice: Record<string, any>,
     amount_paid: Number(invoice.amount_paid),
   })
 
-  doc.setFont('helvetica', 'normal')
-  doc.setFontSize(PDF_TYPOGRAPHY.financialRow)
+  doc.setFont(PDF_FONT_FAMILY, 'normal')
+  doc.setFontSize(PDF_FONT_SIZES.body)
   setPdfBodyText(doc)
 
   const finRowHeight = 4.2
@@ -330,20 +330,20 @@ export async function generateCommercialInvoicePDF(invoice: Record<string, any>,
   )
 
   if (deductionList.length > 1) {
-    doc.setFont('helvetica', 'bold')
+    doc.setFont(PDF_FONT_FAMILY, 'bold')
     doc.text('Deductions:', sumLabelX, sumY)
     sumY += 4.0
-    doc.setFont('helvetica', 'normal')
+    doc.setFont(PDF_FONT_FAMILY, 'normal')
     for (const d of deductionList) {
       const label = d.description.length > 24 ? `${d.description.slice(0, 23)}...` : d.description
       doc.text(`  ${label}`, sumLabelX, sumY)
       doc.text(`- ${cur} ${formatNumberSafe(d.amount)}`, 189, sumY, { align: 'right' })
       sumY += 4.0
     }
-    doc.setFont('helvetica', 'bold')
+    doc.setFont(PDF_FONT_FAMILY, 'bold')
     doc.text('Total Deductions', sumLabelX, sumY)
     doc.text(`- ${cur} ${formatNumberSafe(financials.deductions)}`, 189, sumY, { align: 'right' })
-    doc.setFont('helvetica', 'normal')
+    doc.setFont(PDF_FONT_FAMILY, 'normal')
     sumY += finRowHeight
   } else if (financials.deductions > 0) {
     const dedLabel = hasMeaningfulValue(invoice.deduction_description) ? `Deductions (${invoice.deduction_description})` : 'Deductions'
@@ -377,16 +377,16 @@ export async function generateCommercialInvoicePDF(invoice: Record<string, any>,
   }
 
   // Net Amount (Always rendered)
-  doc.setFont('helvetica', 'bold')
-  doc.setFontSize(PDF_TYPOGRAPHY.financialRow)
+  doc.setFont(PDF_FONT_FAMILY, 'bold')
+  doc.setFontSize(PDF_FONT_SIZES.body)
   setPdfDarkText(doc)
   doc.text('Net Amount', sumLabelX, sumY)
   doc.text(`${cur} ${formatNumberSafe(financials.netAmount)}`, 189, sumY, { align: 'right' })
   sumY += finRowHeight
 
   // Amount Paid
-  doc.setFont('helvetica', 'normal')
-  doc.setFontSize(PDF_TYPOGRAPHY.financialRow)
+  doc.setFont(PDF_FONT_FAMILY, 'normal')
+  doc.setFontSize(PDF_FONT_SIZES.body)
   setPdfBodyText(doc)
   doc.text('Amount Paid', sumLabelX, sumY)
   doc.text(`- ${cur} ${formatNumberSafe(financials.amountPaid)}`, 189, sumY, { align: 'right' })
@@ -397,8 +397,8 @@ export async function generateCommercialInvoicePDF(invoice: Record<string, any>,
   const barHeight = 8.2
   setPdfDarkFill(doc) // Black Bar #17171A
   doc.rect(105, sumY - 3.2, barWidth, barHeight, 'F')
-  doc.setFont('helvetica', 'bold')
-  doc.setFontSize(PDF_TYPOGRAPHY.balanceDue)
+  doc.setFont(PDF_FONT_FAMILY, 'bold')
+  doc.setFontSize(PDF_FONT_SIZES.sectionHeading)
   setPdfBrandGoldText(doc) // Brand Gold #997711
   doc.text('BALANCE DUE', 108, sumY + 2.3)
   doc.text(`${cur} ${formatNumberSafe(financials.balanceDue)}`, 189, sumY + 2.3, { align: 'right' })
@@ -416,13 +416,13 @@ export async function generateCommercialInvoicePDF(invoice: Record<string, any>,
 
   // STEP 6: SECTION 1 (BELOW DIVIDER): PAYMENT & BANK DETAILS
   let bankY = currentY
-  doc.setFont('helvetica', 'bold')
-  doc.setFontSize(PDF_TYPOGRAPHY.sectionHeading)
+  doc.setFont(PDF_FONT_FAMILY, 'bold')
+  doc.setFontSize(PDF_FONT_SIZES.sectionHeading)
   setPdfBrandGoldText(doc) // Brand Gold #997711
   doc.text('PAYMENT & BANK DETAILS:', CONTENT_LEFT, bankY)
   bankY += 4.4
 
-  doc.setFontSize(PDF_TYPOGRAPHY.body)
+  doc.setFontSize(PDF_FONT_SIZES.body)
   const bankLabels = [
     { label: 'Account Name', val: COMPANY_CONFIG.bank.accountName, boldVal: false },
     { label: 'Bank', val: COMPANY_CONFIG.bank.bankName, boldVal: false },
@@ -431,16 +431,16 @@ export async function generateCommercialInvoicePDF(invoice: Record<string, any>,
   ]
 
   for (const b of bankLabels) {
-    doc.setFont('helvetica', 'normal')
+    doc.setFont(PDF_FONT_FAMILY, 'normal')
     setPdfBodyText(doc)
     doc.text(b.label, CONTENT_LEFT, bankY)
     doc.text(':', CONTENT_LEFT + 25, bankY)
 
     if (b.boldVal) {
-      doc.setFont('helvetica', 'bold')
+      doc.setFont(PDF_FONT_FAMILY, 'bold')
       setPdfDarkText(doc)
     } else {
-      doc.setFont('helvetica', 'normal')
+      doc.setFont(PDF_FONT_FAMILY, 'normal')
       setPdfBodyText(doc)
     }
     doc.text(b.val, CONTENT_LEFT + 28, bankY)
@@ -458,18 +458,18 @@ export async function generateCommercialInvoicePDF(invoice: Record<string, any>,
   const specialNotesText = normalizeNewlines(String(rawSpecialNotes || ''))
 
   if (hasMeaningfulValue(specialNotesText)) {
-    doc.setFont('helvetica', 'bold')
-    doc.setFontSize(PDF_TYPOGRAPHY.sectionHeading)
+    doc.setFont(PDF_FONT_FAMILY, 'bold')
+    doc.setFontSize(PDF_FONT_SIZES.sectionHeading)
     setPdfBrandGoldText(doc) // Brand Gold #997711
     doc.text('SPECIAL NOTES:', CONTENT_LEFT, currentY)
     currentY += 4.4
 
-    doc.setFont('helvetica', 'normal')
-    doc.setFontSize(PDF_TYPOGRAPHY.notes)
+    doc.setFont(PDF_FONT_FAMILY, 'normal')
+    doc.setFontSize(PDF_FONT_SIZES.body)
     setPdfMutedText(doc)
     const specialLines = doc.splitTextToSize(specialNotesText, CONTENT_WIDTH)
     doc.text(specialLines, CONTENT_LEFT, currentY)
-    currentY += specialLines.length * 3.8 + 3.5
+    currentY += specialLines.length * PDF_LINE_HEIGHTS.compact + 3.5
   }
 
   // STEP 8: SECTION 3: IMPORTANT TERMS & CONDITIONS
@@ -487,18 +487,18 @@ export async function generateCommercialInvoicePDF(invoice: Record<string, any>,
   const termsText = normalizeNewlines(rawTerms)
 
   if (hasMeaningfulValue(termsText)) {
-    doc.setFont('helvetica', 'bold')
-    doc.setFontSize(PDF_TYPOGRAPHY.sectionHeading)
+    doc.setFont(PDF_FONT_FAMILY, 'bold')
+    doc.setFontSize(PDF_FONT_SIZES.sectionHeading)
     setPdfBrandGoldText(doc) // Brand Gold #997711
     doc.text('IMPORTANT TERMS & CONDITIONS:', CONTENT_LEFT, currentY)
     currentY += 4.4
 
-    doc.setFont('helvetica', 'normal')
-    doc.setFontSize(PDF_TYPOGRAPHY.notes)
+    doc.setFont(PDF_FONT_FAMILY, 'normal')
+    doc.setFontSize(PDF_FONT_SIZES.body)
     setPdfMutedText(doc)
     const termsLines = doc.splitTextToSize(termsText, CONTENT_WIDTH)
     doc.text(termsLines, CONTENT_LEFT, currentY)
-    currentY += termsLines.length * 3.8 + 3.8
+    currentY += termsLines.length * PDF_LINE_HEIGHTS.compact + 3.8
   }
 
   // STEP 9: SECTION 4: PREPARED BY (Bottom Left)

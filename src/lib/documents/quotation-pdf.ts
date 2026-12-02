@@ -1,6 +1,7 @@
 import { jsPDF, autoTable, getLetterheadBase64, drawLetterheadOnPage, drawTextWithOrdinalSuperscript, drawAlignedKeyValueRow, drawPreparedBySection, A4_MARGINS } from './pdf-engine'
 import { normalizeNewlines, formatDateOrdinal, formatRentalPeriodOrdinal } from '@/lib/utils/formatters'
 import { setPdfBrandGoldText, PDF_COLORS } from './pdf-theme'
+import { PDF_FONT_FAMILY, PDF_FONT_SIZES, PDF_LINE_HEIGHTS } from './pdf-typography'
 import { COMPANY_CONFIG } from '../company-config'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -35,15 +36,15 @@ export async function generateQuotationPDF(quotation: any, companySettings?: any
   doc.setDrawColor(226, 232, 240) // Light Slate Border
   doc.roundedRect(A4_MARGINS.left, currentY, A4_MARGINS.width, titleCardHeight, 2, 2, 'FD')
 
-  doc.setFont('helvetica', 'bold')
-  doc.setFontSize(14)
+  doc.setFont(PDF_FONT_FAMILY, 'bold')
+  doc.setFontSize(PDF_FONT_SIZES.docTitle)
   setPdfBrandGoldText(doc) // Brand Gold #997711
-  doc.text('OFFICIAL QUOTATION', A4_MARGINS.left + 5, currentY + 8)
+  doc.text('OFFICIAL QUOTATION', A4_MARGINS.left + 5, currentY + 7.8)
 
-  doc.setFontSize(10.5)
-  doc.setFont('helvetica', 'bold')
+  doc.setFontSize(PDF_FONT_SIZES.docRef)
+  doc.setFont(PDF_FONT_FAMILY, 'bold')
   doc.setTextColor(15, 23, 42)
-  doc.text(`Quotation No.: #${quotation.quotation_number || 'QT-10001'}`, A4_MARGINS.right - 5, currentY + 8, { align: 'right' })
+  doc.text(`Quotation No.: #${quotation.quotation_number || 'QT-10001'}`, A4_MARGINS.right - 5, currentY + 7.8, { align: 'right' })
 
   currentY += titleCardHeight + 5
 
@@ -61,17 +62,17 @@ export async function generateQuotationPDF(quotation: any, companySettings?: any
   let leftY = currentY + 6.0
   let rightY = currentY + 6.0
 
-  leftY = drawAlignedKeyValueRow(doc, 'QUOTATION TO', customer.full_name || 'Valued Customer', leftLabelX, leftY, { labelWidth: 26, isBoldLabel: true, maxWidth: 60 })
-  leftY = drawAlignedKeyValueRow(doc, 'Mobile', customer.mobile || customer.phone || 'N/A', leftLabelX, leftY, { labelWidth: 26, maxWidth: 60 })
-  leftY = drawAlignedKeyValueRow(doc, 'NIC / Passport', customer.nic || customer.passport_number || 'N/A', leftLabelX, leftY, { labelWidth: 26, maxWidth: 60 })
+  leftY = drawAlignedKeyValueRow(doc, 'QUOTATION TO', customer.full_name || 'Valued Customer', leftLabelX, leftY, { labelWidth: 26, fontSize: PDF_FONT_SIZES.smallLabel, isBoldLabel: true, maxWidth: 60 })
+  leftY = drawAlignedKeyValueRow(doc, 'Mobile', customer.mobile || customer.phone || 'N/A', leftLabelX, leftY, { labelWidth: 26, fontSize: PDF_FONT_SIZES.smallLabel, maxWidth: 60 })
+  leftY = drawAlignedKeyValueRow(doc, 'NIC / Passport', customer.nic || customer.passport_number || 'N/A', leftLabelX, leftY, { labelWidth: 26, fontSize: PDF_FONT_SIZES.smallLabel, maxWidth: 60 })
 
-  rightY = drawAlignedKeyValueRow(doc, 'Quotation Date', formatDateOrdinal(quotation.quotation_date) || 'N/A', rightLabelX, rightY, { labelWidth: 26, maxWidth: 55 })
-  rightY = drawAlignedKeyValueRow(doc, 'Rental Period', formatRentalPeriodOrdinal(quotation.rental_start_date, quotation.rental_end_date), rightLabelX, rightY, { labelWidth: 26, maxWidth: 55 })
-  rightY = drawAlignedKeyValueRow(doc, 'Destination', quotation.destination || 'As requested', rightLabelX, rightY, { labelWidth: 26, maxWidth: 55 })
+  rightY = drawAlignedKeyValueRow(doc, 'Quotation Date', formatDateOrdinal(quotation.quotation_date) || 'N/A', rightLabelX, rightY, { labelWidth: 26, fontSize: PDF_FONT_SIZES.smallLabel, maxWidth: 55 })
+  rightY = drawAlignedKeyValueRow(doc, 'Rental Period', formatRentalPeriodOrdinal(quotation.rental_start_date, quotation.rental_end_date), rightLabelX, rightY, { labelWidth: 26, fontSize: PDF_FONT_SIZES.smallLabel, maxWidth: 55 })
+  rightY = drawAlignedKeyValueRow(doc, 'Destination', quotation.destination || 'As requested', rightLabelX, rightY, { labelWidth: 26, fontSize: PDF_FONT_SIZES.smallLabel, maxWidth: 55 })
 
   currentY += Math.max(leftY - currentY, rightY - currentY, cardHeight) + 5
 
-  // 3. Vehicle Table (9.5pt Header & Body, Centered Numeric Values)
+  // 3. Vehicle Table (9pt Header & Body, Centered Numeric Values)
   const cur = quotation.currency || 'LKR'
   const tableHead = [['#', 'Description', 'Days', `Rate (${cur})`, `Amount (${cur})`]]
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -88,8 +89,8 @@ export async function generateQuotationPDF(quotation: any, companySettings?: any
     head: tableHead,
     body: tableRows,
     margin: { left: A4_MARGINS.left, right: 210 - A4_MARGINS.right },
-    styles: { fontSize: 9.5, cellPadding: 2.5, textColor: [34, 34, 34], valign: 'middle' },
-    headStyles: { fillColor: [23, 23, 26], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 9.5, halign: 'center', valign: 'middle' },
+    styles: { font: PDF_FONT_FAMILY, fontSize: PDF_FONT_SIZES.tableBody, cellPadding: 2.5, textColor: [34, 34, 34], valign: 'middle' },
+    headStyles: { font: PDF_FONT_FAMILY, fillColor: [23, 23, 26], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: PDF_FONT_SIZES.tableHeader, halign: 'center', valign: 'middle' },
     columnStyles: {
       0: { halign: 'center', valign: 'middle' },
       1: { halign: 'left', valign: 'middle' },
@@ -108,12 +109,12 @@ export async function generateQuotationPDF(quotation: any, companySettings?: any
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   currentY = (doc as any).lastAutoTable.finalY + 5
 
-  // 4. Structured Totals Block (Right Aligned Card with 14pt Bold Amber Grand Total)
+  // 4. Structured Totals Block (Right Aligned Card)
   const totalsCardWidth = 80
   const totalsX = A4_MARGINS.right - totalsCardWidth
-  doc.setFontSize(9.5)
+  doc.setFontSize(PDF_FONT_SIZES.body)
 
-  doc.setFont('helvetica', 'normal')
+  doc.setFont(PDF_FONT_FAMILY, 'normal')
   doc.setTextColor(34, 34, 34)
   doc.text('Subtotal:', totalsX, currentY)
   doc.text(`${cur} ${Number(quotation.subtotal).toLocaleString('en-US', { minimumFractionDigits: 2 })}`, A4_MARGINS.right, currentY, { align: 'right' })
@@ -136,8 +137,8 @@ export async function generateQuotationPDF(quotation: any, companySettings?: any
   doc.line(totalsX, currentY, A4_MARGINS.right, currentY)
   currentY += 5
 
-  doc.setFont('helvetica', 'bold')
-  doc.setFontSize(14) // Prominent 14pt Bold
+  doc.setFont(PDF_FONT_FAMILY, 'bold')
+  doc.setFontSize(PDF_FONT_SIZES.docTitle)
   setPdfBrandGoldText(doc) // Brand Gold #997711
   doc.text('GRAND TOTAL:', totalsX, currentY)
   doc.text(`${cur} ${Number(quotation.grand_total).toLocaleString('en-US', { minimumFractionDigits: 2 })}`, A4_MARGINS.right, currentY, { align: 'right' })
@@ -149,10 +150,10 @@ export async function generateQuotationPDF(quotation: any, companySettings?: any
     quotation.special_notes || companySettings?.default_special_notes || COMPANY_CONFIG.defaultInvoiceSpecialNotes
   )
   if (specialNotesText.trim()) {
-    doc.setFont('helvetica', 'normal')
-    doc.setFontSize(9)
+    doc.setFont(PDF_FONT_FAMILY, 'normal')
+    doc.setFontSize(PDF_FONT_SIZES.body)
     const splitNotes = doc.splitTextToSize(specialNotesText, A4_MARGINS.width)
-    const requiredH = splitNotes.length * 4 + 12
+    const requiredH = splitNotes.length * PDF_LINE_HEIGHTS.body + 12
     ensureSpace(requiredH)
 
     // Heading Strip (1px Thin Border)
@@ -160,18 +161,18 @@ export async function generateQuotationPDF(quotation: any, companySettings?: any
     doc.setLineWidth(0.3)
     doc.rect(A4_MARGINS.left, currentY, A4_MARGINS.width, 6, 'S')
 
-    doc.setFont('helvetica', 'bold')
-    doc.setFontSize(9.5)
+    doc.setFont(PDF_FONT_FAMILY, 'bold')
+    doc.setFontSize(PDF_FONT_SIZES.sectionHeading)
     setPdfBrandGoldText(doc) // Brand Gold #997711
-    doc.text('SPECIAL NOTES', A4_MARGINS.left + 3, currentY + 4.2)
+    doc.text('SPECIAL NOTES', A4_MARGINS.left + 3, currentY + 4.3)
     currentY += 6 + 4 // Heading strip -> Body spacing: 4 mm
 
     // Body Text
-    doc.setFont('helvetica', 'normal')
-    doc.setFontSize(9)
+    doc.setFont(PDF_FONT_FAMILY, 'normal')
+    doc.setFontSize(PDF_FONT_SIZES.body)
     doc.setTextColor(17, 17, 17)
     doc.text(splitNotes, A4_MARGINS.left, currentY)
-    currentY += splitNotes.length * 4 + 7 // Body -> Next section spacing: 7 mm
+    currentY += splitNotes.length * PDF_LINE_HEIGHTS.body + 6 // Body -> Next section spacing: 6 mm
   }
 
   // 6. IMPORTANT TERMS (Minimal Corporate Bordered Layout)
@@ -179,10 +180,10 @@ export async function generateQuotationPDF(quotation: any, companySettings?: any
     quotation.important_message || quotation.terms_and_conditions || companySettings?.default_quotation_terms || companySettings?.default_invoice_terms || COMPANY_CONFIG.defaultInvoiceImportantTerms
   )
   if (importantMsg.trim()) {
-    doc.setFont('helvetica', 'normal')
-    doc.setFontSize(9)
+    doc.setFont(PDF_FONT_FAMILY, 'normal')
+    doc.setFontSize(PDF_FONT_SIZES.body)
     const splitMsg = doc.splitTextToSize(importantMsg, A4_MARGINS.width)
-    const requiredH = splitMsg.length * 4 + 12
+    const requiredH = splitMsg.length * PDF_LINE_HEIGHTS.body + 12
     ensureSpace(requiredH)
 
     // Heading Strip (1px Thin Border)
@@ -190,18 +191,18 @@ export async function generateQuotationPDF(quotation: any, companySettings?: any
     doc.setLineWidth(0.3)
     doc.rect(A4_MARGINS.left, currentY, A4_MARGINS.width, 6, 'S')
 
-    doc.setFont('helvetica', 'bold')
-    doc.setFontSize(9.5)
+    doc.setFont(PDF_FONT_FAMILY, 'bold')
+    doc.setFontSize(PDF_FONT_SIZES.sectionHeading)
     setPdfBrandGoldText(doc) // Brand Gold #997711
-    doc.text('IMPORTANT TERMS & CONDITIONS', A4_MARGINS.left + 3, currentY + 4.2)
+    doc.text('IMPORTANT TERMS & CONDITIONS', A4_MARGINS.left + 3, currentY + 4.3)
     currentY += 6 + 4 // Heading strip -> Body spacing: 4 mm
 
     // Body Text
-    doc.setFont('helvetica', 'normal')
-    doc.setFontSize(9)
+    doc.setFont(PDF_FONT_FAMILY, 'normal')
+    doc.setFontSize(PDF_FONT_SIZES.body)
     doc.setTextColor(17, 17, 17)
     doc.text(splitMsg, A4_MARGINS.left, currentY)
-    currentY += splitMsg.length * 4 + 7 // Body -> Next section spacing: 7 mm
+    currentY += splitMsg.length * PDF_LINE_HEIGHTS.body + 6 // Body -> Next section spacing: 6 mm
   }
 
   // 7. PAYMENT & BANK DETAILS (Simple Rectangular Box, Thin Border)
@@ -212,7 +213,7 @@ export async function generateQuotationPDF(quotation: any, companySettings?: any
   const bankSwift = quotation.bank_swift_code_snapshot || companySettings?.bank_swift_code || 'NTBCLKLX'
 
   const bankBoxWidth = 110
-  const bankBoxHeight = 28
+  const bankBoxHeight = 30
   ensureSpace(bankBoxHeight + 25)
 
   const bankBoxStartY = currentY
@@ -220,27 +221,27 @@ export async function generateQuotationPDF(quotation: any, companySettings?: any
   doc.setLineWidth(0.3)
   doc.rect(A4_MARGINS.left, bankBoxStartY, bankBoxWidth, bankBoxHeight, 'S')
 
-  let bY = bankBoxStartY + 5
-  doc.setFont('helvetica', 'bold')
-  doc.setFontSize(10)
+  let bY = bankBoxStartY + 5.2
+  doc.setFont(PDF_FONT_FAMILY, 'bold')
+  doc.setFontSize(PDF_FONT_SIZES.sectionHeading)
   setPdfBrandGoldText(doc) // Brand Gold #997711
   doc.text('PAYMENT & BANK DETAILS', A4_MARGINS.left + 4, bY)
 
-  bY += 5
-  doc.setFont('helvetica', 'normal')
-  doc.setFontSize(9)
+  bY += 5.2
+  doc.setFont(PDF_FONT_FAMILY, 'normal')
+  doc.setFontSize(PDF_FONT_SIZES.body)
   doc.setTextColor(17, 17, 17)
   doc.text(bankAccName, A4_MARGINS.left + 4, bY)
 
-  bY += 4.5
-  doc.setFont('helvetica', 'bold')
+  bY += 4.6
+  doc.setFont(PDF_FONT_FAMILY, 'bold')
   doc.text(`Account # ${bankAccNum}`, A4_MARGINS.left + 4, bY)
 
-  bY += 4.5
-  doc.setFont('helvetica', 'normal')
+  bY += 4.6
+  doc.setFont(PDF_FONT_FAMILY, 'normal')
   doc.text(`${bankName} - ${bankBranch}`, A4_MARGINS.left + 4, bY)
 
-  bY += 4.5
+  bY += 4.6
   doc.text(`Swift Code : ${bankSwift}`, A4_MARGINS.left + 4, bY)
 
   currentY = bankBoxStartY + bankBoxHeight + 6 // Bank Details -> Prepared By: 6 mm

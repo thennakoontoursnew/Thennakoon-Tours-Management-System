@@ -26,18 +26,21 @@ import {
   drawRichPdfBlocks,
   measureFirstRichPdfBlockHeight,
 } from './pdf-rich-text'
+import { PDF_FONT_FAMILY, PDF_FONT_SIZES } from './pdf-typography'
 
 const AGREEMENT_BODY_TYPOGRAPHY = {
   lineHeight: DEFAULT_PDF_LINE_HEIGHT,
   blockSpacing: 2.8,
   listItemSpacing: 2.6,
   subListItemSpacing: 1.9,
-  fontSize: 9.2,
+  fontSize: PDF_FONT_SIZES.body,
+  fontFamily: PDF_FONT_FAMILY,
 } as const
 
 const SECTION_SPACING_BEFORE = 8.0
 const SCHEDULE_LABEL_COL_WIDTH = 64
-const SCHEDULE_FONT_SIZE = 9
+const SCHEDULE_HEAD_FONT_SIZE = PDF_FONT_SIZES.tableHeader
+const SCHEDULE_FONT_SIZE = PDF_FONT_SIZES.tableBody
 const SCHEDULE_HEAD_PADDING = { top: 1.8, right: 3, bottom: 1.8, left: 3 } as const
 const SCHEDULE_BODY_PADDING = { top: 1.6, right: 3, bottom: 1.6, left: 3 } as const
 
@@ -49,7 +52,7 @@ function estimateScheduleTableHeight(
   if (rows.length === 0) return 0
   const ptToMm = 25.4 / 72
   const lineFactor = doc.getLineHeightFactor() || 1.15
-  const headLineH = 8.4 * lineFactor * ptToMm
+  const headLineH = SCHEDULE_HEAD_FONT_SIZE * lineFactor * ptToMm
   const headHeight = headLineH + SCHEDULE_HEAD_PADDING.top + SCHEDULE_HEAD_PADDING.bottom + 0.6
   const bodyLineH = SCHEDULE_FONT_SIZE * lineFactor * ptToMm
   const labelAvailW = Math.max(
@@ -64,9 +67,9 @@ function estimateScheduleTableHeight(
   doc.setFontSize(SCHEDULE_FONT_SIZE)
   let bodyHeight = 0
   for (const [label, value] of rows) {
-    doc.setFont('helvetica', 'bold')
+    doc.setFont(PDF_FONT_FAMILY, 'bold')
     const labelLines = Math.max(1, (doc.splitTextToSize(label || '', labelAvailW) as string[]).length)
-    doc.setFont('helvetica', 'normal')
+    doc.setFont(PDF_FONT_FAMILY, 'normal')
     const valLines = Math.max(1, (doc.splitTextToSize(value || '', valAvailW) as string[]).length)
     const rowLines = Math.max(labelLines, valLines)
     bodyHeight += rowLines * bodyLineH + SCHEDULE_BODY_PADDING.top + SCHEDULE_BODY_PADDING.bottom + 0.35
@@ -161,36 +164,36 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
   const agreementRefNumber = agreement?.agreement_number || 'N/A'
   const documentTitle = isOwner ? 'VEHICLE OWNER RENTAL AGREEMENT' : 'VEHICLE RENTAL AGREEMENT'
 
-  doc.setFont('helvetica', 'bold')
-  doc.setFontSize(14.5)
+  doc.setFont(PDF_FONT_FAMILY, 'bold')
+  doc.setFontSize(PDF_FONT_SIZES.companyTitle)
   doc.setTextColor(15, 23, 42)
   doc.text('THENNAKOON TOURS (PRIVATE) LIMITED', pageWidth / 2, currentY, { align: 'center' })
 
-  currentY += 4.8
-  doc.setFontSize(8.2)
+  currentY += 5.0
+  doc.setFontSize(PDF_FONT_SIZES.companyMeta)
   const subPrefix = 'Company Registration No: '
   const subReg = USER_AGREEMENT_COMPANY_REG_NO
   const subSuffix = ' \u2022 Registered under the Companies Act No. 07 of 2007'
-  doc.setFont('helvetica', 'normal')
+  doc.setFont(PDF_FONT_FAMILY, 'normal')
   const wPrefix = doc.getTextWidth(subPrefix)
   const wSuffix = doc.getTextWidth(subSuffix)
-  doc.setFont('helvetica', 'bold')
+  doc.setFont(PDF_FONT_FAMILY, 'bold')
   const wReg = doc.getTextWidth(subReg)
   const subStartX = (pageWidth - (wPrefix + wReg + wSuffix)) / 2
 
-  doc.setFont('helvetica', 'normal')
+  doc.setFont(PDF_FONT_FAMILY, 'normal')
   doc.setTextColor(71, 85, 105)
   doc.text(subPrefix, subStartX, currentY)
-  doc.setFont('helvetica', 'bold')
+  doc.setFont(PDF_FONT_FAMILY, 'bold')
   doc.setTextColor(15, 23, 42)
   doc.text(subReg, subStartX + wPrefix, currentY)
-  doc.setFont('helvetica', 'normal')
+  doc.setFont(PDF_FONT_FAMILY, 'normal')
   doc.setTextColor(71, 85, 105)
   doc.text(subSuffix, subStartX + wPrefix + wReg, currentY)
 
-  currentY += 4.2
-  doc.setFont('helvetica', 'normal')
-  doc.setFontSize(8.2)
+  currentY += 4.3
+  doc.setFont(PDF_FONT_FAMILY, 'normal')
+  doc.setFontSize(PDF_FONT_SIZES.companyMeta)
   doc.setTextColor(71, 85, 105)
   doc.text(
     'Registered Office: No. 146/5A, Dutugamunu Street, Caldera Gardens, Kohuwala, Sri Lanka.',
@@ -204,11 +207,12 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
   doc.setLineWidth(0.25)
   doc.line(marginLeft, currentY, rightX, currentY)
 
-  currentY += 4.8
-  doc.setFont('helvetica', 'bold')
-  doc.setFontSize(9.2)
+  currentY += 5.3
+  doc.setFont(PDF_FONT_FAMILY, 'bold')
+  doc.setFontSize(PDF_FONT_SIZES.docTitle)
   doc.setTextColor(30, 41, 59)
   doc.text(documentTitle, marginLeft, currentY)
+  doc.setFontSize(PDF_FONT_SIZES.docRef)
   doc.setTextColor(15, 23, 42)
   doc.text(`Ref: ${agreementRefNumber}`, rightX, currentY, { align: 'right' })
 
@@ -339,8 +343,8 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
       hasRenderedSection = true
 
       if (resolvedSecTitle) {
-        doc.setFont('helvetica', 'bold')
-        doc.setFontSize(9.8)
+        doc.setFont(PDF_FONT_FAMILY, 'bold')
+        doc.setFontSize(PDF_FONT_SIZES.sectionHeading)
         doc.setTextColor(15, 23, 42)
         doc.text(resolvedSecTitle.toUpperCase(), marginLeft, currentY)
         doc.setDrawColor(203, 213, 225)
@@ -354,8 +358,8 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
           resolvedSecBody,
           agreementDrivers
         )
-        doc.setFont('helvetica', 'bold')
-        doc.setFontSize(9)
+        doc.setFont(PDF_FONT_FAMILY, 'bold')
+        doc.setFontSize(PDF_FONT_SIZES.body)
         doc.setTextColor(15, 23, 42)
         const introLines = doc.splitTextToSize(sanitizePdfScheduleCell(introText), contentWidth)
         for (const line of introLines) {
@@ -380,8 +384,8 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
             tableWidth: contentWidth,
             theme: 'grid',
             styles: {
-              font: 'helvetica',
-              fontSize: 8.6,
+              font: PDF_FONT_FAMILY,
+              fontSize: PDF_FONT_SIZES.tableBody,
               cellPadding: { top: 2.2, right: 3.5, bottom: 2.2, left: 3.5 },
               textColor: [30, 41, 59],
               lineColor: [203, 213, 225],
@@ -406,8 +410,8 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
             doc.addPage()
             currentY = topMarginOnNewPage
           }
-          doc.setFont('helvetica', 'italic')
-          doc.setFontSize(8.8)
+          doc.setFont(PDF_FONT_FAMILY, 'italic')
+          doc.setFontSize(PDF_FONT_SIZES.body)
           doc.setTextColor(71, 85, 105)
           doc.text('None (Lessee Only)', marginLeft, currentY)
           currentY += 4.5
@@ -432,12 +436,13 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
             headStyles: {
               fillColor: [241, 245, 249],
               textColor: [15, 23, 42],
+              font: PDF_FONT_FAMILY,
               fontStyle: 'bold',
-              fontSize: 8.4,
+              fontSize: SCHEDULE_HEAD_FONT_SIZE,
               cellPadding: SCHEDULE_HEAD_PADDING,
             },
             styles: {
-              font: 'helvetica',
+              font: PDF_FONT_FAMILY,
               fontSize: SCHEDULE_FONT_SIZE,
               cellPadding: SCHEDULE_BODY_PADDING,
               textColor: [30, 41, 59],
@@ -506,8 +511,8 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
       currentY = topMarginOnNewPage
     }
 
-    doc.setFont('helvetica', 'bold')
-    doc.setFontSize(9.8)
+    doc.setFont(PDF_FONT_FAMILY, 'bold')
+    doc.setFontSize(PDF_FONT_SIZES.sectionHeading)
     doc.setTextColor(15, 23, 42)
     doc.text('SIGNATORIES', marginLeft, currentY)
     doc.setDrawColor(203, 213, 225)
@@ -533,8 +538,8 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
     doc.setLineDashPattern([], 0)
 
     let metaY = lessorLineY + 5
-    doc.setFont('helvetica', 'bold')
-    doc.setFontSize(9.2)
+    doc.setFont(PDF_FONT_FAMILY, 'bold')
+    doc.setFontSize(PDF_FONT_SIZES.body)
     doc.setTextColor(15, 23, 42)
     doc.text('The Lessor/ on behalf of the Lessor', marginLeft, metaY)
     metaY += 5.2
@@ -550,15 +555,15 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
     const valueX = marginLeft + 27.5
     const maxValueWidth = contentWidth - 28
 
-    doc.setFontSize(8.8)
+    doc.setFontSize(PDF_FONT_SIZES.smallLabel)
     for (const [label, rawValue] of metaRows) {
       const safeVal = sanitizePdfScheduleCell(String(rawValue || ''))
       const wrappedLines = doc.splitTextToSize(safeVal, maxValueWidth)
-      doc.setFont('helvetica', 'bold')
+      doc.setFont(PDF_FONT_FAMILY, 'bold')
       doc.setTextColor(30, 41, 59)
       doc.text(label, labelX, metaY)
       doc.text(':', colonX, metaY)
-      doc.setFont('helvetica', label === 'Name' ? 'bold' : 'normal')
+      doc.setFont(PDF_FONT_FAMILY, label === 'Name' ? 'bold' : 'normal')
       doc.setTextColor(15, 23, 42)
       doc.text(wrappedLines, valueX, metaY)
       metaY += Math.max(4.6, wrappedLines.length * 4.4)
@@ -589,8 +594,8 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
     doc.line(rightColX, lesseeSigLineY, rightColX + 62, lesseeSigLineY)
     doc.setLineDashPattern([], 0)
 
-    doc.setFont('helvetica', 'bold')
-    doc.setFontSize(9)
+    doc.setFont(PDF_FONT_FAMILY, 'bold')
+    doc.setFontSize(PDF_FONT_SIZES.tableHeader)
     doc.setTextColor(15, 23, 42)
     doc.text('The Lessee----01', leftColX, lesseeSigLineY + 4.8)
     doc.text('The Lessee----02', rightColX, lesseeSigLineY + 4.8)
@@ -620,8 +625,8 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
     doc.setLineWidth(0.25)
     doc.line(marginLeft, witnessStartY - 3, rightX, witnessStartY - 3)
 
-    doc.setFont('helvetica', 'bold')
-    doc.setFontSize(9.2)
+    doc.setFont(PDF_FONT_FAMILY, 'bold')
+    doc.setFontSize(PDF_FONT_SIZES.body)
     doc.setTextColor(15, 23, 42)
     doc.text('In the Presence of:', marginLeft, witnessStartY + 1.5)
     const witnessColsTopY = witnessStartY + 8
@@ -642,8 +647,8 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
     let maxWitnessBottomY = witnessColsTopY
 
     for (const [wTitle, wData, wSigImg, colX] of witnessEntries) {
-      doc.setFont('helvetica', 'bold')
-      doc.setFontSize(8.8)
+      doc.setFont(PDF_FONT_FAMILY, 'bold')
+      doc.setFontSize(PDF_FONT_SIZES.tableHeader)
       doc.setTextColor(15, 23, 42)
       doc.text(wTitle, colX, witnessColsTopY)
 
@@ -653,8 +658,8 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
       const lineEndX = colX + 78
 
       // Signature row
-      doc.setFont('helvetica', 'bold')
-      doc.setFontSize(8.2)
+      doc.setFont(PDF_FONT_FAMILY, 'bold')
+      doc.setFontSize(PDF_FONT_SIZES.smallLabel)
       doc.setTextColor(30, 41, 59)
       doc.text('Signature', colX, wRowY)
       doc.text(':', wColonX, wRowY)
@@ -675,14 +680,14 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
       ]
 
       for (const [fLabel, fVal] of textFields) {
-        doc.setFont('helvetica', 'bold')
-        doc.setFontSize(8.2)
+        doc.setFont(PDF_FONT_FAMILY, 'bold')
+        doc.setFontSize(PDF_FONT_SIZES.smallLabel)
         doc.setTextColor(30, 41, 59)
         doc.text(fLabel, colX, wRowY)
         doc.text(':', wColonX, wRowY)
 
         if (fVal) {
-          doc.setFont('helvetica', 'normal')
+          doc.setFont(PDF_FONT_FAMILY, 'normal')
           doc.setTextColor(15, 23, 42)
           const wrapped = doc.splitTextToSize(sanitizePdfScheduleCell(fVal), colTextWidth)
           doc.text(wrapped, lineStartX, wRowY)
@@ -720,8 +725,8 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
       currentY = topMarginOnNewPage
     }
 
-    doc.setFont('helvetica', 'bold')
-    doc.setFontSize(9.8)
+    doc.setFont(PDF_FONT_FAMILY, 'bold')
+    doc.setFontSize(PDF_FONT_SIZES.sectionHeading)
     doc.setTextColor(15, 23, 42)
     doc.text('SIGNATORIES', marginLeft, currentY)
     doc.setDrawColor(203, 213, 225)
@@ -733,8 +738,8 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
     const rightColX = pageWidth / 2 + 6
     const sigLineY = currentY + 18
 
-    doc.setFont('helvetica', 'normal')
-    doc.setFontSize(8.2)
+    doc.setFont(PDF_FONT_FAMILY, 'normal')
+    doc.setFontSize(PDF_FONT_SIZES.smallLabel)
     doc.setTextColor(71, 85, 105)
     doc.text('For & On Behalf of Thennakoon Tours (Pvt) Ltd', leftColX, currentY)
     doc.text(isOwner ? 'Signed by the VEHICLE OWNER' : 'Signed by THE LESSEE', rightColX, currentY)
@@ -769,14 +774,14 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
       (isOwner ? 'Vehicle Owner' : 'Lessee')
     const recipientId = lesseeSnap?.identifier_no || lesseeSnap?.nic || ''
 
-    doc.setFont('helvetica', 'bold')
-    doc.setFontSize(9)
+    doc.setFont(PDF_FONT_FAMILY, 'bold')
+    doc.setFontSize(PDF_FONT_SIZES.tableHeader)
     doc.setTextColor(15, 23, 42)
     doc.text(repDisplayName, leftColX, sigLineY + 4.5)
     doc.text(recipientDisplayName, rightColX, sigLineY + 4.5)
 
-    doc.setFont('helvetica', 'normal')
-    doc.setFontSize(7.8)
+    doc.setFont(PDF_FONT_FAMILY, 'normal')
+    doc.setFontSize(PDF_FONT_SIZES.footer)
     doc.setTextColor(100, 116, 139)
     doc.text('Authorized Signatory', leftColX, sigLineY + 8.5)
     doc.text(recipientId ? `NIC / ID: ${recipientId}` : 'Signature', rightColX, sigLineY + 8.5)
@@ -792,8 +797,8 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
     doc.setLineWidth(0.25)
     doc.line(marginLeft, footerRuleY, rightX, footerRuleY)
 
-    doc.setFont('helvetica', 'normal')
-    doc.setFontSize(8)
+    doc.setFont(PDF_FONT_FAMILY, 'normal')
+    doc.setFontSize(PDF_FONT_SIZES.footer)
     doc.setTextColor(100, 116, 139)
     doc.text(`Ref: ${agreementRefNumber}`, marginLeft, footerTextY)
     doc.text(`Page ${p} of ${totalPages}`, rightX, footerTextY, { align: 'right' })

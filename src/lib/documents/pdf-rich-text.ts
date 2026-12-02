@@ -1,4 +1,5 @@
 import type { jsPDF } from './pdf-engine'
+import { PDF_FONT_FAMILY, PDF_FONT_SIZES, PDF_LINE_HEIGHTS } from './pdf-typography'
 import {
   formatOrderedListLabel,
   parseRichContentToPdfBlocks,
@@ -7,7 +8,7 @@ import {
   type RichTextAlign,
 } from '@/lib/agreements/rich-text-utils'
 
-export const DEFAULT_PDF_LINE_HEIGHT = 4.6
+export const DEFAULT_PDF_LINE_HEIGHT = PDF_LINE_HEIGHTS.body
 const DEFAULT_PARAGRAPH_SPACING = 2.8
 const DEFAULT_LIST_ITEM_SPACING = 2.6
 const DEFAULT_SUB_LIST_ITEM_SPACING = 1.9
@@ -24,7 +25,7 @@ export interface DrawRichPdfOptions {
   subListItemSpacing?: number
   fontSize?: number
   textColor?: [number, number, number]
-  fontFamily?: 'helvetica' | 'times' | 'courier'
+  fontFamily?: typeof PDF_FONT_FAMILY
   pageBottomY?: number
   topMarginOnNewPage?: number
   onNewPage?: () => void
@@ -269,7 +270,8 @@ function preparePdfBlockLayouts(
     | 'fontFamily'
   >
 ): PreparedPdfBlock[] {
-  const fontFamily = options.fontFamily || 'helvetica'
+  const fontFamily = options.fontFamily || PDF_FONT_FAMILY
+  const fontSize = options.fontSize ?? PDF_FONT_SIZES.body
   const lineHeight = options.lineHeight ?? DEFAULT_PDF_LINE_HEIGHT
   const blockSpacing = options.blockSpacing ?? DEFAULT_PARAGRAPH_SPACING
   const listItemSpacing = options.listItemSpacing ?? DEFAULT_LIST_ITEM_SPACING
@@ -292,7 +294,7 @@ function preparePdfBlockLayouts(
     const orderedLabel =
       block.type === 'ordered_item' ? formatOrderedListLabel(block.index, block.listType) : ''
 
-    if (options.fontSize) doc.setFontSize(options.fontSize)
+    doc.setFontSize(fontSize)
     doc.setFont(fontFamily, 'bold')
     const orderedLabelWidth =
       block.type === 'ordered_item' ? doc.getTextWidth(orderedLabel) + 3.2 : 0
@@ -307,7 +309,7 @@ function preparePdfBlockLayouts(
     const availWidth = Math.max(20, options.maxWidth - indentX)
     const blockAlign: RichTextAlign = block.textAlign || 'left'
 
-    const lines = tokenizeSegmentsForLines(doc, block.segments, availWidth, fontFamily, options.fontSize)
+    const lines = tokenizeSegmentsForLines(doc, block.segments, availWidth, fontFamily, fontSize)
     if (lines.length === 0) continue
 
     renderable.push({
@@ -399,7 +401,8 @@ export function drawRichPdfBlocks(
   const blocks = typeof input === 'string' ? parseRichContentToPdfBlocks(input) : input
   if (!blocks || blocks.length === 0) return options.startY
 
-  const fontFamily = options.fontFamily || 'helvetica'
+  const fontFamily = options.fontFamily || PDF_FONT_FAMILY
+  const fontSize = options.fontSize ?? PDF_FONT_SIZES.body
   const lineHeight = options.lineHeight ?? DEFAULT_PDF_LINE_HEIGHT
   const textColor = options.textColor || [30, 41, 59]
   const topMargin = options.topMarginOnNewPage ?? 20
@@ -407,9 +410,7 @@ export function drawRichPdfBlocks(
     ? Math.max(lineHeight * 2, options.pageBottomY - topMargin)
     : Infinity
 
-  if (options.fontSize) {
-    doc.setFontSize(options.fontSize)
-  }
+  doc.setFontSize(fontSize)
 
   const prepared = preparePdfBlockLayouts(doc, blocks, options)
   if (prepared.length === 0) return options.startY
@@ -419,7 +420,7 @@ export function drawRichPdfBlocks(
   const triggerPageBreak = () => {
     doc.addPage()
     options.onNewPage?.()
-    if (options.fontSize) doc.setFontSize(options.fontSize)
+    doc.setFontSize(fontSize)
     doc.setTextColor(textColor[0], textColor[1], textColor[2])
     y = topMargin
   }
@@ -491,7 +492,7 @@ export function drawRichPdfBlocks(
         item.availWidth,
         item.blockAlign,
         fontFamily,
-        options.fontSize,
+        fontSize,
         textColor
       )
 

@@ -1,5 +1,6 @@
 import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
+import { PDF_FONT_FAMILY, PDF_FONT_SIZES } from './pdf-typography'
 
 export { jsPDF }
 
@@ -212,7 +213,7 @@ export function drawAlignedKeyValueRow(
 
   const labelWidth = options.labelWidth ?? 25 // 25mm (~70pt)
   const colonGap = options.colonGap ?? 2 // 2mm gap after colon
-  const fontSize = options.fontSize ?? 8.5
+  const fontSize = options.fontSize ?? PDF_FONT_SIZES.smallLabel
   const labelColor = options.labelColor ?? [71, 85, 105] // slate-600
   const valueColor = options.valueColor ?? [15, 23, 42] // slate-900
   const isBoldValue = options.isBoldValue ?? true
@@ -224,23 +225,23 @@ export function drawAlignedKeyValueRow(
 
   // 1. Draw Label
   if (isBoldLabel) {
-    doc.setFont('helvetica', 'bold')
+    doc.setFont(PDF_FONT_FAMILY, 'bold')
   } else {
-    doc.setFont('helvetica', 'normal')
+    doc.setFont(PDF_FONT_FAMILY, 'normal')
   }
   doc.setTextColor(labelColor[0], labelColor[1], labelColor[2])
   doc.text(label, x, y)
 
   // 2. Draw Colon (:) aligned precisely at x + labelWidth
-  doc.setFont('helvetica', 'bold')
+  doc.setFont(PDF_FONT_FAMILY, 'bold')
   doc.setTextColor(labelColor[0], labelColor[1], labelColor[2])
   doc.text(':', x + labelWidth, y)
 
   // 3. Draw Value aligned at x + labelWidth + colonGap
   if (isBoldValue) {
-    doc.setFont('helvetica', 'bold')
+    doc.setFont(PDF_FONT_FAMILY, 'bold')
   } else {
-    doc.setFont('helvetica', 'normal')
+    doc.setFont(PDF_FONT_FAMILY, 'normal')
   }
   doc.setTextColor(valueColor[0], valueColor[1], valueColor[2])
 
@@ -277,8 +278,8 @@ export function drawPreparedBySection(
   let currentY = y
 
   // 1. Heading
-  doc.setFont('helvetica', 'bold')
-  doc.setFontSize(9)
+  doc.setFont(PDF_FONT_FAMILY, 'bold')
+  doc.setFontSize(PDF_FONT_SIZES.tableHeader)
   doc.setTextColor(153, 119, 17) // Brand Gold #997711
   doc.text(title, x, currentY)
   currentY += 4.5
@@ -297,15 +298,15 @@ export function drawPreparedBySection(
   }
 
   // 3. Preparer Name
-  doc.setFont('helvetica', 'bold')
-  doc.setFontSize(9.5)
+  doc.setFont(PDF_FONT_FAMILY, 'bold')
+  doc.setFontSize(PDF_FONT_SIZES.docRef)
   doc.setTextColor(15, 23, 42)
   doc.text(preparerName, x, currentY)
   currentY += 4.0
 
   // 4. Designation & Company
-  doc.setFont('helvetica', 'normal')
-  doc.setFontSize(8)
+  doc.setFont(PDF_FONT_FAMILY, 'normal')
+  doc.setFontSize(PDF_FONT_SIZES.footer)
   doc.setTextColor(100, 116, 139)
   if (preparerDesignation) {
     doc.text(preparerDesignation, x, currentY)
