@@ -29,7 +29,12 @@ import {
 } from '@/lib/agreements/templates/user-agreement-v1'
 import { UserAgreementFormData, validateUserAgreementData } from '@/lib/agreements/user-agreement-service'
 import { amendUserAgreementAction } from '@/app/(dashboard)/dashboard/agreements/user-agreement-actions'
-import { LegalDocumentViewer, UserExecutionSignatoryStrip } from '@/lib/agreements/legal-document-viewer'
+import {
+  AgreementLetterheadHeader,
+  LegalDocumentViewer,
+  UserExecutionSignatoryStrip,
+  buildLegalPrintPageCss,
+} from '@/lib/agreements/legal-document-viewer'
 import type { AgreementSection } from '@/lib/agreements/section-template-renderer'
 import {
   buildMileageTemplateVariables,
@@ -186,13 +191,17 @@ export function UserAgreementPreviewClient({
       {/* Print CSS hiding ALL application UI chrome (rich-legal-content typography governed by globals.css) */}
       <style jsx global>{`
         @media print {
-          @page {
-            size: legal portrait;
-            margin: 16mm 18mm;
-          }
+          ${buildLegalPrintPageCss(activeAgreementData?.agreement_number, 'legal')}
+          html,
           body {
             background: white !important;
             color: black !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            height: auto !important;
+            overflow: visible !important;
           }
           .no-print,
           .app-shell-ui {
@@ -402,19 +411,14 @@ export function UserAgreementDocument({
     : null
 
   return (
-    <div className="relative w-full max-w-[215.9mm] min-h-[355.6mm] h-auto bg-white text-slate-950 shadow-2xl rounded-none px-[18mm] py-[16mm] space-y-6 text-[14.5px] leading-[1.6] text-justify print:p-0 print:shadow-none print:w-full print:max-w-none font-serif">
-      {/* Formal Document Header */}
-      <div className="flex items-center justify-between border-b-2 border-slate-950 pb-3 mb-6">
-        <div>
-          <h1 className="text-base font-black uppercase tracking-wider text-slate-950">THENNAKOON TOURS (PVT) LTD</h1>
-          <p className="text-[10px] text-slate-800">No. 146/5A, Dutugemunu Street, Caldera Gardens, Kohuwala. | Reg No. <span className="font-bold text-slate-950">{USER_AGREEMENT_COMPANY_REG_NO}</span></p>
-          <p className="text-[10px] text-slate-800">Phone: +94 112 823 723 / +94 777 273 820 / +94 777 474 938 | info@thennakoontours.com</p>
-        </div>
-        <div className="text-right">
-          <h2 className="text-sm font-black text-slate-950 uppercase">VEHICLE RENTAL AGREEMENT</h2>
-          <p className="text-xs font-mono font-bold text-slate-950">{agreement.agreement_number}</p>
-        </div>
-      </div>
+    <div
+      data-agreement-ref={agreement.agreement_number}
+      className="legal-agreement-sheet relative w-full max-w-[215.9mm] min-h-[355.6mm] h-auto bg-white text-slate-950 shadow-2xl rounded-none px-[0.6in] pt-[0.55in] pb-[0.7in] space-y-6 text-[14.5px] leading-[1.6] text-justify print:p-0 print:shadow-none print:w-full print:max-w-none font-serif"
+    >
+      <AgreementLetterheadHeader
+        title="VEHICLE RENTAL AGREEMENT"
+        refNumber={agreement.agreement_number}
+      />
 
       {resolvedSections && resolvedSections.length > 0 ? (
         <LegalDocumentViewer

@@ -1,17 +1,11 @@
 'use client'
 
-import { useEffect } from 'react'
+import { useEffect, type ComponentProps } from 'react'
 import { UserAgreementDocument } from '@/app/(dashboard)/dashboard/agreements/[id]/preview/user-agreement-preview-client'
+import { buildLegalPrintPageCss } from '@/lib/agreements/legal-document-viewer'
 import { Printer, X } from 'lucide-react'
 
-interface UserAgreementPrintClientProps {
-  agreement: any
-  isV1: boolean
-  booking?: any
-  customer?: any
-  vehicle?: any
-  companySettings?: any
-}
+type UserAgreementPrintClientProps = ComponentProps<typeof UserAgreementDocument>
 
 export function UserAgreementPrintClient({
   agreement,
@@ -47,13 +41,12 @@ export function UserAgreementPrintClient({
       {/* Strict Document-Only Print CSS (rich-legal-content governed by globals.css) */}
       <style jsx global>{`
         @media print {
-          @page {
-            size: legal portrait;
-            margin: 16mm 18mm;
-          }
+          ${buildLegalPrintPageCss(agreement?.agreement_number, 'legal')}
           html, body {
             background: white !important;
             color: black !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
             margin: 0 !important;
             padding: 0 !important;
             height: auto !important;

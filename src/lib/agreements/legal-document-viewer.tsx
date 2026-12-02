@@ -17,6 +17,73 @@ import {
   isPermittedDriversSection,
   extractPermittedDriversContent,
 } from './schedule-utils'
+import { USER_AGREEMENT_COMPANY_REG_NO } from './templates/user-agreement-v1'
+
+export function AgreementLetterheadHeader({
+  title = 'VEHICLE RENTAL AGREEMENT',
+  refNumber,
+}: {
+  title?: string
+  refNumber?: string | null
+}) {
+  return (
+    <div className="border-b-2 border-slate-900 pb-3 mb-5 text-center space-y-1">
+      <h1 className="text-xl font-bold tracking-wide uppercase text-slate-900 font-sans [break-after:avoid] [page-break-after:avoid]">
+        THENNAKOON TOURS (PRIVATE) LIMITED
+      </h1>
+      <p className="text-[10.5px] text-slate-600 font-sans">
+        Company Registration No: <strong>{USER_AGREEMENT_COMPANY_REG_NO}</strong> • Registered under the Companies Act No. 07 of 2007
+      </p>
+      <p className="text-[10.5px] text-slate-600 font-sans">
+        Registered Office: No. 146/5A, Dutugamunu Street, Caldera Gardens, Kohuwala, Sri Lanka.
+      </p>
+      <div className="pt-2.5 flex items-center justify-between text-[11.5px] font-sans text-slate-800 border-t border-slate-200 mt-2">
+        <span className="font-bold uppercase tracking-wide">{title}</span>
+        <span className="font-mono font-bold">Ref: {refNumber || 'N/A'}</span>
+      </div>
+    </div>
+  )
+}
+
+export function buildLegalPrintPageCss(
+  refNumber?: string | null,
+  paperSize: 'legal' | 'a4' = 'legal'
+): string {
+  const safeRef = String(refNumber || 'N/A').replace(/["\\]/g, '')
+  const sizeRule = paperSize === 'legal' ? 'size: 8.5in 14in;' : 'size: A4 portrait;'
+  return `
+    @page {
+      ${sizeRule}
+      margin: 0.55in 0.6in 0.7in 0.6in;
+      @top-left { content: ""; }
+      @top-center { content: ""; }
+      @top-right { content: ""; }
+      @bottom-left {
+        content: "Ref: ${safeRef}";
+        font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+        font-size: 8.5pt;
+        color: #475569;
+        border-top: 0.75pt solid #cbd5e1;
+        padding-top: 6pt;
+        vertical-align: top;
+      }
+      @bottom-center {
+        content: "";
+        border-top: 0.75pt solid #cbd5e1;
+        padding-top: 6pt;
+      }
+      @bottom-right {
+        content: "Page " counter(page) " of " counter(pages);
+        font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+        font-size: 8.5pt;
+        color: #475569;
+        border-top: 0.75pt solid #cbd5e1;
+        padding-top: 6pt;
+        vertical-align: top;
+      }
+    }
+  `
+}
 
 interface LegalDocumentViewerProps {
   content?: string

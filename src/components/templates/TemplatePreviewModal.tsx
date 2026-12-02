@@ -13,7 +13,7 @@ import {
   type CompanySettingsPreview,
   type SampleTemplateBranding,
 } from '@/lib/agreements/template-sample-data'
-import { LegalDocumentViewer } from '@/lib/agreements/legal-document-viewer'
+import { AgreementLetterheadHeader, LegalDocumentViewer, buildLegalPrintPageCss } from '@/lib/agreements/legal-document-viewer'
 import { ExtensionLetterContentRenderer } from '@/components/agreements/extension-letter-content-renderer'
 import { downloadSampleTemplatePdf } from '@/lib/documents/sample-template-pdf'
 
@@ -93,9 +93,9 @@ export function TemplatePreviewModal({
     }
   }
 
-  const printPageSizeRule =
-    paperSize === 'legal' ? 'size: legal portrait;' : 'size: A4 portrait;'
-  const printPageMarginRule = isExtension ? 'margin: 0;' : 'margin: 16mm 18mm;'
+  const printPageCss = isExtension
+    ? `@page { size: ${paperSize === 'legal' ? '8.5in 14in' : 'A4 portrait'}; margin: 0; }`
+    : buildLegalPrintPageCss(sampleVars.agreement_number, paperSize)
 
   const screenSheetWidthClass =
     paperSize === 'legal'
@@ -111,14 +111,13 @@ export function TemplatePreviewModal({
     >
       <style jsx global>{`
         @media print {
-          @page {
-            ${printPageSizeRule}
-            ${printPageMarginRule}
-          }
+          ${printPageCss}
           html,
           body {
             background: #ffffff !important;
             color: #0f172a !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
             margin: 0 !important;
             padding: 0 !important;
             height: auto !important;
@@ -342,32 +341,14 @@ export function TemplatePreviewModal({
           </div>
         ) : (
           <div
-            className={`template-sample-print-area template-sample-agreement-sheet w-full ${screenSheetWidthClass} h-auto mx-auto bg-white text-slate-900 shadow-2xl rounded-sm px-[18mm] py-[16mm] space-y-6 text-[14.5px] leading-[1.6] text-justify font-serif`}
+            data-agreement-ref={sampleVars.agreement_number}
+            className={`template-sample-print-area template-sample-agreement-sheet legal-agreement-sheet w-full ${screenSheetWidthClass} h-auto mx-auto bg-white text-slate-900 shadow-2xl rounded-sm px-[0.6in] pt-[0.55in] pb-[0.7in] space-y-6 text-[14.5px] leading-[1.6] text-justify font-serif`}
             style={{ fontFamily: 'Georgia, Cambria, "Times New Roman", Times, serif' }}
           >
-            {/* Formal Company Header (Single continuous flow — no duplicate summary box) */}
-            <div className="border-b-2 border-slate-900 pb-4 text-center space-y-1">
-              <div className="flex justify-end mb-1 no-print">
-                <span className="px-2.5 py-0.5 rounded bg-amber-100 border border-amber-400 font-sans text-[9px] font-black uppercase tracking-wider text-amber-800">
-                  Sample Preview
-                </span>
-              </div>
-              <h1 className="text-xl font-bold tracking-wide uppercase text-slate-900 font-sans [break-after:avoid] [page-break-after:avoid]">
-                THENNAKOON TOURS (PRIVATE) LIMITED
-              </h1>
-              <p className="text-[10.5px] text-slate-600 font-sans">
-                Company Registration No: <strong>PV 00312253</strong> • Registered under the Companies Act No. 07 of 2007
-              </p>
-              <p className="text-[10.5px] text-slate-600 font-sans">
-                Registered Office: No. 146/5A, Dutugamunu Street, Caldera Gardens, Kohuwala, Sri Lanka.
-              </p>
-              <div className="pt-2.5 flex items-center justify-between text-[11.5px] font-sans text-slate-800 border-t border-slate-200 mt-2">
-                <span className="font-bold uppercase tracking-wide">
-                  {isOwner ? 'VEHICLE OWNER RENTAL AGREEMENT' : 'VEHICLE RENTAL AGREEMENT'}
-                </span>
-                <span className="font-mono font-bold">Ref: {sampleVars.agreement_number}</span>
-              </div>
-            </div>
+            <AgreementLetterheadHeader
+              title={isOwner ? 'VEHICLE OWNER RENTAL AGREEMENT' : 'VEHICLE RENTAL AGREEMENT'}
+              refNumber={sampleVars.agreement_number}
+            />
 
             {/* Rendered Legal Sections */}
             <LegalDocumentViewer

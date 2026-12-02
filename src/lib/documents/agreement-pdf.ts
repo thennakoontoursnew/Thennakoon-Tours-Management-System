@@ -1,13 +1,10 @@
 import {
   jsPDF,
   autoTable,
-  drawTextWithOrdinalSuperscript,
   loadPdfImageAsset,
   type LoadedPdfImage,
 } from './pdf-engine'
 import { USER_AGREEMENT_COMPANY_REG_NO } from '@/lib/agreements/templates/user-agreement-v1'
-import { formatDateOrdinal } from '@/lib/utils/formatters'
-import { setPdfBrandGoldText } from './pdf-theme'
 import type { AgreementSection } from '@/lib/agreements/section-template-renderer'
 import {
   buildMileageTemplateVariables,
@@ -25,11 +22,6 @@ import {
   resolveUserAgreementExecutionBlock,
 } from '@/lib/agreements/schedule-utils'
 import { drawRichPdfBlocks } from './pdf-rich-text'
-
-function formatDateSafe(val: unknown): string {
-  if (!val) return 'N/A'
-  return formatDateOrdinal(val) || 'N/A'
-}
 
 /**
  * Normalizes non-WinAnsi symbols (like checkboxes & horizontal ellipsis)
@@ -114,69 +106,67 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
 
   let currentY = 17
 
-  // STEP 1: Formal Company Letterhead & Agreement Header (no redundant party box)
-  const companyName = String(companySettings?.company_name || 'THENNAKOON TOURS (PRIVATE) LIMITED').toUpperCase()
+  // STEP 1: Clean Centered Corporate Letterhead & Reference Strip (unified with Print preview)
+  const agreementRefNumber = agreement?.agreement_number || 'N/A'
+  const documentTitle = isOwner ? 'VEHICLE OWNER RENTAL AGREEMENT' : 'VEHICLE RENTAL AGREEMENT'
 
   doc.setFont('helvetica', 'bold')
-  doc.setFontSize(12)
+  doc.setFontSize(14.5)
   doc.setTextColor(15, 23, 42)
-  doc.text(companyName, marginLeft, currentY)
+  doc.text('THENNAKOON TOURS (PRIVATE) LIMITED', pageWidth / 2, currentY, { align: 'center' })
 
-  if (agreement?.is_sample_preview) {
-    doc.setFillColor(254, 243, 199)
-    doc.setDrawColor(217, 119, 6)
-    doc.roundedRect(rightX - 34, currentY - 4.5, 34, 5, 1.2, 1.2, 'FD')
-    doc.setFont('helvetica', 'bold')
-    doc.setFontSize(6.5)
-    doc.setTextColor(146, 64, 14)
-    doc.text('SAMPLE PREVIEW', rightX - 17, currentY - 1.2, { align: 'center' })
-  }
-
-  currentY += 4.5
+  currentY += 4.8
+  doc.setFontSize(8.2)
+  const subPrefix = 'Company Registration No: '
+  const subReg = USER_AGREEMENT_COMPANY_REG_NO
+  const subSuffix = ' \u2022 Registered under the Companies Act No. 07 of 2007'
   doc.setFont('helvetica', 'normal')
-  doc.setFontSize(7.8)
-  doc.setTextColor(71, 85, 105)
-  doc.text(
-    `Company Reg No: ${USER_AGREEMENT_COMPANY_REG_NO}  |  No. 146/5A, Dutugamunu Street, Caldera Gardens, Kohuwala.`,
-    marginLeft,
-    currentY
-  )
-
+  const wPrefix = doc.getTextWidth(subPrefix)
+  const wSuffix = doc.getTextWidth(subSuffix)
   doc.setFont('helvetica', 'bold')
-  doc.setFontSize(9)
-  doc.setTextColor(15, 23, 42)
-  doc.text(`Agreement No: ${agreement?.agreement_number || 'N/A'}`, rightX, currentY, { align: 'right' })
+  const wReg = doc.getTextWidth(subReg)
+  const subStartX = (pageWidth - (wPrefix + wReg + wSuffix)) / 2
 
-  currentY += 4
   doc.setFont('helvetica', 'normal')
-  doc.setFontSize(7.8)
+  doc.setTextColor(71, 85, 105)
+  doc.text(subPrefix, subStartX, currentY)
+  doc.setFont('helvetica', 'bold')
+  doc.setTextColor(15, 23, 42)
+  doc.text(subReg, subStartX + wPrefix, currentY)
+  doc.setFont('helvetica', 'normal')
+  doc.setTextColor(71, 85, 105)
+  doc.text(subSuffix, subStartX + wPrefix + wReg, currentY)
+
+  currentY += 4.2
+  doc.setFont('helvetica', 'normal')
+  doc.setFontSize(8.2)
   doc.setTextColor(71, 85, 105)
   doc.text(
-    'Phone: +94 112 823 723 / +94 777 273 820  |  info@thennakoontours.com',
-    marginLeft,
-    currentY
-  )
-  drawTextWithOrdinalSuperscript(
-    doc,
-    `Date: ${formatDateSafe(agreement?.agreement_date || agreement?.created_at)}`,
-    rightX,
+    'Registered Office: No. 146/5A, Dutugamunu Street, Caldera Gardens, Kohuwala, Sri Lanka.',
+    pageWidth / 2,
     currentY,
-    { align: 'right' }
+    { align: 'center' }
   )
 
-  currentY += 3.5
-  doc.setDrawColor(15, 23, 42)
-  doc.setLineWidth(0.45)
+  currentY += 3.2
+  doc.setDrawColor(226, 232, 240)
+  doc.setLineWidth(0.25)
   doc.line(marginLeft, currentY, rightX, currentY)
 
-  // Document Title Banner
-  currentY += 7.5
+  currentY += 4.8
   doc.setFont('helvetica', 'bold')
-  doc.setFontSize(13)
-  setPdfBrandGoldText(doc)
-  const documentTitle = isOwner ? 'VEHICLE OWNER RENTAL AGREEMENT' : 'VEHICLE RENTAL AGREEMENT'
-  doc.text(documentTitle, pageWidth / 2, currentY, { align: 'center' })
-  currentY += 7
+  doc.setFontSize(9.2)
+  doc.setTextColor(30, 41, 59)
+  doc.text(documentTitle, marginLeft, currentY)
+  doc.setTextColor(15, 23, 42)
+  doc.text(`Ref: ${agreementRefNumber}`, rightX, currentY, { align: 'right' })
+
+  currentY += 2.6
+  doc.setDrawColor(15, 23, 42)
+  doc.setLineWidth(0.55)
+  doc.line(marginLeft, currentY, rightX, currentY)
+
+  currentY += 7.0
 
   // STEP 2: Legal Clauses, Schedule Table & Signatories
   const snapshotSections: AgreementSection[] =
@@ -726,19 +716,21 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
     doc.text(recipientId ? `NIC / ID: ${recipientId}` : 'Signature', rightColX, sigLineY + 8.5)
   }
 
-  // Add subtle footer page numbers on every Legal page
+  // Add consistent top-ruled footer on every Legal page: Ref left, Page X of Y right
   const totalPages = doc.getNumberOfPages()
+  const footerRuleY = pageHeight - 15.5
+  const footerTextY = pageHeight - 11
   for (let p = 1; p <= totalPages; p++) {
     doc.setPage(p)
+    doc.setDrawColor(203, 213, 225)
+    doc.setLineWidth(0.25)
+    doc.line(marginLeft, footerRuleY, rightX, footerRuleY)
+
     doc.setFont('helvetica', 'normal')
-    doc.setFontSize(7.5)
-    doc.setTextColor(148, 163, 184)
-    doc.text(
-      `${agreement?.agreement_number || 'Agreement'}  •  Page ${p} of ${totalPages}`,
-      pageWidth / 2,
-      pageHeight - 10,
-      { align: 'center' }
-    )
+    doc.setFontSize(8)
+    doc.setTextColor(100, 116, 139)
+    doc.text(`Ref: ${agreementRefNumber}`, marginLeft, footerTextY)
+    doc.text(`Page ${p} of ${totalPages}`, rightX, footerTextY, { align: 'right' })
   }
 
   return doc

@@ -34,7 +34,7 @@ export async function downloadSampleTemplatePdf({
 
   const mergedCompanySettings = {
     ...(companySettings || {}),
-    company_name: companySettings?.company_name || branding?.companyName || 'Thennakoon Tours (Pvt) Ltd',
+    company_name: 'THENNAKOON TOURS (PRIVATE) LIMITED',
     company_seal_url: companySettings?.company_seal_url ?? branding?.companySealUrl ?? null,
     letterhead_url:
       companySettings?.letterhead_url ?? branding?.letterheadUrl ?? '/documents/thennakoon-tours-letterhead.png',

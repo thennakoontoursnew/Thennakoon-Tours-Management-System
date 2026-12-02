@@ -188,6 +188,15 @@ body {
 }
 
 @media print {
+  body {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .legal-agreement-sheet {
+    string-set: agreement-ref attr(data-agreement-ref);
+  }
+
   .rich-legal-content ol,
   .rich-legal-content ul {
     padding-left: 1.5rem !important;
