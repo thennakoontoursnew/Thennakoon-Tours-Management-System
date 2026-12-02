@@ -1,9 +1,11 @@
 import { createClient } from '@/lib/supabase/server'
 import Link from 'next/link'
-import { BarChart3, TrendingUp, DollarSign, Users, Car, Wrench, ArrowUpRight, ArrowDownRight } from 'lucide-react'
+import { TrendingUp, DollarSign, ArrowUpRight, ArrowDownRight } from 'lucide-react'
 import { getFinanceSummaryKPIs } from '@/lib/finance/finance-service'
 import { getInspectionCenterSummary, getMaintenanceCenterSummary } from '@/lib/maintenance/maintenance-service'
 import { getDriverSummaryKPIs } from '@/lib/drivers/driver-service'
+import { getFleetAndBusinessAnalytics } from '@/lib/analytics/analytics-service'
+import { AnalyticsChartsClient } from '@/components/analytics/analytics-charts-client'
 
 export const metadata = {
   title: 'Business Analytics Workspace — Thennakoon Tours',
@@ -17,11 +19,12 @@ export default async function AnalyticsPage({ searchParams }: PageProps) {
   const { period = 'this_month' } = await searchParams
   const supabase = await createClient()
 
-  const [finance, maintenance, inspection, driver] = await Promise.all([
+  const [finance, maintenance, inspection, driver, analyticsData] = await Promise.all([
     getFinanceSummaryKPIs(supabase, period),
     getMaintenanceCenterSummary(supabase),
     getInspectionCenterSummary(supabase),
     getDriverSummaryKPIs(supabase),
+    getFleetAndBusinessAnalytics(supabase, period),
   ])
 
   return (
@@ -29,12 +32,14 @@ export default async function AnalyticsPage({ searchParams }: PageProps) {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-black text-slate-900 dark:text-white">Business Analytics Workspace</h1>
-          <p className="text-slate-500 text-xs mt-1">Visual business trends, revenue performance, fleet operations, and driver utilization.</p>
+          <h1 className="text-2xl font-black text-slate-900 dark:text-white">Business &amp; Fleet Analytics</h1>
+          <p className="text-slate-500 text-xs mt-1">
+            Live revenue trends, fleet utilization, vehicle ROI, fuel efficiency, and operations metrics.
+          </p>
         </div>
 
         {/* Period Selector */}
-        <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
+        <div className="flex flex-wrap items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
           {[
             { id: 'today', label: 'Today' },
             { id: 'this_month', label: 'This Month' },
@@ -46,7 +51,9 @@ export default async function AnalyticsPage({ searchParams }: PageProps) {
               key={p.id}
               href={`/dashboard/analytics?period=${p.id}`}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                period === p.id ? 'bg-white dark:bg-slate-900 text-amber-500 shadow-2xs' : 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
+                period === p.id
+                  ? 'bg-white dark:bg-slate-900 text-amber-500 shadow-2xs'
+                  : 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
               }`}
             >
               {p.label}
@@ -55,7 +62,7 @@ export default async function AnalyticsPage({ searchParams }: PageProps) {
         </div>
       </div>
 
-      {/* Main KPI Overview */}
+      {/* Main Financial KPI Overview */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="p-5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-2">
           <div className="flex items-center justify-between">
@@ -67,7 +74,9 @@ export default async function AnalyticsPage({ searchParams }: PageProps) {
           <div className="font-mono font-black text-slate-900 dark:text-white text-2xl">
             LKR {finance.totalCollected.toLocaleString()}
           </div>
-          <span className="text-[10px] text-slate-400 block">Actual Completed Incoming Payments</span>
+          <span className="text-[10px] text-slate-400 block">
+            Actual Completed Payments ({finance.collectionRate}% of billed)
+          </span>
         </div>
 
         <div className="p-5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-2">
@@ -80,7 +89,9 @@ export default async function AnalyticsPage({ searchParams }: PageProps) {
           <div className="font-mono font-black text-slate-900 dark:text-white text-2xl">
             LKR {finance.totalInvoiced.toLocaleString()}
           </div>
-          <span className="text-[10px] text-slate-400 block">Non-Cancelled Invoices Billed</span>
+          <span className="text-[10px] text-slate-400 block">
+            Outstanding Receivable: LKR {finance.outstandingBalance.toLocaleString()}
+          </span>
         </div>
 
         <div className="p-5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-2">
@@ -93,7 +104,7 @@ export default async function AnalyticsPage({ searchParams }: PageProps) {
           <div className="font-mono font-black text-rose-500 text-2xl">
             LKR {finance.totalExpenses.toLocaleString()}
           </div>
-          <span className="text-[10px] text-slate-400 block">Fuel, Repairs, Admin & Service Costs</span>
+          <span className="text-[10px] text-slate-400 block">Fuel, Repairs, Admin &amp; Owner Payouts</span>
         </div>
 
         <div className="p-5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-2">
@@ -103,16 +114,18 @@ export default async function AnalyticsPage({ searchParams }: PageProps) {
               <TrendingUp size={18} />
             </div>
           </div>
-          <div className="font-mono font-black text-amber-500 text-2xl">
+          <div className={`font-mono font-black text-2xl ${finance.netCashFlow >= 0 ? 'text-amber-500' : 'text-rose-500'}`}>
             LKR {finance.netCashFlow.toLocaleString()}
           </div>
-          <span className="text-[10px] text-slate-400 block">Collected Revenue - Approved Expenses</span>
+          <span className="text-[10px] text-slate-400 block">Collected Revenue minus Operating Expenses</span>
         </div>
       </div>
 
-      {/* Operational Analytics Cards Grid */}
+      {/* Live Fleet & Revenue Charts, Profit Leaderboard & Customer Breakdown */}
+      <AnalyticsChartsClient data={analyticsData} />
+
+      {/* Operational Health Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        {/* Driver Roster Operations */}
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-4 shadow-xs">
           <h2 className="text-xs font-bold uppercase tracking-wider text-amber-500 border-b border-slate-100 dark:border-slate-800 pb-3">
             Driver Roster Status
@@ -133,7 +146,6 @@ export default async function AnalyticsPage({ searchParams }: PageProps) {
           </div>
         </div>
 
-        {/* Maintenance Analytics */}
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-4 shadow-xs">
           <h2 className="text-xs font-bold uppercase tracking-wider text-rose-500 border-b border-slate-100 dark:border-slate-800 pb-3">
             Fleet Maintenance Operations
@@ -154,10 +166,9 @@ export default async function AnalyticsPage({ searchParams }: PageProps) {
           </div>
         </div>
 
-        {/* Vehicle Inspection Analytics */}
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-4 shadow-xs">
           <h2 className="text-xs font-bold uppercase tracking-wider text-purple-500 border-b border-slate-100 dark:border-slate-800 pb-3">
-            Vehicle Health & Inspections
+            Vehicle Health &amp; Inspections
           </h2>
           <div className="space-y-3 text-xs">
             <div className="flex justify-between items-center p-2.5 bg-slate-50 dark:bg-slate-850 rounded-xl font-bold">

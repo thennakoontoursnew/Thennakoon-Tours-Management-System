@@ -1,6 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
 import Link from 'next/link'
-import { ClipboardCheck, Wrench, Search, Filter } from 'lucide-react'
+import { Wrench } from 'lucide-react'
 import { getInspectionCenterSummary } from '@/lib/maintenance/maintenance-service'
 import { InspectionsClientWrapper } from './inspections-client-wrapper'
 import { reconcilePendingOnboardingVehiclesAction } from '../maintenance-actions'
@@ -17,36 +17,36 @@ export default async function InspectionsPage({ searchParams }: PageProps) {
   const { type, condition } = await searchParams
   const supabase = await createClient()
 
-  // One-time auto-reconciliation of stuck onboarding vehicles (e.g. CBN 1122)
+  // Auto-reconcile any onboarding vehicles that already passed inspection
   try {
     await reconcilePendingOnboardingVehiclesAction()
-  } catch (_) {}
+  } catch {
+    // non-fatal reconciliation
+  }
 
-  // Fetch KPI summary
-  const kpis = await getInspectionCenterSummary(supabase)
-
-  // Fetch Vehicles list
-  const { data: vehicles } = await supabase
-    .from('vehicles')
-    .select('id, vehicle_code, vehicle_name, registration_number, status')
-    .eq('is_archived', false)
-
-  // Fetch Categories for new vehicle onboarding in inspection modal
-  const { data: categories } = await supabase
-    .from('vehicle_categories')
-    .select('id, name')
-    .order('name')
-
-  // Fetch Inspections list with full vehicle details for contextual action triggers
-  let query = supabase
-    .from('vehicle_inspections')
-    .select('*, vehicle:vehicles(id, vehicle_name, registration_number, status, holding_type, owner_contact_name, owner_contact_phone, agreed_payout_rate)')
-    .order('inspection_date', { ascending: false })
-
-  if (type && type !== 'all') query = query.eq('inspection_type', type)
-  if (condition && condition !== 'all') query = query.eq('overall_condition', condition)
-
-  const { data: inspections } = await query
+  const [kpis, vehiclesRes, categoriesRes, bookingsRes, agreementsRes, inspectionsRes] = await Promise.all([
+    getInspectionCenterSummary(supabase),
+    supabase.from('vehicles').select('id, vehicle_code, vehicle_name, registration_number, status').eq('is_archived', false),
+    supabase.from('vehicle_categories').select('id, name').order('name'),
+    supabase
+      .from('bookings')
+      .select('id, booking_number, customer:customers(full_name)')
+      .eq('is_archived', false)
+      .order('created_at', { ascending: false })
+      .limit(50),
+    supabase
+      .from('rental_agreements')
+      .select('id, agreement_number, booking_id, customer:customers(full_name)')
+      .neq('status', 'cancelled')
+      .order('created_at', { ascending: false })
+      .limit(50),
+    supabase
+      .from('vehicle_inspections')
+      .select(
+        '*, vehicle:vehicles(id, vehicle_name, vehicle_code, registration_number, status, holding_type, owner_contact_name, owner_contact_phone, agreed_payout_rate), booking:bookings(id, booking_number), agreement:rental_agreements(id, agreement_number)'
+      )
+      .order('inspection_date', { ascending: false }),
+  ])
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto pb-12">
@@ -54,7 +54,9 @@ export default async function InspectionsPage({ searchParams }: PageProps) {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-black text-slate-900 dark:text-white">Vehicle Inspection Center</h1>
-          <p className="text-slate-500 text-xs mt-1">Pre-handover, return checks, general health inspections, and damage logs.</p>
+          <p className="text-slate-500 text-xs mt-1">
+            Pre-handover, return checks, multi-point checklists, photos, and vehicle onboarding audits.
+          </p>
         </div>
         <div className="flex items-center gap-3">
           <Link
@@ -70,7 +72,7 @@ export default async function InspectionsPage({ searchParams }: PageProps) {
       {/* Inspection KPI Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
         <div className="p-4 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs">
-          <span className="text-[10px] font-bold uppercase text-slate-400 block">Today's Inspections</span>
+          <span className="text-[10px] font-bold uppercase text-slate-400 block">Today&apos;s Inspections</span>
           <span className="font-mono font-black text-slate-900 dark:text-white text-xl">{kpis.totalToday}</span>
         </div>
 
@@ -95,38 +97,16 @@ export default async function InspectionsPage({ searchParams }: PageProps) {
         </div>
       </div>
 
-      {/* Filter Bar */}
-      <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200/80 dark:border-slate-800 space-y-3">
-        <form method="GET" className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <select
-            name="type"
-            defaultValue={type || 'all'}
-            className="py-2 px-3 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border border-slate-200 dark:border-slate-700 focus:outline-none"
-          >
-            <option value="all">All Inspection Types</option>
-            <option value="general">General Inspection</option>
-            <option value="pre_handover">Pre-Handover Check</option>
-            <option value="return">Return Inspection</option>
-            <option value="maintenance">Maintenance Inspection</option>
-            <option value="damage">Damage Assessment</option>
-          </select>
-
-          <select
-            name="condition"
-            defaultValue={condition || 'all'}
-            className="py-2 px-3 bg-slate-50 dark:bg-slate-850 text-slate-900 dark:text-white rounded-lg text-xs border border-slate-200 dark:border-slate-700 focus:outline-none"
-          >
-            <option value="all">All Conditions</option>
-            <option value="pass">PASS — Vehicle Ready</option>
-            <option value="attention_required">Attention Required</option>
-            <option value="damage_found">Damage Found</option>
-            <option value="maintenance_required">Maintenance Required</option>
-          </select>
-        </form>
-      </div>
-
-      {/* Inspections Table Client Wrapper */}
-      <InspectionsClientWrapper vehicles={vehicles || []} categories={categories || []} inspections={inspections || []} />
+      {/* Inspections Filter + Table Client Wrapper */}
+      <InspectionsClientWrapper
+        vehicles={vehiclesRes.data || []}
+        categories={categoriesRes.data || []}
+        bookings={bookingsRes.data || []}
+        agreements={agreementsRes.data || []}
+        inspections={inspectionsRes.data || []}
+        initialType={type || 'all'}
+        initialCondition={condition || 'all'}
+      />
     </div>
   )
 }

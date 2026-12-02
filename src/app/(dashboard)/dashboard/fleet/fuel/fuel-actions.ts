@@ -1,9 +1,26 @@
 'use server'
 
+import type { SupabaseClient } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 
-// Helper for fuel efficiency (KM/L and L/100KM)
+export interface FuelLogPayload {
+  vehicle_id: string
+  booking_id?: string | null
+  driver_id?: string | null
+  log_date: string
+  fuel_type?: string
+  liters: number | string
+  cost_per_liter: number | string
+  odometer_reading?: number | string | null
+  is_full_tank?: boolean
+  station_name?: string | null
+  station_location?: string | null
+  receipt_number?: string | null
+  receipt_url?: string | null
+  notes?: string | null
+}
+
 function computeEfficiency(distanceKm: number, liters: number) {
   if (!distanceKm || distanceKm <= 0 || !liters || liters <= 0) {
     return { kmPerLiter: null, litersPer100km: null }
@@ -14,44 +31,111 @@ function computeEfficiency(distanceKm: number, liters: number) {
   }
 }
 
+async function resolveEfficiencyForOdometer(
+  supabase: SupabaseClient,
+  vehicleId: string,
+  odoReading: number | null,
+  liters: number,
+  isFullTank: boolean,
+  excludeLogId?: string
+) {
+  if (!odoReading || odoReading <= 0 || !vehicleId) {
+    return { kmSinceLastRefuel: null, kmPerLiter: null, litersPer100km: null }
+  }
+
+  let query = supabase
+    .from('fuel_logs')
+    .select('id, odometer_reading')
+    .eq('vehicle_id', vehicleId)
+    .not('odometer_reading', 'is', null)
+    .lt('odometer_reading', odoReading)
+    .order('odometer_reading', { ascending: false })
+    .limit(1)
+
+  if (excludeLogId) {
+    query = query.neq('id', excludeLogId)
+  }
+
+  const { data: prevLog } = await query.maybeSingle()
+  if (!prevLog?.odometer_reading) {
+    return { kmSinceLastRefuel: null, kmPerLiter: null, litersPer100km: null }
+  }
+
+  const distance = odoReading - Number(prevLog.odometer_reading)
+  if (distance <= 0) {
+    return { kmSinceLastRefuel: null, kmPerLiter: null, litersPer100km: null }
+  }
+
+  if (!isFullTank) {
+    return { kmSinceLastRefuel: distance, kmPerLiter: null, litersPer100km: null }
+  }
+
+  const eff = computeEfficiency(distance, liters)
+  return {
+    kmSinceLastRefuel: distance,
+    kmPerLiter: eff.kmPerLiter,
+    litersPer100km: eff.litersPer100km,
+  }
+}
+
+async function advanceVehicleOdometerIfHigher(
+  supabase: SupabaseClient,
+  vehicleId: string,
+  odoReading: number | null,
+  sourceId: string,
+  note: string,
+  userId: string,
+  recordedAtIso: string
+) {
+  if (!odoReading || odoReading <= 0 || !vehicleId) return
+  const { data: veh } = await supabase
+    .from('vehicles')
+    .select('current_mileage')
+    .eq('id', vehicleId)
+    .maybeSingle()
+
+  if (odoReading > Number(veh?.current_mileage || 0)) {
+    await supabase
+      .from('vehicles')
+      .update({
+        current_mileage: odoReading,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', vehicleId)
+  }
+
+  await supabase.from('vehicle_odometer_logs').insert({
+    vehicle_id: vehicleId,
+    odometer: odoReading,
+    source_type: 'fuel_log',
+    source_id: sourceId,
+    notes: note,
+    recorded_by: userId,
+    recorded_at: recordedAtIso,
+  })
+}
+
 // =============================================
 // CREATE FUEL LOG
 // =============================================
-export async function createFuelLogAction(data: any) {
+export async function createFuelLogAction(data: FuelLogPayload) {
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const {
+    data: { user },
+  } = await supabase.auth.getUser()
   if (!user) return { error: 'Unauthorized' }
 
   const liters = Number(data.liters)
   const costPerLiter = Number(data.cost_per_liter)
-  const totalCost = liters * costPerLiter
+  if (!data.vehicle_id || isNaN(liters) || liters <= 0 || isNaN(costPerLiter) || costPerLiter <= 0) {
+    return { error: 'Please select a vehicle and enter valid positive liters and unit price.' }
+  }
+
+  const totalCost = Number((liters * costPerLiter).toFixed(2))
   const odoReading = data.odometer_reading ? Number(data.odometer_reading) : null
   const isFullTank = data.is_full_tank !== undefined ? Boolean(data.is_full_tank) : true
 
-  // Calculate km_since_last_refuel & efficiency if odometer reading provided
-  let kmSinceLastRefuel: number | null = null
-  let kmPerLiter: number | null = null
-  let litersPer100km: number | null = null
-
-  if (odoReading && data.vehicle_id) {
-    const { data: prevLog } = await supabase
-      .from('fuel_logs')
-      .select('odometer_reading')
-      .eq('vehicle_id', data.vehicle_id)
-      .not('odometer_reading', 'is', null)
-      .lt('log_date', data.log_date)
-      .order('log_date', { ascending: false })
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle()
-
-    if (prevLog?.odometer_reading && odoReading > Number(prevLog.odometer_reading)) {
-      kmSinceLastRefuel = odoReading - Number(prevLog.odometer_reading)
-      const eff = computeEfficiency(kmSinceLastRefuel, liters)
-      kmPerLiter = eff.kmPerLiter
-      litersPer100km = eff.litersPer100km
-    }
-  }
+  const eff = await resolveEfficiencyForOdometer(supabase, data.vehicle_id, odoReading, liters, isFullTank)
 
   // 1. Insert Fuel Log
   const { data: log, error } = await supabase
@@ -62,14 +146,14 @@ export async function createFuelLogAction(data: any) {
       driver_id: data.driver_id || null,
       log_date: data.log_date,
       fuel_type: data.fuel_type || 'diesel',
-      liters: liters,
+      liters,
       cost_per_liter: costPerLiter,
       total_cost: totalCost,
       odometer_reading: odoReading,
       is_full_tank: isFullTank,
-      km_since_last_refuel: kmSinceLastRefuel,
-      km_per_liter: kmPerLiter,
-      liters_per_100km: litersPer100km,
+      km_since_last_refuel: eff.kmSinceLastRefuel,
+      km_per_liter: eff.kmPerLiter,
+      liters_per_100km: eff.litersPer100km,
       station_name: data.station_name || null,
       station_location: data.station_location || null,
       receipt_number: data.receipt_number || null,
@@ -82,20 +166,25 @@ export async function createFuelLogAction(data: any) {
 
   if (error) return { error: error.message }
 
-  // 2. Link to Stage 6 Finance Expenses (Duplicate-cost protection via source_type & source_id)
+  // 2. Sync to Finance Expenses using valid expenses columns
   try {
+    const expNum = `EXP-FUEL-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`
     const { data: expense } = await supabase
       .from('expenses')
       .insert({
+        expense_number: expNum,
         category: 'fuel',
         amount: totalCost,
         expense_date: data.log_date,
-        description: `Fuel Refill - ${liters}L @ ${costPerLiter} LKR/L (${data.station_name || 'Fuel Station'})`,
+        description: `Fuel Refill - ${liters}L @ LKR ${costPerLiter}/L (${data.station_name || 'Fuel Station'})`,
         payment_method: 'cash',
+        supplier_name: data.station_name || null,
         reference_number: data.receipt_number || null,
+        vehicle_id: data.vehicle_id,
+        driver_id: data.driver_id || null,
+        booking_id: data.booking_id || null,
         receipt_url: data.receipt_url || null,
-        source_type: 'fuel_log',
-        source_id: log.id,
+        status: 'approved',
         created_by: user.id,
       })
       .select()
@@ -104,44 +193,24 @@ export async function createFuelLogAction(data: any) {
     if (expense?.id) {
       await supabase.from('fuel_logs').update({ expense_id: expense.id }).eq('id', log.id)
     }
-  } catch (_) {}
-
-  // 3. Update vehicle odometer & log entry if provided
-  if (odoReading && data.vehicle_id) {
-    await supabase
-      .from('vehicles')
-      .update({
-        current_mileage: odoReading,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', data.vehicle_id)
-
-    await supabase
-      .from('vehicle_odometer_logs')
-      .insert({
-        vehicle_id: data.vehicle_id,
-        odometer: odoReading,
-        source_type: 'fuel_log',
-        source_id: log.id,
-        notes: `Fuel log entry — ${data.station_name || 'refueling'} (${liters}L)`,
-        recorded_by: user.id,
-        recorded_at: new Date(data.log_date).toISOString(),
-      })
+  } catch {
+    // non-fatal finance sync
   }
 
-  // Audit log (best-effort)
-  try {
-    await supabase.from('audit_logs').insert({
-      user_id: user.id,
-      action: 'CREATE',
-      table_name: 'fuel_logs',
-      record_id: log.id,
-      new_values: log,
-    })
-  } catch (_) {}
+  // 3. Update vehicle odometer & log entry if provided
+  await advanceVehicleOdometerIfHigher(
+    supabase,
+    data.vehicle_id,
+    odoReading,
+    log.id,
+    `Fuel log entry — ${data.station_name || 'refueling'} (${liters}L)`,
+    user.id,
+    new Date(data.log_date).toISOString()
+  )
 
   revalidatePath('/dashboard/fleet/fuel')
   revalidatePath('/dashboard/expenses')
+  revalidatePath('/dashboard/analytics')
   if (data.vehicle_id) revalidatePath(`/dashboard/vehicles/${data.vehicle_id}`)
   return { success: true, log }
 }
@@ -149,17 +218,25 @@ export async function createFuelLogAction(data: any) {
 // =============================================
 // UPDATE FUEL LOG
 // =============================================
-export async function updateFuelLogAction(id: string, data: any) {
+export async function updateFuelLogAction(id: string, data: FuelLogPayload) {
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const {
+    data: { user },
+  } = await supabase.auth.getUser()
   if (!user) return { error: 'Unauthorized' }
 
   const liters = Number(data.liters)
   const costPerLiter = Number(data.cost_per_liter)
-  const totalCost = liters * costPerLiter
-  const odoReading = data.odometer_reading ? Number(data.odometer_reading) : null
+  if (!data.vehicle_id || isNaN(liters) || liters <= 0 || isNaN(costPerLiter) || costPerLiter <= 0) {
+    return { error: 'Please enter valid positive liters and cost per liter.' }
+  }
 
-  const { data: log } = await supabase.from('fuel_logs').select('expense_id').eq('id', id).single()
+  const totalCost = Number((liters * costPerLiter).toFixed(2))
+  const odoReading = data.odometer_reading ? Number(data.odometer_reading) : null
+  const isFullTank = data.is_full_tank !== undefined ? Boolean(data.is_full_tank) : true
+
+  const { data: existing } = await supabase.from('fuel_logs').select('expense_id').eq('id', id).single()
+  const eff = await resolveEfficiencyForOdometer(supabase, data.vehicle_id, odoReading, liters, isFullTank, id)
 
   const { error } = await supabase
     .from('fuel_logs')
@@ -169,10 +246,14 @@ export async function updateFuelLogAction(id: string, data: any) {
       driver_id: data.driver_id || null,
       log_date: data.log_date,
       fuel_type: data.fuel_type || 'diesel',
-      liters: liters,
+      liters,
       cost_per_liter: costPerLiter,
       total_cost: totalCost,
       odometer_reading: odoReading,
+      is_full_tank: isFullTank,
+      km_since_last_refuel: eff.kmSinceLastRefuel,
+      km_per_liter: eff.kmPerLiter,
+      liters_per_100km: eff.litersPer100km,
       station_name: data.station_name || null,
       station_location: data.station_location || null,
       receipt_number: data.receipt_number || null,
@@ -184,21 +265,39 @@ export async function updateFuelLogAction(id: string, data: any) {
   if (error) return { error: error.message }
 
   // Sync Finance expense if linked
-  if (log?.expense_id) {
+  if (existing?.expense_id) {
     try {
       await supabase
         .from('expenses')
         .update({
           amount: totalCost,
           expense_date: data.log_date,
+          description: `Fuel Refill - ${liters}L @ LKR ${costPerLiter}/L (${data.station_name || 'Fuel Station'})`,
+          supplier_name: data.station_name || null,
           reference_number: data.receipt_number || null,
+          vehicle_id: data.vehicle_id,
+          driver_id: data.driver_id || null,
         })
-        .eq('id', log.expense_id)
-    } catch (_) {}
+        .eq('id', existing.expense_id)
+    } catch {
+      // non-fatal sync
+    }
   }
+
+  await advanceVehicleOdometerIfHigher(
+    supabase,
+    data.vehicle_id,
+    odoReading,
+    id,
+    `Fuel log updated — ${data.station_name || 'refueling'} (${liters}L)`,
+    user.id,
+    new Date(data.log_date).toISOString()
+  )
 
   revalidatePath('/dashboard/fleet/fuel')
   revalidatePath('/dashboard/expenses')
+  revalidatePath('/dashboard/analytics')
+  if (data.vehicle_id) revalidatePath(`/dashboard/vehicles/${data.vehicle_id}`)
   return { success: true }
 }
 
@@ -207,23 +306,27 @@ export async function updateFuelLogAction(id: string, data: any) {
 // =============================================
 export async function deleteFuelLogAction(id: string) {
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const {
+    data: { user },
+  } = await supabase.auth.getUser()
   if (!user) return { error: 'Unauthorized' }
 
-  const { data: log } = await supabase.from('fuel_logs').select('expense_id').eq('id', id).single()
+  const { data: log } = await supabase.from('fuel_logs').select('expense_id, vehicle_id').eq('id', id).single()
 
-  // Clean linked expense if present
   if (log?.expense_id) {
     try {
       await supabase.from('expenses').delete().eq('id', log.expense_id)
-    } catch (_) {}
+    } catch {
+      // non-fatal cleanup
+    }
   }
 
   const { error } = await supabase.from('fuel_logs').delete().eq('id', id)
-
   if (error) return { error: error.message }
 
   revalidatePath('/dashboard/fleet/fuel')
   revalidatePath('/dashboard/expenses')
+  revalidatePath('/dashboard/analytics')
+  if (log?.vehicle_id) revalidatePath(`/dashboard/vehicles/${log.vehicle_id}`)
   return { success: true }
 }

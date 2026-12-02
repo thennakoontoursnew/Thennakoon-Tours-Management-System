@@ -4,7 +4,102 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { revalidatePath } from 'next/cache'
 
-export async function createVehicleInspectionAction(inspectionData: any) {
+export async function uploadInspectionPhotoAction(formData: FormData) {
+  const supabase = await createClient()
+  const {
+    data: { user },
+  } = await supabase.auth.getUser()
+
+  if (!user) {
+    return { success: false, error: 'Authentication required' }
+  }
+
+  const file = formData.get('file') as File | null
+  const vehicleId = (formData.get('vehicleId') as string | null) || 'onboarding'
+  if (!file || file.size === 0) {
+    return { success: false, error: 'No image file provided' }
+  }
+  if (!file.type.startsWith('image/')) {
+    return { success: false, error: 'Only image files are supported' }
+  }
+  if (file.size > 10 * 1024 * 1024) {
+    return { success: false, error: 'Image size must be less than 10MB' }
+  }
+
+  const fileExt = (file.name.split('.').pop() || 'jpg').replace(/[^a-zA-Z0-9]/g, '')
+  const fileName = `insp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.${fileExt}`
+  const storagePath = `inspections/${vehicleId}/${fileName}`
+
+  const arrayBuffer = await file.arrayBuffer()
+  const buffer = Buffer.from(arrayBuffer)
+  const storageClient = process.env.SUPABASE_SERVICE_ROLE_KEY ? createAdminClient() : supabase
+
+  const { error: uploadError } = await storageClient.storage
+    .from('vehicle-images')
+    .upload(storagePath, buffer, {
+      contentType: file.type,
+      upsert: true,
+    })
+
+  if (uploadError) {
+    return { success: false, error: `Photo upload failed: ${uploadError.message}` }
+  }
+
+  const {
+    data: { publicUrl },
+  } = storageClient.storage.from('vehicle-images').getPublicUrl(storagePath)
+
+  return {
+    success: true,
+    url: publicUrl,
+    name: file.name,
+    storagePath,
+  }
+}
+
+export interface VehicleInspectionPayload {
+  vehicle_id: string
+  booking_id?: string | null
+  agreement_id?: string | null
+  inspection_type?: string
+  inspection_date?: string
+  odometer_reading?: number | string | null
+  fuel_level_percent?: number | string | null
+  overall_condition?: string
+  status?: string
+  checklist_data?: Record<string, string>
+  damage_notes?: string | null
+  photo_urls?: Array<{ url: string; name?: string }>
+  general_notes?: string | null
+}
+
+export interface MaintenanceTaskInput {
+  vehicle_id: string
+  inspection_id?: string | null
+  damage_id?: string | null
+  booking_id?: string | null
+  task_type?: string
+  title: string
+  description?: string | null
+  priority?: string
+  scheduled_date?: string
+  scheduled_mileage?: number | null
+  provider_name?: string | null
+}
+
+export interface MaintenanceCompletionInput {
+  completed_mileage?: number | null
+  labour_cost?: number | string
+  parts_cost?: number | string
+  other_cost?: number | string
+  invoice_reference?: string | null
+  notes?: string | null
+  next_service_date?: string | null
+  next_service_mileage?: number | null
+  create_expense?: boolean
+}
+
+export async function createVehicleInspectionAction(inspectionData: VehicleInspectionPayload) {
   const supabase = await createClient()
 
   const {
@@ -20,20 +115,37 @@ export async function createVehicleInspectionAction(inspectionData: any) {
     .eq('id', inspectionData.vehicle_id)
     .single()
 
+  const odoVal =
+    inspectionData.odometer_reading !== undefined &&
+    inspectionData.odometer_reading !== null &&
+    inspectionData.odometer_reading !== ''
+      ? Number(inspectionData.odometer_reading)
+      : null
+
+  const fuelVal =
+    inspectionData.fuel_level_percent !== undefined &&
+    inspectionData.fuel_level_percent !== null &&
+    inspectionData.fuel_level_percent !== ''
+      ? Number(inspectionData.fuel_level_percent)
+      : null
+
   const { data: inspection, error } = await supabase
     .from('vehicle_inspections')
     .insert({
       inspection_number: inspNum,
       vehicle_id: inspectionData.vehicle_id,
       booking_id: inspectionData.booking_id || null,
+      agreement_id: inspectionData.agreement_id || null,
       inspector_id: user?.id || null,
       inspection_type: inspectionData.inspection_type || 'general',
-      inspection_date: new Date().toISOString(),
-      odometer_reading: inspectionData.odometer_reading || null,
-      fuel_level_percent: inspectionData.fuel_level_percent || null,
+      inspection_date: inspectionData.inspection_date || new Date().toISOString(),
+      odometer_reading: odoVal,
+      fuel_level_percent: fuelVal,
       overall_condition: inspectionData.overall_condition || 'pass',
-      status: 'completed',
+      status: inspectionData.status || 'completed',
       checklist_data: inspectionData.checklist_data || {},
+      damage_notes: inspectionData.damage_notes || null,
+      photo_urls: Array.isArray(inspectionData.photo_urls) ? inspectionData.photo_urls : [],
       general_notes: inspectionData.general_notes || null,
       created_by: user?.id || null,
     })
@@ -45,14 +157,16 @@ export async function createVehicleInspectionAction(inspectionData: any) {
   }
 
   // Update vehicle mileage if odometer_reading is provided & higher
-  if (inspectionData.odometer_reading && inspectionData.vehicle_id) {
+  if (odoVal && inspectionData.vehicle_id) {
     const curMile = Number(currentVehicle?.current_mileage || 0)
-    if (Number(inspectionData.odometer_reading) > curMile) {
-      await supabase.from('vehicles').update({ current_mileage: inspectionData.odometer_reading }).eq('id', inspectionData.vehicle_id)
+    if (odoVal > curMile) {
+      await supabase.from('vehicles').update({ current_mileage: odoVal }).eq('id', inspectionData.vehicle_id)
       await supabase.from('vehicle_odometer_logs').insert({
         vehicle_id: inspectionData.vehicle_id,
-        odometer_reading: inspectionData.odometer_reading,
-        source: 'inspection',
+        odometer: odoVal,
+        source_type: 'inspection',
+        source_id: inspection.id,
+        notes: `Recorded via ${inspectionData.inspection_type || 'general'} inspection (${inspNum})`,
         recorded_by: user?.id || null,
       })
     }
@@ -60,13 +174,14 @@ export async function createVehicleInspectionAction(inspectionData: any) {
 
   // STATUS TRANSITION LOGIC FOR PENDING / RE-INSPECTED ONBOARDING VEHICLES
   const preStatus = currentVehicle?.status
+  const overallCond = inspectionData.overall_condition || 'pass'
   if (preStatus === 'pending_inspection' || preStatus === 'inspection_failed') {
-    if (inspectionData.overall_condition === 'pass') {
+    if (overallCond === 'pass') {
       await supabase.from('vehicles').update({ status: 'pending_management_approval' }).eq('id', inspectionData.vehicle_id)
-    } else if (['fail', 'damage_found', 'maintenance_required'].includes(inspectionData.overall_condition)) {
+    } else if (['fail', 'damage_found', 'maintenance_required'].includes(overallCond)) {
       await supabase.from('vehicles').update({ status: 'inspection_failed' }).eq('id', inspectionData.vehicle_id)
     }
-  } else if (['damage_found', 'maintenance_required'].includes(inspectionData.overall_condition)) {
+  } else if (['damage_found', 'maintenance_required'].includes(overallCond)) {
     // Standard vehicle critical damage -> maintenance lock
     await supabase.from('vehicles').update({ status: 'maintenance' }).eq('id', inspectionData.vehicle_id)
   }
@@ -84,8 +199,103 @@ export async function createVehicleInspectionAction(inspectionData: any) {
   revalidatePath('/dashboard/vehicles')
   revalidatePath('/dashboard/maintenance/inspections')
   revalidatePath('/dashboard/maintenance')
+  revalidatePath('/dashboard/analytics')
   revalidatePath(`/dashboard/vehicles/${inspectionData.vehicle_id}`)
   return { success: true, inspection_id: inspection.id }
+}
+
+export async function updateVehicleInspectionAction(inspectionId: string, inspectionData: VehicleInspectionPayload) {
+  const supabase = await createClient()
+  const {
+    data: { user },
+  } = await supabase.auth.getUser()
+
+  const { data: existing, error: fetchErr } = await supabase
+    .from('vehicle_inspections')
+    .select('id, inspection_number, vehicle_id')
+    .eq('id', inspectionId)
+    .single()
+
+  if (fetchErr || !existing) {
+    throw new Error('Inspection record not found.')
+  }
+
+  const odoVal =
+    inspectionData.odometer_reading !== undefined &&
+    inspectionData.odometer_reading !== null &&
+    inspectionData.odometer_reading !== ''
+      ? Number(inspectionData.odometer_reading)
+      : null
+
+  const fuelVal =
+    inspectionData.fuel_level_percent !== undefined &&
+    inspectionData.fuel_level_percent !== null &&
+    inspectionData.fuel_level_percent !== ''
+      ? Number(inspectionData.fuel_level_percent)
+      : null
+
+  const targetVehicleId = inspectionData.vehicle_id || existing.vehicle_id
+
+  const { error } = await supabase
+    .from('vehicle_inspections')
+    .update({
+      vehicle_id: targetVehicleId,
+      booking_id: inspectionData.booking_id || null,
+      agreement_id: inspectionData.agreement_id || null,
+      inspection_type: inspectionData.inspection_type || 'general',
+      odometer_reading: odoVal,
+      fuel_level_percent: fuelVal,
+      overall_condition: inspectionData.overall_condition || 'pass',
+      status: inspectionData.status || 'completed',
+      checklist_data: inspectionData.checklist_data || {},
+      damage_notes: inspectionData.damage_notes || null,
+      photo_urls: Array.isArray(inspectionData.photo_urls) ? inspectionData.photo_urls : [],
+      general_notes: inspectionData.general_notes || null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', inspectionId)
+
+  if (error) {
+    throw new Error(`Failed to update inspection: ${error.message}`)
+  }
+
+  if (odoVal && targetVehicleId) {
+    const { data: veh } = await supabase
+      .from('vehicles')
+      .select('current_mileage')
+      .eq('id', targetVehicleId)
+      .maybeSingle()
+    if (odoVal > Number(veh?.current_mileage || 0)) {
+      await supabase.from('vehicles').update({ current_mileage: odoVal }).eq('id', targetVehicleId)
+      await supabase.from('vehicle_odometer_logs').insert({
+        vehicle_id: targetVehicleId,
+        odometer: odoVal,
+        source_type: 'inspection',
+        source_id: inspectionId,
+        notes: `Updated via inspection ${existing.inspection_number}`,
+        recorded_by: user?.id || null,
+      })
+    }
+  }
+
+  revalidatePath('/dashboard/maintenance/inspections')
+  revalidatePath('/dashboard/maintenance')
+  revalidatePath('/dashboard/fleet')
+  revalidatePath('/dashboard/analytics')
+  revalidatePath(`/dashboard/vehicles/${targetVehicleId}`)
+  return { success: true }
+}
+
+export async function deleteVehicleInspectionAction(inspectionId: string) {
+  const supabase = await createClient()
+  const { error } = await supabase.from('vehicle_inspections').delete().eq('id', inspectionId)
+  if (error) {
+    throw new Error(`Failed to delete inspection: ${error.message}`)
+  }
+  revalidatePath('/dashboard/maintenance/inspections')
+  revalidatePath('/dashboard/maintenance')
+  revalidatePath('/dashboard/analytics')
+  return { success: true }
 }
 
 export async function reconcilePendingOnboardingVehiclesAction() {
@@ -137,7 +347,7 @@ export async function reconcilePendingOnboardingVehiclesAction() {
   return { reconciledCount }
 }
 
-export async function createMaintenanceTaskAction(taskData: any) {
+export async function createMaintenanceTaskAction(taskData: MaintenanceTaskInput) {
   const supabase = await createClient()
 
   const {
@@ -188,7 +398,7 @@ export async function createMaintenanceTaskAction(taskData: any) {
   return { success: true, task_id: task.id }
 }
 
-export async function completeMaintenanceTaskAction(taskId: string, completionData: any) {
+export async function completeMaintenanceTaskAction(taskId: string, completionData: MaintenanceCompletionInput) {
   const supabase = await createClient()
 
   const {
@@ -292,6 +502,9 @@ export interface OnboardingInspectionInput {
   fuel_level_percent?: number
   overall_condition: 'pass' | 'fail' | 'conditional' | 'attention_required' | 'damage_found' | 'maintenance_required'
   general_notes?: string
+  damage_notes?: string
+  checklist_data?: Record<string, string>
+  photo_urls?: Array<{ url: string; name?: string }>
 }
 
 export async function recordVehicleOnboardingInspectionAction(onboardingData: OnboardingInspectionInput) {
@@ -323,7 +536,7 @@ export async function recordVehicleOnboardingInspectionAction(onboardingData: On
     const normPhone = ownerPhone ? ownerPhone.replace(/[^\d+]/g, '') : ''
 
     // Query vehicle_owners by phone or name
-    let existingOwner: any = null
+    let existingOwner: { id: string } | null = null
     if (normPhone) {
       const { data: byPhone } = await supabase
         .from('vehicle_owners')
@@ -466,7 +679,9 @@ export async function recordVehicleOnboardingInspectionAction(onboardingData: On
       fuel_level_percent: onboardingData.fuel_level_percent || null,
       overall_condition: onboardingData.overall_condition,
       status: 'completed',
-      checklist_data: {},
+      checklist_data: onboardingData.checklist_data || {},
+      damage_notes: onboardingData.damage_notes || null,
+      photo_urls: Array.isArray(onboardingData.photo_urls) ? onboardingData.photo_urls : [],
       general_notes: onboardingData.general_notes || 'Pre-Fleet Onboarding Audit',
       created_by: user?.id || null,
     })
@@ -497,8 +712,10 @@ export async function recordVehicleOnboardingInspectionAction(onboardingData: On
   if (onboardingData.odometer_reading && onboardingData.odometer_reading > 0) {
     await supabase.from('vehicle_odometer_logs').insert({
       vehicle_id: newVehicle.id,
-      odometer_reading: onboardingData.odometer_reading,
-      source: 'onboarding_inspection',
+      odometer: onboardingData.odometer_reading,
+      source_type: 'onboarding_inspection',
+      source_id: inspection.id,
+      notes: `Onboarding inspection (${inspNum})`,
       recorded_by: user?.id || null,
     })
   }
@@ -615,7 +832,7 @@ export async function resolveOnboardingManagementDecisionAction(input: Managemen
     }
   }
 
-  const updatePayload: Record<string, any> = {
+  const updatePayload: Record<string, unknown> = {
     status: finalStatus,
     holding_type: finalHoldingType,
     owner_agreement_status: agreementStatus,
