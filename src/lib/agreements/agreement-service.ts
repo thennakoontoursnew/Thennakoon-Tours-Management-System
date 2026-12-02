@@ -63,7 +63,7 @@ export async function getUserAgreements(supabase: any) {
   const { data } = await supabase
     .from('rental_agreements')
     .select(
-      '*, customer:customers(id, full_name, company_name, mobile, email, signature_url), booking:bookings(id, booking_number, pickup_location, dropoff_location, vehicles:booking_vehicles(vehicle_rate, vehicle:vehicles(id, vehicle_name, registration_number, daily_rate))), extensions:agreement_extensions(id, extension_number, issue_date, extension_period_type, extension_duration_label, new_end_date, created_at)'
+      '*, customer:customers(id, full_name, company_name, mobile, email, signature_url), booking:bookings(id, booking_number, pickup_location, dropoff_location, vehicles:booking_vehicles(vehicle_rate, vehicle:vehicles(id, vehicle_name, registration_number, daily_rate, monthly_rate))), extensions:agreement_extensions(id, extension_number, issue_date, extension_period_type, extension_duration_label, new_end_date, renewal_amount, currency, custom_notes, created_at)'
     )
     .order('created_at', { ascending: false })
 

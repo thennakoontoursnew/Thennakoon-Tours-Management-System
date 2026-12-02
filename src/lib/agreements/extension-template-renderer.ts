@@ -5,7 +5,12 @@ import {
   formatYearOnly,
 } from '@/lib/utils/formatters'
 import { AgreementSection, sectionsToMarkdown } from './section-template-renderer'
-import { MergeTagDefinition, renderAgreementTemplate } from './template-renderer'
+import {
+  buildMileageTemplateVariables,
+  MergeTagDefinition,
+  MileageResolutionContext,
+  renderAgreementTemplate,
+} from './template-renderer'
 import {
   containsHtmlFormatting,
   splitRichContentBlocks,
@@ -210,7 +215,29 @@ export function getDefaultExtensionLetterSections(type: string): AgreementSectio
     : DEFAULT_USER_EXTENSION_LETTER_SECTIONS
 }
 
-export function buildExtensionTemplateVariables(ext: Record<string, any>): Record<string, string> {
+export interface ExtensionTemplateInput {
+  agreement_type?: string | null
+  issue_date?: string | null
+  new_end_date?: string | null
+  extension_period_type?: string | null
+  renewal_amount?: number | string | null
+  currency?: string | null
+  monthly_km_quota?: number | string | null
+  allowed_km_per_day?: number | string | null
+  extra_km_charge?: number | string | null
+  extension_number?: string | null
+  recipient_name?: string | null
+  vehicle_reg_no?: string | null
+  extension_duration_label?: string | null
+  original_agreement_ref?: string | null
+  custom_notes?: string | null
+}
+
+export type ExtensionParentAgreementInput = NonNullable<MileageResolutionContext['agreement']> & {
+  vehicle?: MileageResolutionContext['vehicle']
+}
+
+export function buildExtensionTemplateVariables(ext: ExtensionTemplateInput): Record<string, string> {
   const isIndefinite = ext?.extension_period_type === 'until_further_notice'
   const rawAmount = ext?.renewal_amount !== null && ext?.renewal_amount !== undefined ? Number(ext.renewal_amount) : 0
   const hasAmount = !isNaN(rawAmount) && rawAmount > 0
@@ -261,14 +288,64 @@ export function buildExtensionTemplateVariables(ext: Record<string, any>): Recor
   }
 }
 
+function escapeHtmlText(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+}
+
+function shouldOmitOptionalParagraph(
+  para: string,
+  hasRenewalAmount: boolean,
+  hasCustomNotes: boolean
+): boolean {
+  const plainPara = stripHtmlToPlainText(para).trim()
+  if (!plainPara) return true
+  const hasCoreExtensionTags =
+    /{{\s*(extension_duration_label|new_end_date|recipient_name|vehicle_reg_no|original_agreement_ref)\s*}}/i.test(
+      plainPara
+    )
+  if (!hasRenewalAmount && /{{\s*renewal_amount\s*}}/i.test(plainPara) && !hasCoreExtensionTags) {
+    return true
+  }
+  if (!hasCustomNotes && /{{\s*custom_notes\s*}}/i.test(plainPara) && !hasCoreExtensionTags) {
+    return true
+  }
+  return false
+}
+
+function filterAndRenderExtensionBody(
+  body: string,
+  vars: Record<string, string>
+): string {
+  const hasRenewalAmount = Boolean(vars.renewal_amount)
+  const hasCustomNotes = Boolean(vars.custom_notes)
+  const blocks = splitRichContentBlocks(body || '')
+  const filteredParagraphs = blocks
+    .map((para) => para.trim())
+    .filter((para) => para && !shouldOmitOptionalParagraph(para, hasRenewalAmount, hasCustomNotes))
+
+  const isHtml = filteredParagraphs.some((p) => containsHtmlFormatting(p))
+  const renderVars = isHtml && vars.custom_notes
+    ? {
+        ...vars,
+        custom_notes: escapeHtmlText(vars.custom_notes.replace(/\r\n/g, '\n')).replace(/\n/g, '<br />'),
+      }
+    : vars
+
+  const separator = isHtml ? '' : '\n\n'
+  return renderAgreementTemplate(filteredParagraphs.join(separator), renderVars)
+}
+
 /**
  * Resolves an extension letter template's section cards cleanly against live extension data.
  * Paragraphs tied to optional fields ({{renewal_amount}}, {{custom_notes}}) are omitted when blank
- * so issued letters never print empty labels like "LKR —".
+ * so issued letters never print empty labels or extra blank gaps.
  */
 export function resolveExtensionLetterSections(
   templateSections: AgreementSection[],
-  ext: Record<string, any>
+  ext: ExtensionTemplateInput
 ): { resolvedSections: AgreementSection[]; resolvedMarkdown: string } {
   const sourceSections =
     templateSections && templateSections.length > 0
@@ -276,48 +353,87 @@ export function resolveExtensionLetterSections(
       : getDefaultExtensionLetterSections(ext?.agreement_type || 'user')
 
   const vars = buildExtensionTemplateVariables(ext)
-  const hasRenewalAmount = vars.renewal_amount !== ''
   const hasCustomNotes = vars.custom_notes !== ''
+  const isOwner = ext?.agreement_type === 'owner'
+  const templateHasCustomNotesTag = sourceSections.some((sec) =>
+    /{{\s*custom_notes\s*}}/i.test(`${sec.title || ''}\n${sec.body || ''}`)
+  )
 
   const resolvedSections = sourceSections
     .slice()
     .sort((a, b) => (a.order || 0) - (b.order || 0))
-    .map((sec, idx) => {
-      const blocks = splitRichContentBlocks(sec.body || '')
-      const filteredParagraphs = blocks
-        .map((para) => para.trim())
-        .filter((para) => {
-          if (!para) return false
-          const plainPara = stripHtmlToPlainText(para)
-          if (!plainPara) return false
-          const hasCoreExtensionTags =
-            /{{\s*(extension_duration_label|new_end_date|recipient_name|vehicle_reg_no|original_agreement_ref)\s*}}/i.test(
-              plainPara
-            )
-          if (!hasRenewalAmount && /{{\s*renewal_amount\s*}}/i.test(plainPara) && !hasCoreExtensionTags) {
-            return false
-          }
-          if (!hasCustomNotes && /{{\s*custom_notes\s*}}/i.test(plainPara) && !hasCoreExtensionTags) {
-            return false
-          }
-          return true
-        })
-
-      const separator = filteredParagraphs.some((p) => containsHtmlFormatting(p)) ? '' : '\n\n'
-      const filteredBody = filteredParagraphs.join(separator)
-      return {
-        ...sec,
-        order: idx + 1,
-        title: renderAgreementTemplate(sec.title || '', vars),
-        body: renderAgreementTemplate(filteredBody, vars),
-      }
-    })
+    .map((sec, idx) => ({
+      ...sec,
+      order: idx + 1,
+      title: renderAgreementTemplate(sec.title || '', vars),
+      body: filterAndRenderExtensionBody(sec.body || '', vars),
+    }))
     .filter((sec) => stripHtmlToPlainText(sec.body).length > 0)
+
+  if (hasCustomNotes && !templateHasCustomNotesTag && resolvedSections.length > 0) {
+    const lastIdx = resolvedSections.length - 1
+    const lastSec = resolvedSections[lastIdx]
+    const noteLabel = isOwner ? 'Special Notes:' : 'Additional Notes / Agreed Terms:'
+    const noteBlock = containsHtmlFormatting(lastSec.body)
+      ? `<p><b>${noteLabel}</b> ${escapeHtmlText(vars.custom_notes.replace(/\r\n/g, '\n')).replace(/\n/g, '<br />')}</p>`
+      : `\n\n**${noteLabel}** ${vars.custom_notes}`
+    resolvedSections[lastIdx] = {
+      ...lastSec,
+      body: `${lastSec.body}${noteBlock}`,
+    }
+  }
 
   return {
     resolvedSections,
     resolvedMarkdown: sectionsToMarkdown(resolvedSections),
   }
+}
+
+/**
+ * Normalizes persisted extension snapshots at preview/PDF time so any residual mileage,
+ * {{renewal_amount}}, or {{custom_notes}} placeholders resolve cleanly without blank gaps.
+ */
+export function resolveExtensionSnapshotDisplay(
+  sections?: AgreementSection[] | null,
+  content?: string | null,
+  extension?: ExtensionTemplateInput | null,
+  parentAgreement?: ExtensionParentAgreementInput | null
+): {
+  sections: AgreementSection[] | null | undefined
+  content: string | null | undefined
+} {
+  const isOwner = extension?.agreement_type === 'owner'
+  const mileageVars = buildMileageTemplateVariables({
+    agreement: parentAgreement || null,
+    vehicle: parentAgreement?.vehicle || null,
+    isOwner,
+  })
+  const extVars = buildExtensionTemplateVariables(extension || {})
+  const mergedVars: Record<string, string> = {
+    renewal_amount: extVars.renewal_amount,
+    currency: extVars.currency,
+    custom_notes: extVars.custom_notes,
+    monthly_km_quota: mileageVars.monthly_km_quota,
+    allowed_km_per_day: mileageVars.allowed_km_per_day,
+    extra_km_charge: mileageVars.extra_km_charge,
+    excess_km_rate: mileageVars.extra_km_charge,
+  }
+
+  const nextSections = Array.isArray(sections)
+    ? sections
+        .map((sec) => ({
+          ...sec,
+          body: filterAndRenderExtensionBody(sec?.body || '', mergedVars),
+        }))
+        .filter((sec) => stripHtmlToPlainText(sec.body).length > 0)
+    : sections
+
+  const nextContent =
+    typeof content === 'string' && content.trim()
+      ? filterAndRenderExtensionBody(content, mergedVars)
+      : content
+
+  return { sections: nextSections, content: nextContent }
 }
 
 export type ExtensionRenderBlock =

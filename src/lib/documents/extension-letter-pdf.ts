@@ -1,7 +1,9 @@
-import { jsPDF, A4_MARGINS, getLetterheadBase64, drawLetterheadOnPage } from './pdf-engine'
+import { jsPDF, getLetterheadBase64, drawLetterheadOnPage } from './pdf-engine'
 import { formatCurrency, formatDateOrdinal } from '@/lib/utils/formatters'
-import { parseExtensionLetterBlocks } from '@/lib/agreements/extension-template-renderer'
-import { buildMileageTemplateVariables } from '@/lib/agreements/template-renderer'
+import {
+  parseExtensionLetterBlocks,
+  resolveExtensionSnapshotDisplay,
+} from '@/lib/agreements/extension-template-renderer'
 import {
   parseRichContentToPdfBlocks,
   stripHtmlToPlainText,
@@ -71,6 +73,7 @@ function drawRichParagraph(
   )
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function buildExtensionPdfFilename(extension: any): string {
   const reg = (extension?.vehicle_reg_no || 'Vehicle')
     .replace(/[^a-zA-Z0-9_-]+/g, '-')
@@ -82,8 +85,11 @@ export function buildExtensionPdfFilename(extension: any): string {
 }
 
 export async function generateExtensionLetterPDF(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   extension: any,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   companySettings?: Record<string, any> | null,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   parentAgreement?: Record<string, any> | null
 ): Promise<jsPDF> {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
@@ -131,27 +137,16 @@ export async function generateExtensionLetterPDF(
     Boolean(extension?.rendered_content_snapshot)
 
   if (hasLockedSnapshot) {
-    const mileageVars = buildMileageTemplateVariables({
-      agreement: parentAgreement || null,
-      vehicle: parentAgreement?.vehicle || null,
-      isOwner,
-    })
-    const resolveResidualTags = (raw: string) =>
-      String(raw || '')
-        .replace(/{{\s*monthly_km_quota\s*}}/gi, mileageVars.monthly_km_quota)
-        .replace(/{{\s*allowed_km_per_day\s*}}/gi, mileageVars.allowed_km_per_day)
-        .replace(/{{\s*(extra_km_charge|excess_km_rate)\s*}}/gi, mileageVars.extra_km_charge)
+    const resolvedSnapshot = resolveExtensionSnapshotDisplay(
+      extension?.rendered_sections_snapshot,
+      extension?.rendered_content_snapshot,
+      extension,
+      parentAgreement
+    )
 
     const blocks = parseExtensionLetterBlocks(
-      Array.isArray(extension?.rendered_sections_snapshot)
-        ? extension.rendered_sections_snapshot.map((sec: any) => ({
-            ...sec,
-            body: resolveResidualTags(sec?.body || ''),
-          }))
-        : extension?.rendered_sections_snapshot,
-      typeof extension?.rendered_content_snapshot === 'string'
-        ? resolveResidualTags(extension.rendered_content_snapshot)
-        : extension?.rendered_content_snapshot
+      resolvedSnapshot.sections,
+      resolvedSnapshot.content
     )
 
     for (const block of blocks) {

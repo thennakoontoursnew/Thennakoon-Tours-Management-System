@@ -24,6 +24,102 @@ export interface ExtensionDefaults {
   defaultRecipientSignatureUrl?: string | null
 }
 
+function parsePositiveAmount(val: unknown): number | null {
+  if (val === null || val === undefined || val === '') return null
+  const cleaned = typeof val === 'string' ? val.replace(/,/g, '').trim() : val
+  const num = Number(cleaned)
+  return Number.isFinite(num) && num > 0 ? num : null
+}
+
+interface ExtensionRateVehicle {
+  monthly_rate?: number | string | null
+  daily_rate?: number | string | null
+  owner_monthly_rate?: number | string | null
+  agreed_rate?: number | string | null
+  vehicle_rate?: number | string | null
+  vehicle?: {
+    monthly_rate?: number | string | null
+    daily_rate?: number | string | null
+    owner_monthly_rate?: number | string | null
+  } | null
+}
+
+interface ExtensionBookingSource {
+  monthly_rate?: number | string | null
+  vehicle?: ExtensionRateVehicle | null
+  vehicles?: ExtensionRateVehicle[] | null
+}
+
+interface ExtensionAgreementSource {
+  fixed_monthly_amount?: number | string | null
+  monthly_rate?: number | string | null
+  daily_rate?: number | string | null
+  vehicles?: ExtensionRateVehicle[] | null
+  vehicle?: ExtensionRateVehicle | null
+  booking?: ExtensionBookingSource | null
+  rental_snapshot?: {
+    monthly_rental_rate?: number | string | null
+    monthly_rate?: number | string | null
+    daily_rental_rate?: number | string | null
+  } | null
+  vehicle_snapshot?: {
+    monthly_rate?: number | string | null
+  } | null
+  agreement_data?: {
+    monthly_amount?: number | string | null
+    financials?: {
+      fixed_monthly_amount?: number | string | null
+      monthly_amount?: number | string | null
+    } | null
+  } | null
+}
+
+function resolveDefaultRenewalAmount({
+  agreementType,
+  agreement,
+  booking,
+  vehicle,
+  vehicles,
+}: {
+  agreementType: 'user' | 'owner'
+  agreement?: ExtensionAgreementSource | null
+  booking?: ExtensionBookingSource | null
+  vehicle?: ExtensionRateVehicle | null
+  vehicles?: ExtensionRateVehicle[] | null
+}): number | null {
+  if (agreementType === 'owner') {
+    const resolvedVehicles = vehicles || agreement?.vehicles || []
+    return (
+      parsePositiveAmount(agreement?.fixed_monthly_amount) ??
+      parsePositiveAmount(agreement?.agreement_data?.financials?.fixed_monthly_amount) ??
+      parsePositiveAmount(agreement?.agreement_data?.financials?.monthly_amount) ??
+      parsePositiveAmount(agreement?.agreement_data?.monthly_amount) ??
+      parsePositiveAmount(resolvedVehicles?.[0]?.agreed_rate) ??
+      parsePositiveAmount(resolvedVehicles?.[0]?.vehicle?.owner_monthly_rate)
+    )
+  }
+
+  const rentalSnap = agreement?.rental_snapshot || {}
+  const vehSnap = agreement?.vehicle_snapshot || {}
+  const resolvedVehicle = vehicle || agreement?.vehicle || booking?.vehicle || agreement?.booking?.vehicle
+  const bookingVehRow = booking?.vehicles?.[0] || agreement?.booking?.vehicles?.[0]
+
+  return (
+    parsePositiveAmount(rentalSnap?.monthly_rental_rate) ??
+    parsePositiveAmount(rentalSnap?.monthly_rate) ??
+    parsePositiveAmount(agreement?.monthly_rate) ??
+    parsePositiveAmount(booking?.monthly_rate) ??
+    parsePositiveAmount(resolvedVehicle?.monthly_rate) ??
+    parsePositiveAmount(vehSnap?.monthly_rate) ??
+    parsePositiveAmount(bookingVehRow?.vehicle?.monthly_rate) ??
+    parsePositiveAmount(rentalSnap?.daily_rental_rate) ??
+    parsePositiveAmount(agreement?.daily_rate) ??
+    parsePositiveAmount(bookingVehRow?.vehicle_rate) ??
+    parsePositiveAmount(resolvedVehicle?.daily_rate) ??
+    parsePositiveAmount(bookingVehRow?.vehicle?.daily_rate)
+  )
+}
+
 export function buildExtensionModalDefaults({
   agreementType,
   agreement,
@@ -41,6 +137,14 @@ export function buildExtensionModalDefaults({
   owner?: any
   vehicles?: any[]
 }): ExtensionDefaults {
+  const defaultRenewalAmount = resolveDefaultRenewalAmount({
+    agreementType,
+    agreement,
+    booking,
+    vehicle,
+    vehicles,
+  })
+
   if (agreementType === 'owner') {
     const resolvedOwner = owner || agreement?.owner
     const resolvedVehicles = vehicles || agreement?.vehicles || []
@@ -57,7 +161,7 @@ export function buildExtensionModalDefaults({
       defaultVehicleRegNo: regNos,
       defaultOriginalRef: `${agreement?.agreement_number || 'Owner Agreement'}${dateSuffix}`,
       defaultCurrentEndDate: agreement?.agreement_end_date ? String(agreement.agreement_end_date).slice(0, 10) : null,
-      defaultRenewalAmount: agreement?.fixed_monthly_amount ? Number(agreement.fixed_monthly_amount) : null,
+      defaultRenewalAmount,
       defaultCurrency: agreement?.currency || 'LKR',
       defaultRecipientSignatureUrl:
         resolvedOwner?.signature_url ||
@@ -92,7 +196,7 @@ export function buildExtensionModalDefaults({
     defaultVehicleRegNo: regNo,
     defaultOriginalRef: `${agreement?.agreement_number || 'User Agreement'}${dateSuffix}`,
     defaultCurrentEndDate: agreement?.rental_end_at ? String(agreement.rental_end_at).slice(0, 10) : null,
-    defaultRenewalAmount: null,
+    defaultRenewalAmount,
     defaultCurrency: rentalSnap?.currency || booking?.currency || agreement?.currency || 'LKR',
     defaultRecipientSignatureUrl:
       resolvedCustomer?.signature_url ||

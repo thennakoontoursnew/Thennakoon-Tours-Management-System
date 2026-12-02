@@ -159,6 +159,7 @@ export function ExtendAgreementModal({
     }
 
     setSubmitting(true)
+    const parsedRenewalAmount = renewalAmount.trim() ? Number(renewalAmount) : NaN
     const res = await createAgreementExtensionAction({
       agreement_type: agreementType,
       user_agreement_id: agreementType === 'user' ? agreementId : null,
@@ -169,10 +170,11 @@ export function ExtendAgreementModal({
       extension_period_type: periodType,
       extension_duration_label: periodType === 'until_further_notice' ? 'until further notice' : durationLabel,
       new_end_date: periodType === 'fixed_period' ? newEndDate : null,
-      renewal_amount: renewalAmount.trim() ? Number(renewalAmount) : null,
+      renewal_amount:
+        Number.isFinite(parsedRenewalAmount) && parsedRenewalAmount > 0 ? parsedRenewalAmount : null,
       currency,
       original_agreement_ref: originalRef,
-      custom_notes: customNotes || null,
+      custom_notes: customNotes.trim() || null,
       issued_by_id: selectedOfficerId || currentUserId || null,
       issued_by_name: officerName,
       issued_by_designation: officerDesignation,
@@ -399,11 +401,15 @@ export function ExtendAgreementModal({
 
           {/* Renewal Rental Amount (Optional) */}
           <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-850 border border-slate-200 dark:border-slate-800 space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
                 <DollarSign size={14} className="text-amber-500" /> Renewal Rental Amount (Optional)
               </span>
-              <span className="text-[10px] text-slate-400">Leave blank to omit amount clause from letter</span>
+              <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                {defaultRenewalAmount && Number(defaultRenewalAmount) > 0
+                  ? 'Auto-filled from agreement · edit to adjust or clear to omit'
+                  : 'Leave blank to omit amount clause from letter'}
+              </span>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
@@ -425,7 +431,7 @@ export function ExtendAgreementModal({
                 <input
                   type="number"
                   min="0"
-                  step="100"
+                  step="any"
                   value={renewalAmount}
                   onChange={(e) => setRenewalAmount(e.target.value)}
                   placeholder="Optional e.g. 225000"
@@ -563,17 +569,20 @@ export function ExtendAgreementModal({
             )}
           </div>
 
-          {/* Optional Additional Notes */}
+          {/* Optional Custom Notes / Additional Terms */}
           <div>
-            <label className="block text-xs font-bold text-slate-600 dark:text-slate-400 mb-1">
-              Custom Notes / Additional Clauses (Optional)
-            </label>
+            <div className="flex items-center justify-between mb-1">
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-400">
+                Custom Notes / Additional Terms (Optional)
+              </label>
+              <span className="text-[10px] text-slate-400">Omitted automatically if left empty</span>
+            </div>
             <textarea
-              rows={2}
+              rows={3}
               value={customNotes}
               onChange={(e) => setCustomNotes(e.target.value)}
-              placeholder="Optional remarks to include in the extension letter body..."
-              className="w-full p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-amber-400 resize-none"
+              placeholder="Optional remarks or special agreed extension terms to include in the letter body..."
+              className="w-full p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-amber-400 resize-y"
             />
           </div>
 
