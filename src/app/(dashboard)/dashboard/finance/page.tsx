@@ -8,7 +8,6 @@ import {
   ReceiptText,
   CreditCard,
   WalletCards,
-  FileSpreadsheet,
   FileBarChart,
   AlertCircle,
   CheckCircle2,
@@ -17,6 +16,8 @@ import { getFinanceSummaryKPIs } from '@/lib/finance/finance-service'
 import { RecordPaymentButton } from '@/components/finance/record-payment-button'
 import { NewExpenseButton } from '@/components/finance/new-expense-button'
 import { FinancePeriodFilter } from '@/components/finance/finance-period-filter'
+import { RecentInvoicesCard } from '@/components/finance/recent-invoices-card'
+import type { InvoiceListRow } from '@/components/finance/invoice-row-quick-actions'
 
 interface PageProps {
   searchParams: Promise<{ period?: string }>
@@ -32,7 +33,9 @@ export default async function FinanceDashboardPage({ searchParams }: PageProps) 
   // Fetch Recent Invoices
   const { data: recentInvoices } = await supabase
     .from('invoices')
-    .select('id, invoice_number, grand_total, balance_due, status, invoice_date, customer:customers(full_name)')
+    .select(
+      'id, invoice_number, invoice_date, due_date, currency, grand_total, amount_paid, balance_due, status, customer_id, customer_snapshot, rental_vehicle_snapshot, customer:customers(full_name, mobile, whatsapp), booking:bookings(booking_number, booking_vehicles(vehicle:vehicles(brand, model, vehicle_name, registration_number)))'
+    )
     .eq('is_archived', false)
     .order('created_at', { ascending: false })
     .limit(5)
@@ -93,22 +96,6 @@ export default async function FinanceDashboardPage({ searchParams }: PageProps) 
       return invoice.invoice_number
     }
     return null
-  }
-
-  const getStatusBadge = (st: unknown) => {
-    const statusStr = typeof st === 'string' ? st.toLowerCase() : ''
-    switch (statusStr) {
-      case 'paid':
-        return <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">Paid</span>
-      case 'partially_paid':
-        return <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-500 border border-amber-500/20">Partial</span>
-      case 'issued':
-        return <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-500/10 text-blue-500 border border-blue-500/20">Issued</span>
-      case 'overdue':
-        return <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/10 text-rose-500 border border-rose-500/20">Overdue</span>
-      default:
-        return <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-500/10 text-slate-500 border border-slate-500/20">{(statusStr || 'UNKNOWN').toUpperCase()}</span>
-    }
   }
 
   return (
@@ -246,42 +233,7 @@ export default async function FinanceDashboardPage({ searchParams }: PageProps) 
       {/* RECENT ACTIVITY GRID */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* RECENT INVOICES */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 space-y-4 shadow-xs">
-          <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-            <div className="flex items-center gap-2">
-              <FileSpreadsheet size={16} className="text-amber-500" />
-              <h2 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider">Recent Invoices</h2>
-            </div>
-            <Link href="/dashboard/invoices" className="text-xs font-bold text-amber-500 hover:underline flex items-center gap-0.5">
-              <span>View All</span>
-              <ArrowUpRight size={13} />
-            </Link>
-          </div>
-
-          {recentInvoices && recentInvoices.length > 0 ? (
-            <div className="space-y-2.5">
-              {recentInvoices.map((inv) => (
-                <div key={inv.id} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-850 flex items-center justify-between text-xs">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <Link href={`/dashboard/invoices/${inv.id}`} className="font-mono font-bold text-amber-500 hover:underline">
-                        {inv.invoice_number || 'INV'}
-                      </Link>
-                      {getStatusBadge(inv.status)}
-                    </div>
-                    <div className="text-[11px] text-slate-500 mt-0.5">{getCustomerName(inv.customer)}</div>
-                  </div>
-                  <div className="text-right">
-                    <div className="font-mono font-bold text-slate-900 dark:text-white">LKR {toSafeNumber(inv.grand_total).toLocaleString()}</div>
-                    <div className="text-[10px] text-slate-400 font-mono">Bal: LKR {toSafeNumber(inv.balance_due).toLocaleString()}</div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="text-xs text-slate-400 py-6 text-center">No recent invoices recorded.</p>
-          )}
-        </div>
+        <RecentInvoicesCard invoices={(recentInvoices || []) as InvoiceListRow[]} />
 
         {/* RECENT PAYMENTS */}
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 space-y-4 shadow-xs">

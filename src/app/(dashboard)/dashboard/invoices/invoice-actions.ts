@@ -248,6 +248,7 @@ export async function updateInvoiceAction(invoiceId: string, values: InvoiceInpu
 
     const deductionRows = (deduction_items || []).filter((d) => d.description.trim() && Number(d.amount) >= 0)
 
+    const existingPaid = Number(existingInv.amount_paid || 0)
     const financials = calculateCommercialInvoiceFinancials({
       subtotal,
       discount_amount: Number(headerData.discount_amount),
@@ -255,15 +256,26 @@ export async function updateInvoiceAction(invoiceId: string, values: InvoiceInpu
       additional_charges: Number(headerData.additional_charges),
       tax_rate: Number(headerData.tax_rate),
       refundable_deposit: Number(headerData.refundable_deposit),
-      amount_paid: Number(existingInv.amount_paid || 0),
+      amount_paid: existingPaid,
     })
 
     // Paid / partially paid sanity check
-    if (financials.netAmount < Number(existingInv.amount_paid || 0)) {
+    if (financials.netAmount + 0.01 < existingPaid) {
       return {
         success: false,
-        error: `Net amount (LKR ${financials.netAmount.toLocaleString()}) cannot be less than already paid amount (LKR ${Number(existingInv.amount_paid).toLocaleString()}).`,
+        error: `Net amount (LKR ${financials.netAmount.toLocaleString()}) cannot be less than already paid amount (LKR ${existingPaid.toLocaleString()}).`,
       }
+    }
+
+    let resolvedStatus = headerData.status
+    if (existingPaid > 0.01) {
+      resolvedStatus = financials.balanceDue <= 0.01 ? 'paid' : 'partially_paid'
+    } else if (headerData.status === 'draft') {
+      resolvedStatus = 'draft'
+    } else if (headerData.status === 'paid' || headerData.status === 'partially_paid') {
+      resolvedStatus = 'issued'
+    } else {
+      resolvedStatus = headerData.status === 'overdue' ? 'overdue' : 'issued'
     }
 
     const sanitizedHeader = sanitizePayload(headerData)
@@ -278,8 +290,13 @@ export async function updateInvoiceAction(invoiceId: string, values: InvoiceInpu
       tax_amount: financials.taxAmount,
       grand_total: financials.netAmount,
       refundable_deposit: financials.refundableDeposit,
-      amount_paid: Number(existingInv.amount_paid || 0),
+      amount_paid: existingPaid,
       balance_due: financials.balanceDue,
+      status: resolvedStatus,
+      paid_at: resolvedStatus === 'paid' ? existingInv.paid_at || new Date().toISOString() : null,
+      ...(existingInv.status === 'draft' && resolvedStatus !== 'draft'
+        ? { issued_at: existingInv.issued_at || new Date().toISOString() }
+        : {}),
       updated_by: user.id,
       updated_at: new Date().toISOString(),
     }
@@ -324,6 +341,9 @@ export async function updateInvoiceAction(invoiceId: string, values: InvoiceInpu
     revalidatePath('/dashboard/invoices')
     revalidatePath(`/dashboard/invoices/${invoiceId}`)
     revalidatePath(`/dashboard/invoices/${invoiceId}/edit`)
+    revalidatePath(`/dashboard/invoices/${invoiceId}/preview`)
+    revalidatePath('/dashboard/finance')
+    revalidatePath('/dashboard')
 
     return { success: true, invoiceId, invoiceNumber: targetInvoiceNo }
   } catch (err: unknown) {
@@ -487,6 +507,7 @@ export async function issueInvoice(id: string) {
 
     revalidatePath('/dashboard/invoices')
     revalidatePath(`/dashboard/invoices/${id}`)
+    revalidatePath('/dashboard/finance')
     return { success: true }
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : 'Action failed.'
@@ -587,6 +608,7 @@ export async function cancelOrVoidInvoiceAction(id: string, reason: string) {
 
     revalidatePath('/dashboard/invoices')
     revalidatePath(`/dashboard/invoices/${id}`)
+    revalidatePath('/dashboard/finance')
     return { success: true }
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : 'Operation failed.'

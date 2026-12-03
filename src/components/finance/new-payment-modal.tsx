@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   CreditCard,
   DollarSign,
+  Download,
   ExternalLink,
   Loader2,
   Search,
@@ -15,6 +16,7 @@ import {
   X,
 } from 'lucide-react'
 import { recordPaymentAction } from '@/app/(dashboard)/dashboard/payments/payment-actions'
+import { downloadReceiptPdfById } from '@/lib/documents/client-document-actions'
 import { getColomboTodayString } from '@/lib/utils/colombo-date-utils'
 import { toast } from '@/components/ui/app-toast'
 import {
@@ -499,14 +501,34 @@ function NewPaymentModalForm({
 
             <div className="flex flex-wrap items-center justify-end gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
               {successResult.receiptId && (
-                <Link
-                  href={`/dashboard/receipts/${successResult.receiptId}/preview`}
-                  className="px-4 py-2.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-xs"
-                >
-                  <WalletCards size={14} />
-                  <span>View / Print Receipt PDF</span>
-                  <ExternalLink size={12} />
-                </Link>
+                <>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!successResult.receiptId) return
+                      try {
+                        const { filename } = await downloadReceiptPdfById(successResult.receiptId)
+                        toast.success(`Downloaded ${filename}`)
+                      } catch (err: unknown) {
+                        toast.error(
+                          err instanceof Error ? err.message : 'Failed to download receipt PDF.'
+                        )
+                      }
+                    }}
+                    className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-xs cursor-pointer"
+                  >
+                    <Download size={14} />
+                    <span>Download Receipt PDF</span>
+                  </button>
+                  <Link
+                    href={`/dashboard/receipts/${successResult.receiptId}/preview`}
+                    className="px-4 py-2.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-xs"
+                  >
+                    <WalletCards size={14} />
+                    <span>View / Print Receipt PDF</span>
+                    <ExternalLink size={12} />
+                  </Link>
+                </>
               )}
               <button
                 type="button"

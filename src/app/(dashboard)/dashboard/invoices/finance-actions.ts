@@ -50,7 +50,9 @@ export async function recordInvoicePaymentAction(
   return {
     success: true,
     payment_id: result.paymentId,
+    payment_number: result.paymentNumber,
     receipt_id: result.receiptId,
+    receipt_number: result.receiptNumber,
   }
 }
 
