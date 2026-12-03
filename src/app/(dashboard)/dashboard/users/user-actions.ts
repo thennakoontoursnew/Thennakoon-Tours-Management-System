@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
+import { uploadSignatureFileOnServer } from '@/lib/storage/signature-server-upload'
 
 const VALID_ROLES = [
   'owner',
@@ -202,123 +203,191 @@ export async function updateStaffRole(targetUserId: string, newRole: string) {
   return { success: true }
 }
 
-export async function updateStaffProfileDetailsAction(formData: FormData): Promise<{
-  success?: boolean
+export interface UpdateStaffProfileDetailsInput {
+  targetUserId?: string
+  fullName?: string
+  phone?: string | null
+  designation?: string | null
+  nic?: string | null
+  address?: string | null
+  signatureUrl?: string | null
+  removeSignature?: boolean
+}
+
+export interface UpdateStaffProfileDetailsResult {
+  success: boolean
   error?: string
   signatureUrl?: string | null
   designation?: string | null
-}> {
+}
+
+function parseStaffProfileDetailsInput(
+  input: FormData | UpdateStaffProfileDetailsInput,
+  fallbackUserId: string
+) {
+  const isFormData = typeof (input as FormData)?.get === 'function'
+  if (isFormData) {
+    const fd = input as FormData
+    const nicRaw = fd.get('nic')
+    const addressRaw = fd.get('address')
+    const phoneRaw = fd.get('phone')
+    const signatureUrlRaw = fd.get('signature_url')
+
+    return {
+      targetUserId: fd.get('target_user_id')?.toString().trim() || fallbackUserId,
+      designation: fd.get('designation')?.toString().trim() || null,
+      nic: nicRaw !== null ? nicRaw.toString().trim() || null : undefined,
+      address: addressRaw !== null ? addressRaw.toString().trim() || null : undefined,
+      fullName: fd.get('full_name')?.toString().trim(),
+      phone: phoneRaw !== null ? phoneRaw.toString().trim() || null : undefined,
+      removeSignature: fd.get('remove_signature')?.toString() === 'true',
+      signatureUrl:
+        signatureUrlRaw !== null ? signatureUrlRaw.toString().trim() || null : undefined,
+      file: fd.get('signature_file') as File | null,
+    }
+  }
+
+  const data = input as UpdateStaffProfileDetailsInput
+  return {
+    targetUserId: data.targetUserId?.trim() || fallbackUserId,
+    designation: data.designation?.trim() || null,
+    nic: data.nic !== undefined ? data.nic?.trim() || null : undefined,
+    address: data.address !== undefined ? data.address?.trim() || null : undefined,
+    fullName: data.fullName?.trim(),
+    phone: data.phone !== undefined ? data.phone?.trim() || null : undefined,
+    removeSignature: Boolean(data.removeSignature),
+    signatureUrl:
+      data.signatureUrl !== undefined ? data.signatureUrl?.trim() || null : undefined,
+    file: null as File | null,
+  }
+}
+
+/** Updates a staff or owner profile's designation, contact details, and saved digital signature URL. */
+export async function updateStaffProfileDetailsAction(
+  input: FormData | UpdateStaffProfileDetailsInput
+): Promise<UpdateStaffProfileDetailsResult> {
   try {
     const supabase = await createClient()
     const {
       data: { user: caller },
+      error: authErr,
     } = await supabase.auth.getUser()
 
-    if (!caller) return { error: 'Not authenticated.' }
+    if (authErr || !caller) {
+      return { success: false, error: 'Not authenticated. Please sign in again.' }
+    }
 
-    const targetUserId = formData.get('target_user_id')?.toString() || caller.id
-    const designation = formData.get('designation')?.toString()?.trim() || null
-    const nicRaw = formData.get('nic')
-    const addressRaw = formData.get('address')
-    const nic = nicRaw !== null ? nicRaw.toString().trim() || null : undefined
-    const address = addressRaw !== null ? addressRaw.toString().trim() || null : undefined
-    const fullName = formData.get('full_name')?.toString()?.trim()
-    const phone = formData.get('phone')?.toString()?.trim()
-    const removeSignature = formData.get('remove_signature')?.toString() === 'true'
-    const file = formData.get('signature_file') as File | null
+    const parsed = parseStaffProfileDetailsInput(input, caller.id)
 
-    const { data: callerProfile } = await supabase
+    const { data: callerProfile, error: callerErr } = await supabase
       .from('profiles')
-      .select('role')
+      .select('role, is_active')
       .eq('id', caller.id)
-      .single()
+      .maybeSingle()
 
-    const isOwner = callerProfile?.role === 'owner'
-    if (caller.id !== targetUserId && !isOwner) {
-      return { error: 'Only the system owner can update another user’s profile.' }
+    if (callerErr || !callerProfile || !callerProfile.is_active) {
+      return { success: false, error: 'Active staff profile could not be verified.' }
+    }
+
+    const isOwner = callerProfile.role === 'owner'
+    if (caller.id !== parsed.targetUserId && !isOwner) {
+      return { success: false, error: 'Only an owner can update another user’s profile.' }
+    }
+
+    if (parsed.fullName !== undefined && parsed.fullName.length > 0 && parsed.fullName.length < 2) {
+      return { success: false, error: 'Full name must be at least 2 characters.' }
     }
 
     const dbClient = process.env.SUPABASE_SERVICE_ROLE_KEY ? createAdminClient() : supabase
 
-    const updatePayload: Record<string, any> = {
-      designation,
+    const { data: targetProfile } = await dbClient
+      .from('profiles')
+      .select('id')
+      .eq('id', parsed.targetUserId)
+      .maybeSingle()
+
+    if (!targetProfile) {
+      return { success: false, error: 'Target staff profile was not found.' }
+    }
+
+    const updatePayload: Record<string, unknown> = {
+      designation: parsed.designation,
       updated_at: new Date().toISOString(),
     }
-    if (nic !== undefined) {
-      updatePayload.nic = nic
+    if (parsed.nic !== undefined) {
+      updatePayload.nic = parsed.nic
     }
-    if (address !== undefined) {
-      updatePayload.address = address
+    if (parsed.address !== undefined) {
+      updatePayload.address = parsed.address
     }
-    if (fullName && fullName.length >= 2) {
-      updatePayload.full_name = fullName
+    if (parsed.fullName && parsed.fullName.length >= 2) {
+      updatePayload.full_name = parsed.fullName
     }
-    if (phone !== undefined) {
-      updatePayload.phone = phone || null
+    if (parsed.phone !== undefined) {
+      updatePayload.phone = parsed.phone || null
     }
 
     let uploadedUrl: string | null | undefined = undefined
 
-    if (removeSignature) {
+    if (parsed.removeSignature) {
       updatePayload.signature_url = null
       uploadedUrl = null
-    } else if (file && typeof file !== 'string' && file.size > 0) {
-      const validTypes = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp']
-      if (!validTypes.includes(file.type)) {
-        return { error: 'Invalid signature file format. Please upload PNG, JPG, or WEBP.' }
+    } else if (parsed.file && typeof parsed.file !== 'string' && parsed.file.size > 0) {
+      const uploadRes = await uploadSignatureFileOnServer({
+        supabase,
+        file: parsed.file,
+        folder: 'staff',
+        entityId: parsed.targetUserId,
+      })
+      if (!uploadRes.success || !uploadRes.signatureUrl) {
+        return {
+          success: false,
+          error: uploadRes.error || 'Failed to upload signature image.',
+        }
       }
-      if (file.size > 5 * 1024 * 1024) {
-        return { error: 'Signature file size exceeds 5MB limit.' }
-      }
-
-      try {
-        await dbClient.storage.createBucket('signatures', { public: true })
-      } catch (_) {}
-
-      const ext = file.name.split('.').pop()?.toLowerCase() || 'png'
-      const storagePath = `staff/${targetUserId}-${Date.now()}.${ext}`
-      const arrayBuffer = await file.arrayBuffer()
-      const buffer = Buffer.from(arrayBuffer)
-
-      const { error: uploadErr } = await dbClient.storage
-        .from('signatures')
-        .upload(storagePath, buffer, {
-          contentType: file.type,
-          upsert: true,
-        })
-
-      if (uploadErr) {
-        return { error: `Failed to upload signature image: ${uploadErr.message}` }
-      }
-
-      const { data: urlData } = dbClient.storage.from('signatures').getPublicUrl(storagePath)
-      uploadedUrl = urlData.publicUrl
+      uploadedUrl = uploadRes.signatureUrl
       updatePayload.signature_url = uploadedUrl
+    } else if (parsed.signatureUrl !== undefined) {
+      uploadedUrl = parsed.signatureUrl
+      updatePayload.signature_url = parsed.signatureUrl
     }
 
     const { error: updateErr } = await dbClient
       .from('profiles')
       .update(updatePayload)
-      .eq('id', targetUserId)
+      .eq('id', parsed.targetUserId)
 
     if (updateErr) {
-      return { error: updateErr.message }
+      return { success: false, error: updateErr.message }
     }
 
     try {
       await supabase.rpc('log_audit_action_internal', {
         p_action: 'UPDATE_STAFF_SIGNATURE_DESIGNATION',
         p_entity_type: 'profile',
-        p_entity_id: targetUserId,
-        p_description: `Updated designation (${designation || 'none'}) and signature settings`,
+        p_entity_id: parsed.targetUserId,
+        p_description: `Updated designation (${parsed.designation || 'none'}) and signature settings`,
       })
-    } catch (_) {}
+    } catch {
+      // Non-fatal audit log failure
+    }
 
-    revalidatePath('/dashboard/users')
-    revalidatePath('/dashboard/profile')
-    revalidatePath('/dashboard/agreements')
-    return { success: true, signatureUrl: uploadedUrl, designation }
-  } catch (err: any) {
-    return { error: err.message || 'Failed to update staff signature & designation.' }
+    try {
+      revalidatePath('/dashboard/users')
+      revalidatePath('/dashboard/profile')
+      revalidatePath('/dashboard/agreements')
+    } catch {
+      // Ignore path revalidation errors inside non-standard contexts
+    }
+
+    return {
+      success: true,
+      signatureUrl: uploadedUrl,
+      designation: parsed.designation,
+    }
+  } catch (err: unknown) {
+    const message =
+      err instanceof Error ? err.message : 'Failed to update staff signature & designation.'
+    return { success: false, error: message }
   }
 }

@@ -2,7 +2,7 @@
 
 import { useRef, useState } from 'react'
 import { PenTool, Upload, Trash2, Loader2, AlertCircle, Check, RotateCcw } from 'lucide-react'
-import { uploadEntitySignatureAction } from '@/lib/actions/signature-upload-action'
+import { uploadSignatureFileClient } from '@/lib/storage/signature-client-upload'
 
 interface SignatureUploadFieldProps {
   label?: string
@@ -82,34 +82,41 @@ export function SignatureUploadField({
     setHasStrokes(false)
   }
 
-  const handleSaveDrawnSignature = async () => {
-    const canvas = canvasRef.current
-    if (!canvas || !hasStrokes || uploading) return
+  const uploadFile = async (file: File): Promise<boolean> => {
     setError(null)
     setUploading(true)
     try {
-      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
-      if (!blob) {
-        setError('Could not export drawn signature.')
-        return
-      }
-      const fd = new FormData()
-      fd.append('signature_file', new File([blob], 'drawn-signature.png', { type: 'image/png' }))
-      fd.append('entity_folder', entityFolder)
-      if (entityId) fd.append('entity_id', entityId)
-
-      const res = await uploadEntitySignatureAction(fd)
+      const res = await uploadSignatureFileClient(file, {
+        entityFolder,
+        entityId,
+      })
       if (res.success && res.signatureUrl) {
         onChange(res.signatureUrl)
-        setDrawMode(false)
-        setHasStrokes(false)
-      } else {
-        setError(res.error || 'Failed to upload drawn signature.')
+        return true
       }
+      setError(res.error || 'Failed to upload E-signature.')
+      return false
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Upload failed.')
+      return false
     } finally {
       setUploading(false)
+    }
+  }
+
+  const handleSaveDrawnSignature = async () => {
+    const canvas = canvasRef.current
+    if (!canvas || !hasStrokes || uploading) return
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
+    if (!blob) {
+      setError('Could not export drawn signature.')
+      return
+    }
+    const file = new File([blob], 'drawn-signature.png', { type: 'image/png' })
+    const ok = await uploadFile(file)
+    if (ok) {
+      setDrawMode(false)
+      setHasStrokes(false)
     }
   }
 
@@ -117,35 +124,8 @@ export function SignatureUploadField({
     const file = e.target.files?.[0]
     if (!file) return
 
-    setError(null)
-    if (!['image/png', 'image/jpeg', 'image/jpg', 'image/webp'].includes(file.type)) {
-      setError('Please select a PNG, JPG, or WEBP image.')
-      return
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      setError('Signature image exceeds 5MB limit.')
-      return
-    }
-
-    setUploading(true)
-    try {
-      const fd = new FormData()
-      fd.append('signature_file', file)
-      fd.append('entity_folder', entityFolder)
-      if (entityId) fd.append('entity_id', entityId)
-
-      const res = await uploadEntitySignatureAction(fd)
-      if (res.success && res.signatureUrl) {
-        onChange(res.signatureUrl)
-      } else {
-        setError(res.error || 'Failed to upload E-signature.')
-      }
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Upload failed.')
-    } finally {
-      setUploading(false)
-      if (inputRef.current) inputRef.current.value = ''
-    }
+    await uploadFile(file)
+    if (inputRef.current) inputRef.current.value = ''
   }
 
   return (

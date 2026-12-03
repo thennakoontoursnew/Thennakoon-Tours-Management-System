@@ -2,7 +2,8 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { PenTool, Upload, Trash2, CheckCircle, AlertCircle, Loader2, Save, UserCheck } from 'lucide-react'
+import { CheckCircle, AlertCircle, Loader2, Save } from 'lucide-react'
+import { SignatureUploadField } from '@/components/ui/signature-upload-field'
 import { updateStaffProfileDetailsAction } from '../users/user-actions'
 
 interface ProfileSignatureFormProps {
@@ -36,36 +37,9 @@ export function ProfileSignatureForm({ profile }: ProfileSignatureFormProps) {
   const [nic, setNic] = useState(profile.nic || '')
   const [address, setAddress] = useState(profile.address || '')
   const [currentSigUrl, setCurrentSigUrl] = useState<string | null>(profile.signature_url || null)
-  const [selectedFile, setSelectedFile] = useState<File | null>(null)
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
-  const [removeSig, setRemoveSig] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
-
-  const displaySignature = removeSig ? null : previewUrl || currentSigUrl
-
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    setError(null)
-    if (!file) return
-
-    const validTypes = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp']
-    if (!validTypes.includes(file.type)) {
-      setError('Invalid file format. Upload a PNG, JPG, or WEBP image.')
-      return
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      setError('File size must be less than 5MB.')
-      return
-    }
-
-    setSelectedFile(file)
-    setRemoveSig(false)
-    const reader = new FileReader()
-    reader.onloadend = () => setPreviewUrl(reader.result as string)
-    reader.readAsDataURL(file)
-  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -74,32 +48,28 @@ export function ProfileSignatureForm({ profile }: ProfileSignatureFormProps) {
     setSaved(false)
 
     try {
-      const fd = new FormData()
-      fd.append('target_user_id', profile.id)
-      fd.append('full_name', fullName)
-      fd.append('phone', phone)
-      fd.append('designation', designation)
-      fd.append('nic', nic)
-      fd.append('address', address)
-      if (removeSig) fd.append('remove_signature', 'true')
-      if (selectedFile) fd.append('signature_file', selectedFile)
-
-      const res = await updateStaffProfileDetailsAction(fd)
-      if (res.error) {
-        setError(res.error)
+      const res = await updateStaffProfileDetailsAction({
+        targetUserId: profile.id,
+        fullName,
+        phone,
+        designation,
+        nic,
+        address,
+        signatureUrl: currentSigUrl,
+        removeSignature: !currentSigUrl,
+      })
+      if (!res.success || res.error) {
+        setError(res.error || 'Failed to update profile.')
       } else {
         if (res.signatureUrl !== undefined) {
           setCurrentSigUrl(res.signatureUrl)
         }
-        setSelectedFile(null)
-        setPreviewUrl(null)
-        setRemoveSig(false)
         setSaved(true)
         router.refresh()
         setTimeout(() => setSaved(false), 4000)
       }
-    } catch (err: any) {
-      setError(err.message || 'Failed to update profile.')
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to update profile.')
     } finally {
       setSaving(false)
     }
@@ -198,56 +168,16 @@ export function ProfileSignatureForm({ profile }: ProfileSignatureFormProps) {
       </div>
 
       {/* Staff Digital Signature */}
-      <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
-        <label className="text-xs font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
-          <PenTool size={14} className="text-amber-500" />
-          <span>Personal Digital Signature Image</span>
-        </label>
-
-        <div className="flex flex-col sm:flex-row items-start gap-5">
-          <div className="w-full sm:w-64 h-32 rounded-xl bg-white dark:bg-slate-950 border-2 border-dashed border-slate-200 dark:border-slate-700 flex items-center justify-center p-3 overflow-hidden">
-            {displaySignature ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={displaySignature}
-                alt="Staff Digital Signature"
-                className="max-h-full max-w-full object-contain"
-              />
-            ) : (
-              <div className="text-center text-slate-400 text-xs space-y-1">
-                <UserCheck size={20} className="mx-auto opacity-50" />
-                <div className="font-semibold">No Signature Uploaded</div>
-                <div className="text-[10px]">Transparent PNG / White background recommended</div>
-              </div>
-            )}
-          </div>
-
-          <div className="flex-1 space-y-3">
-            <input
-              type="file"
-              accept="image/png,image/jpeg,image/jpg,image/webp"
-              onChange={handleFileChange}
-              className="block w-full text-xs text-slate-500 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-amber-400 file:text-slate-950 hover:file:bg-amber-300 cursor-pointer"
-            />
-            {displaySignature && (
-              <button
-                type="button"
-                onClick={() => {
-                  setRemoveSig(true)
-                  setSelectedFile(null)
-                  setPreviewUrl(null)
-                }}
-                className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-500 hover:text-rose-600 cursor-pointer"
-              >
-                <Trash2 size={13} />
-                <span>Remove Signature</span>
-              </button>
-            )}
-            <p className="text-[11px] text-slate-400 leading-relaxed">
-              Your signature and designation are automatically embedded on Extension Letters issued under your name.
-            </p>
-          </div>
-        </div>
+      <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+        <SignatureUploadField
+          label="Personal Digital Signature Image"
+          helperText="Transparent PNG / White background recommended (Max 5MB). Embedded automatically on Extension Letters & Agreements issued under your name."
+          value={currentSigUrl}
+          onChange={setCurrentSigUrl}
+          entityFolder="staff"
+          entityId={profile.id}
+          allowDraw
+        />
       </div>
 
       <div className="flex justify-end pt-3 border-t border-slate-100 dark:border-slate-800">

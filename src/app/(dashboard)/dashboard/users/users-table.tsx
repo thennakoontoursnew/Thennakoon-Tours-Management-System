@@ -7,7 +7,6 @@ import {
   Users,
   UserPlus,
   Search,
-  Filter,
   CheckCircle,
   XCircle,
   ShieldCheck,
@@ -16,9 +15,9 @@ import {
   Loader2,
   X,
   PenTool,
-  Trash2,
   Save,
 } from 'lucide-react'
+import { SignatureUploadField } from '@/components/ui/signature-upload-field'
 import { toggleUserActive, createStaffUser, updateStaffProfileDetailsAction } from './user-actions'
 
 interface Profile {
@@ -94,8 +93,8 @@ function CreateStaffModal({ onClose, onCreated }: { onClose: () => void; onCreat
       } else {
         setError(result.error || 'Failed to create staff user.')
       }
-    } catch (err: any) {
-      setError(err.message)
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to create staff user.')
     } finally {
       setLoading(false)
     }
@@ -248,54 +247,29 @@ function EditStaffSignatureModal({
   const [designation, setDesignation] = useState(profile.designation || '')
   const [fullName, setFullName] = useState(profile.full_name || '')
   const [phone, setPhone] = useState(profile.phone || '')
-  const [selectedFile, setSelectedFile] = useState<File | null>(null)
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
-  const [removeSig, setRemoveSig] = useState(false)
-
-  const displaySignature = removeSig ? null : previewUrl || profile.signature_url
-
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    setError(null)
-    if (!file) return
-    const validTypes = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp']
-    if (!validTypes.includes(file.type)) {
-      setError('Invalid format. Upload PNG, JPG, or WEBP image.')
-      return
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      setError('File size must be under 5MB.')
-      return
-    }
-    setSelectedFile(file)
-    setRemoveSig(false)
-    const reader = new FileReader()
-    reader.onloadend = () => setPreviewUrl(reader.result as string)
-    reader.readAsDataURL(file)
-  }
+  const [signatureUrl, setSignatureUrl] = useState<string | null>(profile.signature_url || null)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setLoading(true)
     setError(null)
     try {
-      const fd = new FormData()
-      fd.append('target_user_id', profile.id)
-      fd.append('full_name', fullName)
-      fd.append('phone', phone)
-      fd.append('designation', designation)
-      if (removeSig) fd.append('remove_signature', 'true')
-      if (selectedFile) fd.append('signature_file', selectedFile)
-
-      const res = await updateStaffProfileDetailsAction(fd)
-      if (res.error) {
-        setError(res.error)
+      const res = await updateStaffProfileDetailsAction({
+        targetUserId: profile.id,
+        fullName,
+        phone,
+        designation,
+        signatureUrl,
+        removeSignature: !signatureUrl,
+      })
+      if (!res.success || res.error) {
+        setError(res.error || 'Failed to save staff details.')
       } else {
         onSaved()
         onClose()
       }
-    } catch (err: any) {
-      setError(err.message || 'Failed to save staff details.')
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to save staff details.')
     } finally {
       setLoading(false)
     }
@@ -303,8 +277,8 @@ function EditStaffSignatureModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm">
-      <div className="w-full max-w-lg bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 dark:border-slate-800">
+      <div className="w-full max-w-lg max-h-[90vh] flex flex-col bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 dark:border-slate-800 shrink-0">
           <div className="flex items-center gap-2">
             <PenTool size={16} className="text-amber-500" />
             <h3 className="font-bold text-slate-900 dark:text-white text-sm">
@@ -312,6 +286,7 @@ function EditStaffSignatureModal({
             </h3>
           </div>
           <button
+            type="button"
             onClick={onClose}
             className="text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
           >
@@ -319,7 +294,7 @@ function EditStaffSignatureModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+        <form onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto">
           {error && (
             <div className="p-3 bg-rose-500/10 border border-rose-500/20 text-rose-500 rounded-lg text-xs font-semibold">
               {error}
@@ -365,40 +340,16 @@ function EditStaffSignatureModal({
             />
           </div>
 
-          <div className="space-y-2 pt-1">
-            <label className="block text-xs font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
-              Digital Signature Image (PNG/JPG)
-            </label>
-            <div className="w-full h-28 bg-white dark:bg-slate-950 border-2 border-dashed border-slate-200 dark:border-slate-700 rounded-xl flex items-center justify-center p-2 overflow-hidden">
-              {displaySignature ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={displaySignature} alt="Signature preview" className="max-h-full max-w-full object-contain" />
-              ) : (
-                <span className="text-[11px] text-slate-400">No signature image uploaded</span>
-              )}
-            </div>
-            <div className="flex items-center justify-between gap-2">
-              <input
-                type="file"
-                accept="image/png,image/jpeg,image/jpg,image/webp"
-                onChange={handleFileChange}
-                className="block w-full text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-amber-400 file:text-slate-950 hover:file:bg-amber-300 cursor-pointer"
-              />
-              {displaySignature && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRemoveSig(true)
-                    setSelectedFile(null)
-                    setPreviewUrl(null)
-                  }}
-                  className="text-xs font-bold text-rose-500 hover:text-rose-600 shrink-0 flex items-center gap-1 cursor-pointer"
-                >
-                  <Trash2 size={13} /> Remove
-                </button>
-              )}
-            </div>
-          </div>
+          <SignatureUploadField
+            label="Digital Signature Image (PNG/JPG)"
+            helperText="Upload PNG/JPG/WEBP (Max 5MB) or draw signature directly."
+            value={signatureUrl}
+            onChange={setSignatureUrl}
+            entityFolder="staff"
+            entityId={profile.id}
+            compact
+            allowDraw
+          />
 
           <div className="flex justify-end gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
             <button
