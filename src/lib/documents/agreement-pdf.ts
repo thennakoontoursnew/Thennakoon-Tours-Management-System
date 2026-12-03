@@ -486,6 +486,7 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
         .replace(/\s+/g, ' ')
         .trim()
       if (
+        !isOwner &&
         !isSchedule &&
         !isDrivers &&
         plainAttestationCheck.length > 0 &&
@@ -888,20 +889,13 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
         estimateWitnessColumnHeightPdf(doc, ownerExecution.witness1, Boolean(witness1SigImg)),
         estimateWitnessColumnHeightPdf(doc, ownerExecution.witness2, Boolean(witness2SigImg))
       )
-    const attestationText = sanitizePdfScheduleCell(
-      `Signed before us on this ${ownerExecution.agreementDateText} at ${ownerExecution.signingLocation}.`
-    )
-    doc.setFont(PDF_FONT_FAMILY, 'normal')
-    doc.setFontSize(PDF_FONT_SIZES.body)
-    const wrappedAttestation = doc.splitTextToSize(attestationText, contentWidth) as string[]
-    const attestationHeight = 5 + wrappedAttestation.length * DEFAULT_PDF_LINE_HEIGHT + 3
 
     const totalOwnerSigHeight =
       8 + // SIGNATORIES heading + rule
       14 + 5 + 5.2 + repMetaHeight + // Company Rep signature + heading + metadata rows
       7 + 14 + 5 + 4.8 + ownerExtraLinesHeight + 11 + // Single Owner signature + name/NIC + spacing
       witnessBlockHeight +
-      attestationHeight
+      3
 
     // Keep entire Owner Signatories & Witnesses block atomically on one Legal page
     if (currentY + totalOwnerSigHeight > pageBottomY) {
@@ -970,7 +964,7 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
     // 3. Shared 2-Column Witnesses Block ("In the Presence of: Witness 1 & Witness 2")
     const leftColX = marginLeft
     const rightColX = pageWidth / 2 + 6
-    const maxWitnessBottomY = drawWitnessColumnsPdf(doc, {
+    drawWitnessColumnsPdf(doc, {
       witnessStartY: ownerMetaY + 11,
       marginLeft,
       rightX,
@@ -981,13 +975,6 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
       witness1SigImg,
       witness2SigImg,
     })
-
-    // 4. Bottom Attestation Line
-    const attY = maxWitnessBottomY + 5
-    doc.setFont(PDF_FONT_FAMILY, 'normal')
-    doc.setFontSize(PDF_FONT_SIZES.body)
-    doc.setTextColor(15, 23, 42)
-    doc.text(wrappedAttestation, marginLeft, attY)
   }
 
   // Add consistent top-ruled footer on every Legal page: Ref left, Page X of Y right

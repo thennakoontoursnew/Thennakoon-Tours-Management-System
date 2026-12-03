@@ -304,7 +304,6 @@ function NewOwnerAgreementModalForm({
     defaultStaffRep?.signature_url ? 'auto' : 'manual'
   )
   const [customCompanySignatureUrl, setCustomCompanySignatureUrl] = useState<string | null>(null)
-  const [signingLocation, setSigningLocation] = useState(defaultRegisteredOffice)
   const [companyWitnessName, setCompanyWitnessName] = useState('')
   const [companyWitnessNic, setCompanyWitnessNic] = useState('')
   const [companyWitnessAddress, setCompanyWitnessAddress] = useState('')
@@ -524,7 +523,6 @@ function NewOwnerAgreementModalForm({
                 : companyRepSignatureUrl || null
           const resolvedRepAddress =
             companyRepAddress.trim() || defaultRegisteredOffice
-          const resolvedSigningLocation = signingLocation.trim() || defaultRegisteredOffice
           return {
             company_rep_id: companyRepId || currentUserId || null,
             company_rep_name: companyRepName.trim(),
@@ -537,7 +535,7 @@ function NewOwnerAgreementModalForm({
             company_rep_signature_url: resolvedCompanySignatureUrl,
             saved_signature_url: companyRepSignatureUrl || null,
             custom_signature_url: customCompanySignatureUrl || null,
-            signing_location: resolvedSigningLocation,
+            signing_location: resolvedRepAddress,
             include_owner_signature: Boolean(includeOwnerSignature && ownerSavedSignatureUrl),
             owner_signature_url:
               includeOwnerSignature && ownerSavedSignatureUrl ? ownerSavedSignatureUrl : null,
@@ -1268,31 +1266,17 @@ function NewOwnerAgreementModalForm({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="font-semibold text-slate-600 dark:text-slate-400 block mb-1">
-                      Registered Company Address
-                    </label>
-                    <input
-                      type="text"
-                      value={companyRepAddress}
-                      onChange={(e) => setCompanyRepAddress(e.target.value)}
-                      placeholder={DEFAULT_OWNER_REGISTERED_OFFICE}
-                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="font-semibold text-slate-600 dark:text-slate-400 block mb-1">
-                      Signing Location (&ldquo;Signed before us ... at&rdquo;)
-                    </label>
-                    <input
-                      type="text"
-                      value={signingLocation}
-                      onChange={(e) => setSigningLocation(e.target.value)}
-                      placeholder="Kohuwala / Registered Office"
-                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
-                    />
-                  </div>
+                <div>
+                  <label className="font-semibold text-slate-600 dark:text-slate-400 block mb-1">
+                    Registered Company Address
+                  </label>
+                  <input
+                    type="text"
+                    value={companyRepAddress}
+                    onChange={(e) => setCompanyRepAddress(e.target.value)}
+                    placeholder={DEFAULT_OWNER_REGISTERED_OFFICE}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+                  />
                 </div>
 
                 {/* Flexible Company Signature Mode */}

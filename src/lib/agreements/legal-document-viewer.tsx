@@ -308,7 +308,7 @@ export function UserExecutionSignatoryStrip({
  * Renders the formal Vehicle Owner Agreement SIGNATORIES block:
  * - Top-Left Company Rep block (`The Lessee / on behalf of Thennakoon Tours (Pvt) Ltd`) with Auto/Custom/Manual signature support
  * - Single Vehicle Owner block (`The Vehicle Owner / Lessor`)
- * - 2-Column Witness section (`In the Presence of:`) + bottom attestation line
+ * - 2-Column Witness section (`In the Presence of:`)
  */
 export function OwnerExecutionSignatoryStrip({
   execution,
@@ -385,12 +385,6 @@ export function OwnerExecutionSignatoryStrip({
 
       {/* Witnesses Section ("In the Presence of:") */}
       <WitnessColumnsSection witness1={execution.witness1} witness2={execution.witness2} />
-
-      {/* Execution Attestation Line */}
-      <p className="text-[10.5pt] text-slate-950 pt-1">
-        Signed before us on this <strong>{execution.agreementDateText}</strong> at{' '}
-        <strong>{execution.signingLocation}</strong>.
-      </p>
     </div>
   )
 }
