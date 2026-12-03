@@ -152,19 +152,38 @@ export async function fetchFullInvoiceForPdf(invoiceId: string): Promise<FullInv
     const vehObj = Array.isArray(rawVehicle)
       ? (rawVehicle[0] as Record<string, unknown> | undefined)
       : (rawVehicle as Record<string, unknown> | undefined)
-    if (vehObj) {
-      const makeModel =
-        [vehObj.brand, vehObj.model].filter((v) => typeof v === 'string' && v.trim()).join(' ') ||
-        (typeof vehObj.vehicle_name === 'string' ? vehObj.vehicle_name : '')
+    const bkDest =
+      typeof bk.destination === 'string' && bk.destination.trim()
+        ? bk.destination.trim()
+        : typeof bk.pickup_location === 'string' && bk.pickup_location.trim()
+        ? bk.pickup_location.trim()
+        : null
+    if (vehObj || bkDest) {
+      const makeModel = vehObj
+        ? [vehObj.brand, vehObj.model].filter((v) => typeof v === 'string' && v.trim()).join(' ') ||
+          (typeof vehObj.vehicle_name === 'string' ? vehObj.vehicle_name : '')
+        : ''
       rentalVehicleSnap = {
         vehicle_name: makeModel || null,
         registration_number:
-          typeof vehObj.registration_number === 'string' ? vehObj.registration_number : null,
+          typeof vehObj?.registration_number === 'string' ? vehObj.registration_number : null,
         rental_start_date:
           typeof bk.rental_start_at === 'string' ? bk.rental_start_at.slice(0, 10) : null,
         rental_end_date:
           typeof bk.rental_end_at === 'string' ? bk.rental_end_at.slice(0, 10) : null,
+        destination: bkDest,
       }
+    }
+  } else if (rentalVehicleSnap && !rentalVehicleSnap.destination && bookingRes.data) {
+    const bk = bookingRes.data as Record<string, unknown>
+    const bkDest =
+      typeof bk.destination === 'string' && bk.destination.trim()
+        ? bk.destination.trim()
+        : typeof bk.pickup_location === 'string' && bk.pickup_location.trim()
+        ? bk.pickup_location.trim()
+        : null
+    if (bkDest) {
+      rentalVehicleSnap = { ...rentalVehicleSnap, destination: bkDest }
     }
   }
 
@@ -178,6 +197,74 @@ export async function fetchFullInvoiceForPdf(invoiceId: string): Promise<FullInv
       items: (itemsRes.data as FullInvoiceItemRecord[]) || [],
       deductions: (deductionsRes.data as FullInvoiceDeductionRecord[]) || [],
       payments: (paymentsRes.data as FullInvoicePaymentRecord[]) || [],
+      prepared_by_profile: (profileRes.data as Record<string, unknown> | null) || null,
+    },
+    companySettings: (settingsRes.data as Record<string, unknown> | null) || null,
+  }
+}
+
+export interface FullQuotationBundle {
+  quotation: Record<string, unknown> & {
+    id: string
+    quotation_number?: string | null
+    quotation_date?: string | null
+    valid_until?: string | null
+    rental_start_date?: string | null
+    rental_end_date?: string | null
+    destination?: string | null
+    currency?: string | null
+    subtotal?: number | null
+    discount_amount?: number | null
+    refundable_deposit?: number | null
+    grand_total?: number | null
+    status?: string | null
+    special_notes?: string | null
+    important_message?: string | null
+    terms_and_conditions?: string | null
+    prepared_by_name_snapshot?: string | null
+    prepared_by_designation_snapshot?: string | null
+    company_name_snapshot?: string | null
+    customer?: Record<string, unknown> | null
+    items: Array<Record<string, unknown>>
+    prepared_by_profile?: Record<string, unknown> | null
+  }
+  companySettings: Record<string, unknown> | null
+}
+
+/**
+ * Fetches a quotation with relational customer, vehicle-joined line items,
+ * creator profile (signature/name), and company settings for preview & PDF generation.
+ */
+export async function fetchFullQuotationForPdf(quotationId: string): Promise<FullQuotationBundle> {
+  const supabase = createClient()
+
+  const { data: q, error: qErr } = await supabase
+    .from('quotations')
+    .select('*, customer:customers(*), items:quotation_items(*, vehicle:vehicles(brand, model, vehicle_name, registration_number))')
+    .eq('id', quotationId)
+    .maybeSingle()
+
+  if (qErr || !q) {
+    throw new Error(qErr?.message || 'Quotation record could not be loaded.')
+  }
+
+  const [settingsRes, profileRes] = await Promise.all([
+    supabase.from('company_settings').select('*').limit(1).maybeSingle(),
+    q.prepared_by
+      ? supabase
+          .from('profiles')
+          .select('full_name, designation, signature_url')
+          .eq('id', q.prepared_by)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
+  ])
+
+  return {
+    quotation: {
+      ...(q as Record<string, unknown>),
+      id: q.id,
+      customer: (q.customer as Record<string, unknown> | null) || null,
+      items: Array.isArray(q.items) ? (q.items as Array<Record<string, unknown>>) : [],
       prepared_by_profile: (profileRes.data as Record<string, unknown> | null) || null,
     },
     companySettings: (settingsRes.data as Record<string, unknown> | null) || null,
