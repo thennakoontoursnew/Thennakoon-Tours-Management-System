@@ -11,12 +11,13 @@ export async function checkOwnerExists() {
   try {
     const supabase = await createClient()
     
-    // Check if an active owner profile exists in database
+    // Check if at least one active owner profile exists in database
     const { data: ownerProfile } = await supabase
       .from('profiles')
       .select('id, role, is_active')
       .eq('role', 'owner')
       .eq('is_active', true)
+      .limit(1)
       .maybeSingle()
 
     if (ownerProfile) {

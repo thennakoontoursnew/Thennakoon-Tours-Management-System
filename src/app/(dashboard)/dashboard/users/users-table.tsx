@@ -35,6 +35,7 @@ interface Profile {
 }
 
 const ROLES = [
+  { value: 'owner', label: 'Owner' },
   { value: 'manager', label: 'Manager' },
   { value: 'booking_staff', label: 'Booking Staff' },
   { value: 'operations_staff', label: 'Operations Staff' },
@@ -497,7 +498,6 @@ export function UsersTable({
               className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 rounded-lg px-3 py-2 text-xs focus:outline-none"
             >
               <option value="all">All Roles</option>
-              <option value="owner">Owner</option>
               {ROLES.map((r) => (
                 <option key={r.value} value={r.value}>
                   {r.label}

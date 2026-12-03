@@ -6,6 +6,7 @@ import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 
 const VALID_ROLES = [
+  'owner',
   'manager',
   'booking_staff',
   'operations_staff',
@@ -49,12 +50,7 @@ export async function createStaffUser(values: {
     return { success: false, error: 'Only the owner can create staff accounts.' }
   }
 
-  // Validate role — cannot create another owner
-  if (values.role === 'owner') {
-    return { success: false, error: 'Cannot create additional owner accounts.' }
-  }
-
-  // Validate with Zod
+  // Validate with Zod (includes 'owner' for multi-owner support)
   const parsed = createStaffSchema.safeParse(values)
   if (!parsed.success) {
     return { success: false, error: parsed.error.issues[0].message }
@@ -177,9 +173,22 @@ export async function updateStaffRole(targetUserId: string, newRole: string) {
     return { success: false, error: 'Only the owner can change roles.' }
   }
 
-  // Cannot assign owner role to others
-  if (newRole === 'owner') {
-    return { success: false, error: 'Cannot assign the owner role to other users.' }
+  if (!(VALID_ROLES as readonly string[]).includes(newRole)) {
+    return { success: false, error: 'Invalid role selected.' }
+  }
+
+  const { data: targetProfile } = await supabase
+    .from('profiles')
+    .select('role')
+    .eq('id', targetUserId)
+    .single()
+
+  if (!targetProfile) {
+    return { success: false, error: 'User not found.' }
+  }
+
+  if (targetProfile.role === 'owner' && newRole !== 'owner') {
+    return { success: false, error: 'Existing owner accounts cannot be demoted.' }
   }
 
   const { error } = await supabase
