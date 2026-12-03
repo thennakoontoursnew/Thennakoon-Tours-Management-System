@@ -9,9 +9,11 @@ export function getColomboTodayString(): string {
     day: '2-digit',
   }
   const parts = new Intl.DateTimeFormat('en-CA', options).formatToParts(new Date())
-  const year = parts.find((p) => p.type === 'year')?.value || '2026'
-  const month = parts.find((p) => p.type === 'month')?.value || '08'
-  const day = parts.find((p) => p.type === 'day')?.value || '07'
+  const now = new Date()
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const year = parts.find((p) => p.type === 'year')?.value || String(now.getFullYear())
+  const month = parts.find((p) => p.type === 'month')?.value || pad(now.getMonth() + 1)
+  const day = parts.find((p) => p.type === 'day')?.value || pad(now.getDate())
   return `${year}-${month}-${day}`
 }
 

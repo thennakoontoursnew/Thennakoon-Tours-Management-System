@@ -1,4 +1,93 @@
 import { createClient } from '@/lib/supabase/server'
+import {
+  type CalendarEvent,
+  fetchCalendarMonthEvents,
+  toColomboDateOnly,
+} from '@/lib/dashboard/calendar-utils'
+
+export type { CalendarEvent }
+
+type RelationValue<T> = T | T[] | null | undefined
+
+function pickOne<T>(rel: RelationValue<T>): T | null {
+  if (!rel) return null
+  return Array.isArray(rel) ? (rel[0] ?? null) : rel
+}
+
+function toLkrAmount(amount: number | string | null | undefined, rate: number | string | null | undefined): number {
+  return Number(amount || 0) * (Number(rate || 1.0) || 1.0)
+}
+
+interface PaymentAmountRow {
+  amount: number | string | null
+  exchange_rate: number | string | null
+}
+
+interface InvoiceBalanceRow {
+  balance_due: number | string | null
+  exchange_rate: number | string | null
+}
+
+interface SeriesPaymentRow extends PaymentAmountRow {
+  payment_date: string | null
+}
+
+interface SeriesInvoiceRow {
+  grand_total: number | string | null
+  balance_due: number | string | null
+  invoice_date: string | null
+  exchange_rate: number | string | null
+}
+
+interface OpsBookingRow {
+  id: string
+  booking_number: string
+  rental_start_at: string | null
+  rental_end_at: string | null
+  pickup_location?: string | null
+  dropoff_location?: string | null
+  status: string
+  customer?: RelationValue<{ full_name?: string | null }>
+  booking_vehicles?: Array<{
+    vehicle?: RelationValue<{ vehicle_name?: string | null; registration_number?: string | null }>
+    driver?: RelationValue<{ full_name?: string | null }>
+  }> | null
+}
+
+interface MissingDriverRow {
+  id: string
+  vehicle?: RelationValue<{ vehicle_name?: string | null }>
+  booking?: RelationValue<{
+    id: string
+    booking_number: string
+    rental_start_at: string | null
+    rental_end_at: string | null
+    status: string
+    customer?: RelationValue<{ full_name?: string | null }>
+  }>
+}
+
+interface OverdueInvoiceAlertRow {
+  id: string
+  invoice_number: string
+  balance_due: number | string | null
+  customer?: RelationValue<{ full_name?: string | null }>
+}
+
+interface RecentBookingRow extends OpsBookingRow {
+  grand_total: number | string | null
+  created_at: string
+}
+
+interface ActivityLogRow {
+  id: string
+  document_type: string
+  document_id: string
+  action: string
+  change_summary: string | null
+  created_at: string
+  profile?: RelationValue<{ full_name?: string | null }>
+}
 
 export interface KPIOverview {
   totalRevenue: number
@@ -55,16 +144,6 @@ export interface TodayOperationsData {
   driverMissing: OperationalBookingRecord[]
 }
 
-export interface CalendarEvent {
-  id: string
-  booking_number: string
-  customer_name: string
-  vehicle_name: string
-  start_date: string
-  end_date: string
-  status: string
-}
-
 export interface DashboardAlert {
   id: string
   priority: 'critical' | 'warning' | 'info'
@@ -86,18 +165,35 @@ export interface DashboardActivity {
 }
 
 // Utility: Date string YYYY-MM-DD in Asia/Colombo timezone
-export function getColomboTodayString(): string {
+export function formatColomboDateOnly(value?: string | Date | null): string {
+  if (!value) return ''
+  if (typeof value === 'string') {
+    const trimmed = value.trim()
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed
+  }
+  const dateObj = value instanceof Date ? value : new Date(value)
+  if (Number.isNaN(dateObj.getTime())) {
+    return typeof value === 'string' ? value.slice(0, 10) : ''
+  }
   const options: Intl.DateTimeFormatOptions = {
     timeZone: 'Asia/Colombo',
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
   }
-  const parts = new Intl.DateTimeFormat('en-CA', options).formatToParts(new Date())
-  const year = parts.find((p) => p.type === 'year')?.value || '2026'
-  const month = parts.find((p) => p.type === 'month')?.value || '08'
-  const day = parts.find((p) => p.type === 'day')?.value || '07'
-  return `${year}-${month}-${day}`
+  const parts = new Intl.DateTimeFormat('en-CA', options).formatToParts(dateObj)
+  const year = parts.find((p) => p.type === 'year')?.value
+  const month = parts.find((p) => p.type === 'month')?.value
+  const day = parts.find((p) => p.type === 'day')?.value
+  if (year && month && day) {
+    return `${year}-${month}-${day}`
+  }
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${dateObj.getFullYear()}-${pad(dateObj.getMonth() + 1)}-${pad(dateObj.getDate())}`
+}
+
+export function getColomboTodayString(): string {
+  return formatColomboDateOnly(new Date())
 }
 
 // Utility: ISO Start & End timestamps for Asia/Colombo timezone (+05:30)
@@ -273,17 +369,32 @@ export async function getDashboardKPIs(userRole: string): Promise<KPIOverview> {
       .eq('is_archived', false),
   ])
 
-  const totalRevenue = (paymentsRes.data || []).reduce((acc: number, p: any) => acc + Number(p.amount || 0) * (Number(p.exchange_rate || 1.0) || 1.0), 0)
-  const monthRevenue = (monthPaymentsRes.data || []).reduce((acc: number, p: any) => acc + Number(p.amount || 0) * (Number(p.exchange_rate || 1.0) || 1.0), 0)
-  const prevMonthRevenue = (prevMonthPaymentsRes.data || []).reduce((acc: number, p: any) => acc + Number(p.amount || 0) * (Number(p.exchange_rate || 1.0) || 1.0), 0)
+  const totalRevenue = ((paymentsRes.data || []) as unknown as PaymentAmountRow[]).reduce(
+    (acc, p) => acc + toLkrAmount(p.amount, p.exchange_rate),
+    0
+  )
+  const monthRevenue = ((monthPaymentsRes.data || []) as unknown as PaymentAmountRow[]).reduce(
+    (acc, p) => acc + toLkrAmount(p.amount, p.exchange_rate),
+    0
+  )
+  const prevMonthRevenue = ((prevMonthPaymentsRes.data || []) as unknown as PaymentAmountRow[]).reduce(
+    (acc, p) => acc + toLkrAmount(p.amount, p.exchange_rate),
+    0
+  )
 
   let revenueGrowthPct: number | null = null
   if (prevMonthRevenue > 0) {
     revenueGrowthPct = Number((((monthRevenue - prevMonthRevenue) / prevMonthRevenue) * 100).toFixed(1))
   }
 
-  const outstandingBalance = (invoicesRes.data || []).reduce((acc: number, inv: any) => acc + Number(inv.balance_due || 0) * (Number(inv.exchange_rate || 1.0) || 1.0), 0)
-  const overdueBalance = (overdueInvoicesRes.data || []).reduce((acc: number, inv: any) => acc + Number(inv.balance_due || 0) * (Number(inv.exchange_rate || 1.0) || 1.0), 0)
+  const outstandingBalance = ((invoicesRes.data || []) as unknown as InvoiceBalanceRow[]).reduce(
+    (acc, inv) => acc + toLkrAmount(inv.balance_due, inv.exchange_rate),
+    0
+  )
+  const overdueBalance = ((overdueInvoicesRes.data || []) as unknown as InvoiceBalanceRow[]).reduce(
+    (acc, inv) => acc + toLkrAmount(inv.balance_due, inv.exchange_rate),
+    0
+  )
 
   return {
     totalRevenue,
@@ -330,26 +441,26 @@ export async function getRevenueSeries(periodFilter: string = '30d') {
       .order('invoice_date', { ascending: true }),
   ])
 
-  const payments = paymentsRes.data || []
-  const invoices = invoicesRes.data || []
+  const payments = (paymentsRes.data || []) as unknown as SeriesPaymentRow[]
+  const invoices = (invoicesRes.data || []) as unknown as SeriesInvoiceRow[]
 
-  const totalInvoiced = invoices.reduce((acc: number, inv: any) => acc + Number(inv.grand_total || 0) * (Number(inv.exchange_rate || 1.0) || 1.0), 0)
-  const totalCollected = payments.reduce((acc: number, p: any) => acc + Number(p.amount || 0) * (Number(p.exchange_rate || 1.0) || 1.0), 0)
-  const outstanding = invoices.reduce((acc: number, inv: any) => acc + Number(inv.balance_due || 0) * (Number(inv.exchange_rate || 1.0) || 1.0), 0)
+  const totalInvoiced = invoices.reduce((acc, inv) => acc + toLkrAmount(inv.grand_total, inv.exchange_rate), 0)
+  const totalCollected = payments.reduce((acc, p) => acc + toLkrAmount(p.amount, p.exchange_rate), 0)
+  const outstanding = invoices.reduce((acc, inv) => acc + toLkrAmount(inv.balance_due, inv.exchange_rate), 0)
   const collectionRate = totalInvoiced > 0 ? Number(((totalCollected / totalInvoiced) * 100).toFixed(1)) : 0
 
   const dateMap: Record<string, { collected: number; invoiced: number }> = {}
 
-  payments.forEach((p: any) => {
-    const key = String(p.payment_date).slice(0, 10)
+  payments.forEach((p) => {
+    const key = String(p.payment_date || '').slice(0, 10)
     if (!dateMap[key]) dateMap[key] = { collected: 0, invoiced: 0 }
-    dateMap[key].collected += Number(p.amount || 0) * (Number(p.exchange_rate || 1.0) || 1.0)
+    dateMap[key].collected += toLkrAmount(p.amount, p.exchange_rate)
   })
 
-  invoices.forEach((inv: any) => {
-    const key = String(inv.invoice_date).slice(0, 10)
+  invoices.forEach((inv) => {
+    const key = String(inv.invoice_date || '').slice(0, 10)
     if (!dateMap[key]) dateMap[key] = { collected: 0, invoiced: 0 }
-    dateMap[key].invoiced += Number(inv.grand_total || 0) * (Number(inv.exchange_rate || 1.0) || 1.0)
+    dateMap[key].invoiced += toLkrAmount(inv.grand_total, inv.exchange_rate)
   })
 
   const sortedDates = Object.keys(dateMap).sort()
@@ -395,7 +506,7 @@ export async function getFleetStatus(): Promise<{ items: FleetStatusItem[]; tota
     inactive: 0,
   }
 
-  vehicleList.forEach((v: any) => {
+  ;(vehicleList as Array<{ status?: string | null }>).forEach((v) => {
     const st = v.status || 'available'
     counts[st] = (counts[st] || 0) + 1
   })
@@ -458,39 +569,42 @@ export async function getTodayOperations(): Promise<TodayOperationsData> {
       .eq('booking.is_archived', false),
   ])
 
-  const mapBookingRecord = (b: any): OperationalBookingRecord => {
-    const bv = (b.booking_vehicles || [])[0] || {}
-    const v = bv.vehicle || {}
-    const d = bv.driver || {}
+  const mapBookingRecord = (b: OpsBookingRow): OperationalBookingRecord => {
+    const bv = (b.booking_vehicles || [])[0]
+    const v = pickOne(bv?.vehicle)
+    const d = pickOne(bv?.driver)
+    const customer = pickOne(b.customer)
     return {
       id: b.id,
       booking_number: b.booking_number,
-      customer_name: b.customer?.full_name || 'N/A',
-      vehicle_name: v.vehicle_name ? `${v.vehicle_name} (${v.registration_number || ''})` : 'Vehicle Unassigned',
-      start_date: String(b.rental_start_at || '').slice(0, 10),
-      end_date: String(b.rental_end_at || '').slice(0, 10),
+      customer_name: customer?.full_name || 'N/A',
+      vehicle_name: v?.vehicle_name ? `${v.vehicle_name} (${v.registration_number || ''})` : 'Vehicle Unassigned',
+      start_date: toColomboDateOnly(b.rental_start_at),
+      end_date: toColomboDateOnly(b.rental_end_at),
       pickup_location: b.pickup_location || 'Colombo HQ',
       dropoff_location: b.dropoff_location || 'Colombo HQ',
-      driver_name: d.full_name || 'Not assigned',
+      driver_name: d?.full_name || 'Not assigned',
       status: b.status,
     }
   }
 
-  const pickups = (pickupsRes.data || []).map(mapBookingRecord)
-  const returns = (returnsRes.data || []).map(mapBookingRecord)
-  const activeTrips = (activeRes.data || []).map(mapBookingRecord)
+  const pickups = ((pickupsRes.data || []) as unknown as OpsBookingRow[]).map(mapBookingRecord)
+  const returns = ((returnsRes.data || []) as unknown as OpsBookingRow[]).map(mapBookingRecord)
+  const activeTrips = ((activeRes.data || []) as unknown as OpsBookingRow[]).map(mapBookingRecord)
 
-  const driverMissing: OperationalBookingRecord[] = (unassignedVehiclesRes.data || []).map((bv: any) => {
-    const b = bv.booking || {}
+  const driverMissing: OperationalBookingRecord[] = ((unassignedVehiclesRes.data || []) as unknown as MissingDriverRow[]).map((bv) => {
+    const b = pickOne(bv.booking)
+    const vehicle = pickOne(bv.vehicle)
+    const customer = pickOne(b?.customer)
     return {
-      id: b.id,
-      booking_number: b.booking_number,
-      customer_name: b.customer?.full_name || 'N/A',
-      vehicle_name: bv.vehicle?.vehicle_name || 'Unassigned Vehicle',
-      start_date: String(b.rental_start_at || '').slice(0, 10),
-      end_date: String(b.rental_end_at || '').slice(0, 10),
+      id: b?.id || bv.id,
+      booking_number: b?.booking_number || '',
+      customer_name: customer?.full_name || 'N/A',
+      vehicle_name: vehicle?.vehicle_name || 'Unassigned Vehicle',
+      start_date: toColomboDateOnly(b?.rental_start_at),
+      end_date: toColomboDateOnly(b?.rental_end_at),
       driver_name: 'DRIVER MISSING',
-      status: b.status,
+      status: b?.status || 'pending',
     }
   })
 
@@ -504,32 +618,7 @@ export async function getTodayOperations(): Promise<TodayOperationsData> {
 
 export async function getBookingCalendar(year?: number, month?: number): Promise<CalendarEvent[]> {
   const supabase = await createClient()
-  const targetYear = year ?? new Date().getFullYear()
-  const targetMonth = month ?? (new Date().getMonth() + 1)
-
-  const lastDay = new Date(targetYear, targetMonth, 0).getDate()
-  const monthStartIso = `${targetYear}-${String(targetMonth).padStart(2, '0')}-01T00:00:00.000+05:30`
-  const monthEndIso = `${targetYear}-${String(targetMonth).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}T23:59:59.999+05:30`
-
-  const { data: bookings } = await supabase
-    .from('bookings')
-    .select('id, booking_number, rental_start_at, rental_end_at, status, customer:customers(full_name), booking_vehicles(vehicle:vehicles(vehicle_name))')
-    .lte('rental_start_at', monthEndIso)
-    .gte('rental_end_at', monthStartIso)
-    .eq('is_archived', false)
-
-  return (bookings || []).map((b: any) => {
-    const bv = (b.booking_vehicles || [])[0] || {}
-    return {
-      id: b.id,
-      booking_number: b.booking_number,
-      customer_name: b.customer?.full_name || 'N/A',
-      vehicle_name: bv.vehicle?.vehicle_name || 'Vehicle',
-      start_date: String(b.rental_start_at || '').slice(0, 10),
-      end_date: String(b.rental_end_at || '').slice(0, 10),
-      status: b.status,
-    }
-  })
+  return fetchCalendarMonthEvents(supabase, year, month)
 }
 
 export async function getDashboardAlerts(): Promise<DashboardAlert[]> {
@@ -548,13 +637,15 @@ export async function getDashboardAlerts(): Promise<DashboardAlert[]> {
     .lte('booking.rental_start_at', todayBounds.endIso)
     .eq('booking.is_archived', false)
 
-  ;(missingDrivers || []).forEach((bv: any) => {
-    const b = bv.booking || {}
+  ;((missingDrivers || []) as unknown as MissingDriverRow[]).forEach((bv) => {
+    const b = pickOne(bv.booking)
+    const customer = pickOne(b?.customer)
+    if (!b) return
     alerts.push({
       id: `driver-missing-${bv.id}`,
       priority: 'critical',
       title: `Driver Not Assigned (${b.booking_number})`,
-      description: `Pickup today for ${b.customer?.full_name || 'Hirer'} requires driver assignment.`,
+      description: `Pickup today for ${customer?.full_name || 'Hirer'} requires driver assignment.`,
       bookingId: b.id,
     })
   })
@@ -566,12 +657,13 @@ export async function getDashboardAlerts(): Promise<DashboardAlert[]> {
     .eq('status', 'overdue')
     .limit(5)
 
-  ;(overdueInvoices || []).forEach((inv: any) => {
+  ;((overdueInvoices || []) as unknown as OverdueInvoiceAlertRow[]).forEach((inv) => {
+    const customer = pickOne(inv.customer)
     alerts.push({
       id: `overdue-${inv.id}`,
       priority: 'warning',
       title: `Overdue Invoice (${inv.invoice_number})`,
-      description: `LKR ${Number(inv.balance_due).toLocaleString()} outstanding from ${inv.customer?.full_name || 'Customer'}.`,
+      description: `LKR ${Number(inv.balance_due).toLocaleString()} outstanding from ${customer?.full_name || 'Customer'}.`,
       invoiceId: inv.id,
     })
   })
@@ -606,16 +698,17 @@ export async function getRecentBookings(limit: number = 5) {
     .order('created_at', { ascending: false })
     .limit(limit)
 
-  return (bookings || []).map((b: any) => {
-    const bv = (b.booking_vehicles || [])[0] || {}
-    const v = bv.vehicle || {}
+  return ((bookings || []) as unknown as RecentBookingRow[]).map((b) => {
+    const bv = (b.booking_vehicles || [])[0]
+    const v = pickOne(bv?.vehicle)
+    const customer = pickOne(b.customer)
     return {
       id: b.id,
       booking_number: b.booking_number,
-      customer_name: b.customer?.full_name || 'N/A',
-      vehicle_name: v.vehicle_name ? `${v.vehicle_name} (${v.registration_number || ''})` : 'N/A',
-      rental_start_date: String(b.rental_start_at || '').slice(0, 10),
-      rental_end_date: String(b.rental_end_at || '').slice(0, 10),
+      customer_name: customer?.full_name || 'N/A',
+      vehicle_name: v?.vehicle_name ? `${v.vehicle_name} (${v.registration_number || ''})` : 'N/A',
+      rental_start_date: toColomboDateOnly(b.rental_start_at),
+      rental_end_date: toColomboDateOnly(b.rental_end_at),
       grand_total: Number(b.grand_total || 0),
       status: b.status,
       created_at: b.created_at,
@@ -632,13 +725,16 @@ export async function getRecentActivity(limit: number = 8): Promise<DashboardAct
     .order('created_at', { ascending: false })
     .limit(limit)
 
-  return (logs || []).map((log: any) => ({
-    id: log.id,
-    document_type: log.document_type,
-    document_id: log.document_id,
-    action: log.action,
-    change_summary: log.change_summary || `${log.action} performed on ${log.document_type}`,
-    user_name: log.profile?.full_name || 'System User',
-    created_at: log.created_at,
-  }))
+  return ((logs || []) as unknown as ActivityLogRow[]).map((log) => {
+    const profile = pickOne(log.profile)
+    return {
+      id: log.id,
+      document_type: log.document_type,
+      document_id: log.document_id,
+      action: log.action,
+      change_summary: log.change_summary || `${log.action} performed on ${log.document_type}`,
+      user_name: profile?.full_name || 'System User',
+      created_at: log.created_at,
+    }
+  })
 }
