@@ -26,10 +26,10 @@ export default async function OwnerAgreementPreviewPage({
   return (
     <OwnerAgreementPreviewClient
       agreement={serialized.agreement}
-      owner={serialized.agreement.owner}
-      vehicles={serialized.agreement.vehicles}
-      extensions={serialized.extensions || []}
-      staffProfiles={serialized.staffProfiles || []}
+      owner={serialized.agreement?.owner || null}
+      vehicles={Array.isArray(serialized.agreement?.vehicles) ? serialized.agreement.vehicles : []}
+      extensions={Array.isArray(serialized.extensions) ? serialized.extensions : []}
+      staffProfiles={Array.isArray(serialized.staffProfiles) ? serialized.staffProfiles : []}
       currentUserId={serialized.currentUserId || null}
       companySettings={serialized.companySettings || null}
     />

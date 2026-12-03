@@ -8,7 +8,7 @@ import {
   extractInvoiceCustomerInfo,
   extractInvoiceVehicleInfo,
   type InvoiceListRow,
-} from '@/components/finance/invoice-row-quick-actions'
+} from '@/lib/finance/invoice-list-utils'
 import { toSafeNumber } from '@/lib/utils/relation-utils'
 
 interface PageProps {

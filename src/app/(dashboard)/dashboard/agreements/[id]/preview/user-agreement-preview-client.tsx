@@ -64,8 +64,8 @@ import {
   AgreementExtensionsPanel,
   ExtendAgreementButton,
   ExtendedBadge,
-  buildExtensionModalDefaults,
 } from '@/components/agreements/agreement-extensions-panel'
+import { buildExtensionModalDefaults } from '@/lib/agreements/extension-defaults'
 
 interface UserAgreementPreviewClientProps {
   agreement: any

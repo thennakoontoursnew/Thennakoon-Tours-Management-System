@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { ArrowLeft, Download, Loader2, Printer, FileText, Lock } from 'lucide-react'
+import { ArrowLeft, Download, Loader2, Printer, Lock } from 'lucide-react'
 import {
   LegalDocumentViewer,
   OwnerExecutionSignatoryStrip,
@@ -15,23 +15,134 @@ import {
   replaceResidualMileageTagsInText,
 } from '@/lib/agreements/template-renderer'
 import { resolveOwnerAgreementExecutionBlock } from '@/lib/agreements/schedule-utils'
-import { generateAgreementPDF } from '@/lib/documents/agreement-pdf'
+import type {
+  AgreementExtensionListItem,
+  ExtensionStaffProfile,
+} from '@/components/agreements/agreement-extensions-panel'
 import {
   AgreementExtensionsPanel,
   ExtendAgreementButton,
   ExtendedBadge,
-  buildExtensionModalDefaults,
 } from '@/components/agreements/agreement-extensions-panel'
+import { buildExtensionModalDefaults } from '@/lib/agreements/extension-defaults'
 import { toast } from '@/components/ui/app-toast'
 
+interface OwnerAgreementJsonData {
+  term_duration?: string | null
+  execution_date?: string | null
+  execution_date_formatted?: string | null
+  start_date?: string | null
+  start_date_formatted?: string | null
+  end_date_formatted?: string | null
+  handover_date?: string | null
+  handover_date_formatted?: string | null
+  initial_agreement_date?: string | null
+  initial_agreement_date_formatted?: string | null
+  special_remarks?: string | null
+  owner?: OwnerPreviewParty | null
+  vehicle?: {
+    make_model?: string | null
+    registration_number?: string | null
+    chassis_number?: string | null
+    engine_number?: string | null
+  } | null
+  financials?: {
+    monthly_rental?: number | string | null
+    fixed_monthly_amount?: number | string | null
+    monthly_amount?: number | string | null
+    service_interval_km?: number | string | null
+    payment_day_of_month?: string | null
+    renewal_charge?: number | string | null
+    termination_notice_days?: number | null
+    monthly_mileage_quota_km?: number | null
+    allowed_km_per_day?: number | null
+    extra_km_charge?: number | null
+    excess_mileage_rate_per_km?: number | null
+  } | null
+  signatories?: {
+    owner_signature_url?: string | null
+  } | null
+  bank_details?: {
+    account_holder_name?: string | null
+    bank_name?: string | null
+    bank_branch?: string | null
+    bank_account_number?: string | null
+  } | null
+  [key: string]: unknown
+}
+
+interface OwnerPreviewRecord {
+  id: string
+  agreement_number?: string | null
+  status?: string | null
+  is_extended?: boolean
+  agreement_start_date?: string | null
+  agreement_end_date?: string | null
+  activated_at?: string | null
+  created_at?: string | null
+  fixed_monthly_amount?: number | string | null
+  termination_notice_days?: number | null
+  monthly_km_quota?: number | null
+  allowed_km_per_day?: number | null
+  extra_km_charge?: number | null
+  special_conditions?: string | null
+  rendered_content_snapshot?: string | null
+  rendered_sections_snapshot?: AgreementSection[] | null
+  agreement_data?: OwnerAgreementJsonData | string | null
+  owner?: OwnerPreviewParty | null
+  vehicles?: OwnerPreviewVehicleEntry[]
+  [key: string]: unknown
+}
+
+interface OwnerPreviewParty {
+  full_name?: string | null
+  company_name?: string | null
+  national_id?: string | null
+  address?: string | null
+  phone?: string | null
+  mobile?: string | null
+  whatsapp?: string | null
+  email?: string | null
+  bank_name?: string | null
+  bank_branch?: string | null
+  bank_account_number?: string | null
+  signature_url?: string | null
+}
+
+interface OwnerPreviewVehicleEntry {
+  id?: string
+  agreed_rate?: number | string | null
+  vehicle?: {
+    brand?: string | null
+    model?: string | null
+    vehicle_name?: string | null
+    registration_number?: string | null
+    chassis_number?: string | null
+    engine_number?: string | null
+    owner_monthly_rate?: number | string | null
+    monthly_km_quota?: number | null
+    allowed_km_per_day?: number | null
+    extra_km_charge?: number | null
+    owner_excess_km_rate?: number | null
+  } | null
+}
+
+interface OwnerPreviewCompanySettings {
+  id?: string
+  company_name?: string | null
+  address?: string | null
+  company_seal_url?: string | null
+  letterhead_url?: string | null
+}
+
 interface OwnerAgreementPreviewClientProps {
-  agreement: any
-  owner?: any
-  vehicles?: any[]
-  extensions?: any[]
-  staffProfiles?: any[]
+  agreement: OwnerPreviewRecord
+  owner?: OwnerPreviewParty | null
+  vehicles?: OwnerPreviewVehicleEntry[]
+  extensions?: AgreementExtensionListItem[]
+  staffProfiles?: ExtensionStaffProfile[]
   currentUserId?: string | null
-  companySettings?: any
+  companySettings?: OwnerPreviewCompanySettings | null
 }
 
 function getOrdinal(n: number): string {
@@ -77,30 +188,51 @@ export function OwnerAgreementPreviewClient({
   currentUserId = null,
   companySettings = null,
 }: OwnerAgreementPreviewClientProps) {
-  const data = agreement?.agreement_data || {}
-  const firstCovered = vehicles?.[0]?.vehicle || {}
+  const safeAgreement: OwnerPreviewRecord =
+    agreement && typeof agreement === 'object' ? agreement : { id: '' }
+  const safeVehicles = Array.isArray(vehicles) ? vehicles : []
+  const safeExtensions = Array.isArray(extensions) ? extensions : []
+  const safeStaffProfiles = Array.isArray(staffProfiles) ? staffProfiles : []
+  const rawData = safeAgreement.agreement_data
+  const data: OwnerAgreementJsonData = (() => {
+    if (typeof rawData === 'string') {
+      try {
+        const parsed = JSON.parse(rawData)
+        return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+          ? (parsed as OwnerAgreementJsonData)
+          : {}
+      } catch {
+        return {}
+      }
+    }
+    return rawData && typeof rawData === 'object' && !Array.isArray(rawData) ? rawData : {}
+  })()
+  const normalizedAgreement = {
+    ...safeAgreement,
+    agreement_data: data,
+  }
+  const rawFirstVehicle = safeVehicles?.[0]?.vehicle
+  const firstCovered = (Array.isArray(rawFirstVehicle) ? rawFirstVehicle[0] : rawFirstVehicle) || {}
 
   // 1. Term & Execution details
   const executionDateFormatted =
     data.execution_date_formatted ||
-    formatToOrdinalDate(data.execution_date || agreement.activated_at || agreement.created_at)
+    formatToOrdinalDate(data.execution_date || safeAgreement.activated_at || safeAgreement.created_at)
 
   const termDuration = data.term_duration || '01 MONTH'
   const startDateFormatted =
-    data.start_date_formatted || formatToSlashDate(data.start_date || agreement.agreement_start_date)
+    data.start_date_formatted || formatToSlashDate(data.start_date || safeAgreement.agreement_start_date)
   const endDateFormatted =
-    data.end_date_formatted || (agreement.agreement_end_date ? formatToSlashDate(agreement.agreement_end_date) : 'PERPETUAL')
+    data.end_date_formatted || (safeAgreement.agreement_end_date ? formatToSlashDate(safeAgreement.agreement_end_date) : 'PERPETUAL')
   const handoverDateFormatted =
-    data.handover_date_formatted || formatToSlashDate(data.handover_date || data.start_date || agreement.agreement_start_date)
+    data.handover_date_formatted || formatToSlashDate(data.handover_date || data.start_date || safeAgreement.agreement_start_date)
   const initialAgreementFormatted =
     data.initial_agreement_date_formatted || (data.initial_agreement_date ? formatToSlashDate(data.initial_agreement_date) : null)
 
   // 2. Owner details
-  const ownerFullName = data.owner?.full_name || owner?.full_name || 'Vehicle Owner'
+  const ownerFullName = String(data.owner?.full_name || owner?.full_name || 'Vehicle Owner')
   const ownerNic = data.owner?.national_id || owner?.national_id || '_______________'
   const ownerAddress = data.owner?.address || owner?.address || '_______________'
-  const ownerPhone = data.owner?.phone || owner?.mobile || owner?.whatsapp || '_______________'
-  const ownerEmail = data.owner?.email || owner?.email || '_______________'
 
   // 3. Vehicle details
   const vehicleMakeModel =
@@ -114,30 +246,31 @@ export function OwnerAgreementPreviewClient({
 
   // 4. Financials
   const mileageVars = buildMileageTemplateVariables({
-    agreement,
+    agreement: normalizedAgreement,
     vehicle: firstCovered,
     isOwner: true,
   })
-  const rawRental = data.financials?.monthly_rental ?? agreement.fixed_monthly_amount ?? 350000
+  const rawRental = data.financials?.monthly_rental ?? safeAgreement.fixed_monthly_amount ?? 350000
   const monthlyRentalNum = typeof rawRental === 'number' ? rawRental : Number(String(rawRental).replace(/[^0-9.]/g, '')) || 350000
   const monthlyRentalFormatted = monthlyRentalNum.toLocaleString()
   const monthlyQuotaKm = mileageVars.monthly_km_quota
   const excessRate = mileageVars.extra_km_charge
-  const serviceInterval = (data.financials?.service_interval_km ?? 5000).toLocaleString()
+  const serviceInterval = (Number(data.financials?.service_interval_km) || 5000).toLocaleString()
   const paymentDay = data.financials?.payment_day_of_month || '30th'
-  const renewalFee = (data.financials?.renewal_charge ?? 3000).toLocaleString()
-  const noticeDays = data.financials?.termination_notice_days ?? agreement.termination_notice_days ?? 30
+  const renewalFee = (Number(data.financials?.renewal_charge) || 3000).toLocaleString()
+  const noticeDays = data.financials?.termination_notice_days ?? safeAgreement.termination_notice_days ?? 30
 
   const resolvedSections: AgreementSection[] | null =
-    agreement.rendered_sections_snapshot && Array.isArray(agreement.rendered_sections_snapshot)
+    safeAgreement.rendered_sections_snapshot && Array.isArray(safeAgreement.rendered_sections_snapshot)
       ? replaceResidualMileageTagsInSections(
-          agreement.rendered_sections_snapshot as AgreementSection[],
+          safeAgreement.rendered_sections_snapshot as AgreementSection[],
           mileageVars
         )
       : null
-  const resolvedContent = agreement.rendered_content_snapshot
-    ? replaceResidualMileageTagsInText(agreement.rendered_content_snapshot, mileageVars)
-    : null
+  const resolvedContent =
+    typeof safeAgreement.rendered_content_snapshot === 'string' && safeAgreement.rendered_content_snapshot
+      ? replaceResidualMileageTagsInText(safeAgreement.rendered_content_snapshot, mileageVars)
+      : null
 
   // 5. Bank Details
   const bankAccHolder = data.bank_details?.account_holder_name || owner?.full_name || ownerFullName
@@ -146,20 +279,20 @@ export function OwnerAgreementPreviewClient({
   const bankAccountNo = data.bank_details?.bank_account_number || owner?.bank_account_number || '_______________'
 
   // 6. Signatories & Witnesses (Shared Owner Execution Resolver)
-  const ownerExecution = resolveOwnerAgreementExecutionBlock(agreement, companySettings)
+  const ownerExecution = resolveOwnerAgreementExecutionBlock(safeAgreement, companySettings)
   const companySealUrl = companySettings?.company_seal_url || null
   const [downloadingPdf, setDownloadingPdf] = useState(false)
 
   // 7. Special remarks
-  const specialRemarks = data.special_remarks || agreement.special_conditions || ''
+  const specialRemarks = data.special_remarks || safeAgreement.special_conditions || ''
 
   // Document title dynamic override for clean PDF saving
   useEffect(() => {
     if (typeof document !== 'undefined') {
-      const cleanDocTitle = `${agreement?.agreement_number || vehicleRegNo}-Owner-Agreement.pdf`
+      const cleanDocTitle = `${safeAgreement?.agreement_number || vehicleRegNo}-Owner-Agreement.pdf`
       document.title = cleanDocTitle
     }
-  }, [agreement?.agreement_number, vehicleRegNo])
+  }, [safeAgreement?.agreement_number, vehicleRegNo])
 
   const handlePrint = () => {
     if (typeof window !== 'undefined') {
@@ -171,8 +304,9 @@ export function OwnerAgreementPreviewClient({
     if (downloadingPdf) return
     setDownloadingPdf(true)
     try {
-      const doc = await generateAgreementPDF(agreement, companySettings)
-      doc.save(`${agreement?.agreement_number || vehicleRegNo}-Owner-Agreement.pdf`)
+      const { generateAgreementPDF } = await import('@/lib/documents/agreement-pdf')
+      const doc = await generateAgreementPDF(safeAgreement, companySettings)
+      doc.save(`${safeAgreement?.agreement_number || vehicleRegNo}-Owner-Agreement.pdf`)
       toast.success('Owner Agreement PDF downloaded.')
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Failed to generate Owner Agreement PDF.')
@@ -186,7 +320,7 @@ export function OwnerAgreementPreviewClient({
       {/* Print CSS forcing clean document rendering without web chrome (rich-legal-content governed by globals.css) */}
       <style jsx global>{`
         @media print {
-          ${buildLegalPrintPageCss(agreement?.agreement_number, 'legal')}
+          ${buildLegalPrintPageCss(safeAgreement?.agreement_number, 'legal')}
           html,
           body {
             background: white !important;
@@ -217,18 +351,18 @@ export function OwnerAgreementPreviewClient({
       {/* Top Interactive Toolbar (Hidden during print) */}
       <div className="w-full max-w-4xl flex items-center justify-between mb-6 no-print">
         <Link
-          href={`/dashboard/agreements/owner/${agreement.id}`}
+          href={`/dashboard/agreements/owner/${safeAgreement.id}`}
           className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 transition-colors flex items-center gap-1.5"
         >
           <ArrowLeft size={15} /> Back to Details
         </Link>
         <div className="flex flex-wrap items-center gap-2.5 justify-end">
-          <span className="font-mono text-xs text-amber-400 font-bold">{agreement.agreement_number}</span>
+          <span className="font-mono text-xs text-amber-400 font-bold">{safeAgreement.agreement_number}</span>
           <ExtendedBadge
-            isExtended={agreement.is_extended || extensions.length > 0}
-            count={extensions.length}
+            isExtended={safeAgreement.is_extended || safeExtensions.length > 0}
+            count={safeExtensions.length}
           />
-          {agreement.rendered_sections_snapshot?.length > 0 || agreement.rendered_content_snapshot ? (
+          {(Array.isArray(safeAgreement.rendered_sections_snapshot) && safeAgreement.rendered_sections_snapshot.length > 0) || safeAgreement.rendered_content_snapshot ? (
             <span className="px-2.5 py-1 rounded-md text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center gap-1">
               <Lock size={11} /> Immutable Legal Snapshot Locked
             </span>
@@ -237,12 +371,12 @@ export function OwnerAgreementPreviewClient({
               Official 10-Clause Legal Contract (A4/Legal)
             </span>
           )}
-          {agreement.status !== 'draft' && agreement.status !== 'terminated' && agreement.status !== 'cancelled' && (
+          {safeAgreement.status !== 'draft' && safeAgreement.status !== 'terminated' && safeAgreement.status !== 'cancelled' && (
             <ExtendAgreementButton
               agreementType="owner"
-              agreementId={agreement.id}
-              defaults={buildExtensionModalDefaults({ agreementType: 'owner', agreement, owner, vehicles })}
-              staffProfiles={staffProfiles}
+              agreementId={safeAgreement.id}
+              defaults={buildExtensionModalDefaults({ agreementType: 'owner', agreement: normalizedAgreement, owner, vehicles: safeVehicles })}
+              staffProfiles={safeStaffProfiles}
               currentUserId={currentUserId}
               variant="toolbar"
             />
@@ -267,19 +401,19 @@ export function OwnerAgreementPreviewClient({
 
       <AgreementExtensionsPanel
         agreementType="owner"
-        agreementId={agreement.id}
-        isExtended={agreement.is_extended}
-        canExtend={agreement.status !== 'draft' && agreement.status !== 'terminated' && agreement.status !== 'cancelled'}
-        extensions={extensions}
-        defaults={buildExtensionModalDefaults({ agreementType: 'owner', agreement, owner, vehicles })}
-        staffProfiles={staffProfiles}
+        agreementId={safeAgreement.id}
+        isExtended={safeAgreement.is_extended}
+        canExtend={safeAgreement.status !== 'draft' && safeAgreement.status !== 'terminated' && safeAgreement.status !== 'cancelled'}
+        extensions={safeExtensions}
+        defaults={buildExtensionModalDefaults({ agreementType: 'owner', agreement: normalizedAgreement, owner, vehicles: safeVehicles })}
+        staffProfiles={safeStaffProfiles}
         currentUserId={currentUserId}
         variant="banner"
       />
 
       {/* Formal Legal Document Paper Container */}
       <div
-        data-agreement-ref={agreement.agreement_number}
+        data-agreement-ref={safeAgreement.agreement_number}
         className="legal-agreement-sheet relative w-full max-w-[215.9mm] min-h-[355.6mm] h-auto bg-white text-slate-900 shadow-2xl rounded-sm px-[18mm] py-[16mm] space-y-6 text-[11pt] leading-[1.55] text-justify font-sans print:p-0 print:shadow-none print:w-full print:max-w-none"
       >
         {/* Document Header */}
@@ -306,7 +440,7 @@ export function OwnerAgreementPreviewClient({
           </div>
           <div className="text-right">
             <span className="font-bold text-slate-700 text-[10.5pt]">AGREEMENT REF: </span>
-            <span className="legal-doc-ref font-bold text-slate-900 text-[10.5pt]">{agreement.agreement_number}</span>
+            <span className="legal-doc-ref font-bold text-slate-900 text-[10.5pt]">{safeAgreement.agreement_number}</span>
           </div>
         </div>
 
@@ -698,7 +832,7 @@ export function OwnerAgreementPreviewClient({
 
         {/* Formal Document Footer */}
         <div className="pt-6 border-t border-slate-300 text-[10px] font-sans text-slate-500 flex items-center justify-between">
-          <span>Agreement Reference: {agreement.agreement_number}</span>
+          <span>Agreement Reference: {safeAgreement.agreement_number}</span>
           <span>Thennakoon Tours (Pvt) Ltd • Vehicle Owner Agreement</span>
           <span>Official Legal Record</span>
         </div>

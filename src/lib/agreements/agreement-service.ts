@@ -255,44 +255,125 @@ export async function getOwnerAgreements(supabase: any, ownerId?: string) {
   return data || []
 }
 
+function parseJsonSafe<T>(value: unknown, fallback: T): T {
+  if (value === null || value === undefined) return fallback
+  if (typeof value === 'string') {
+    const trimmed = value.trim()
+    if (!trimmed) return fallback
+    try {
+      return JSON.parse(trimmed) as T
+    } catch {
+      return fallback
+    }
+  }
+  return value as T
+}
+
+function unwrapSingleObj<T>(value: unknown): T | null {
+  if (!value) return null
+  if (Array.isArray(value)) return (value[0] as T) ?? null
+  return value as T
+}
+
 export async function getOwnerAgreementById(supabase: any, id: string) {
-  const { data: agreement } = await supabase
+  if (!id || typeof id !== 'string') return null
+
+  const { data: rawAgreement, error: agreementError } = await supabase
     .from('owner_agreements')
-    .select('*, owner:vehicle_owners(*), vehicles:owner_agreement_vehicles(id, vehicle_id, agreed_rate, revenue_share_pct, flat_rate_per_day, notes, vehicle:vehicles(*))')
+    .select(
+      '*, owner:vehicle_owners(*), vehicles:owner_agreement_vehicles(id, vehicle_id, agreed_rate, revenue_share_pct, flat_rate_per_day, notes, vehicle:vehicles(*))'
+    )
     .eq('id', id)
-    .single()
+    .maybeSingle()
 
-  if (!agreement) return null
+  if (agreementError) {
+    console.error('[getOwnerAgreementById] agreement query failed:', agreementError.message)
+    return null
+  }
+  if (!rawAgreement) return null
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+  const parsedAgreementData = parseJsonSafe<Record<string, any>>(rawAgreement.agreement_data, {})
+  const parsedSections = parseJsonSafe<unknown[]>(rawAgreement.rendered_sections_snapshot, [])
+  const rawVehicles = Array.isArray(rawAgreement.vehicles) ? rawAgreement.vehicles : []
+  const normalizedVehicles = rawVehicles.map((item: any) => ({
+    ...item,
+    vehicle: unwrapSingleObj(item?.vehicle),
+  }))
 
-  // Fetch related payouts, statements, extensions, staff profiles, and company settings
+  const agreement = {
+    ...rawAgreement,
+    owner: unwrapSingleObj(rawAgreement.owner),
+    vehicles: normalizedVehicles,
+    agreement_data:
+      parsedAgreementData && typeof parsedAgreementData === 'object' && !Array.isArray(parsedAgreementData)
+        ? parsedAgreementData
+        : {},
+    rendered_sections_snapshot: Array.isArray(parsedSections) ? parsedSections : null,
+  }
+
+  let user: { id?: string } | null = null
+  try {
+    const authRes = await supabase.auth.getUser()
+    user = authRes?.data?.user || null
+  } catch {
+    user = null
+  }
+
+  // Fetch related payouts, statements, extensions, staff profiles, and company settings defensively
   const [payoutsRes, statementsRes, extensionsRes, staffRes, ownProfRes, csRes] = await Promise.all([
-    supabase.from('owner_payouts').select('*').eq('vehicle_owner_id', agreement.vehicle_owner_id).order('period_start', { ascending: false }).limit(10),
-    supabase.from('owner_statements').select('*').eq('vehicle_owner_id', agreement.vehicle_owner_id).order('period_start', { ascending: false }).limit(10),
-    supabase.from('agreement_extensions').select('*').eq('owner_agreement_id', id).order('created_at', { ascending: false }),
-    supabase.from('profiles').select('id, full_name, role, designation, nic, address, signature_url').eq('is_active', true).order('full_name', { ascending: true }),
+    agreement.vehicle_owner_id
+      ? supabase
+          .from('owner_payouts')
+          .select('*')
+          .eq('vehicle_owner_id', agreement.vehicle_owner_id)
+          .order('period_start', { ascending: false })
+          .limit(10)
+      : Promise.resolve({ data: [], error: null }),
+    agreement.vehicle_owner_id
+      ? supabase
+          .from('owner_statements')
+          .select('*')
+          .eq('vehicle_owner_id', agreement.vehicle_owner_id)
+          .order('period_start', { ascending: false })
+          .limit(10)
+      : Promise.resolve({ data: [], error: null }),
+    supabase
+      .from('agreement_extensions')
+      .select('*')
+      .eq('owner_agreement_id', id)
+      .order('created_at', { ascending: false }),
+    supabase
+      .from('profiles')
+      .select('id, full_name, role, designation, nic, address, signature_url')
+      .eq('is_active', true)
+      .order('full_name', { ascending: true }),
     user?.id
-      ? supabase.from('profiles').select('id, full_name, role, designation, nic, address, signature_url').eq('id', user.id).maybeSingle()
-      : Promise.resolve({ data: null }),
-    supabase.from('company_settings').select('id, company_name, address, company_seal_url, letterhead_url').limit(1).maybeSingle(),
+      ? supabase
+          .from('profiles')
+          .select('id, full_name, role, designation, nic, address, signature_url')
+          .eq('id', user.id)
+          .maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
+    supabase
+      .from('company_settings')
+      .select('id, company_name, address, company_seal_url, letterhead_url')
+      .limit(1)
+      .maybeSingle(),
   ])
 
-  const staffList = staffRes.data || []
+  const staffList = Array.isArray(staffRes?.data) ? [...staffRes.data] : []
   if (ownProfRes?.data && !staffList.some((p: any) => p.id === ownProfRes.data.id)) {
     staffList.unshift(ownProfRes.data)
   }
 
   return {
     agreement,
-    payouts: payoutsRes.data || [],
-    statements: statementsRes.data || [],
-    extensions: extensionsRes.data || [],
+    payouts: Array.isArray(payoutsRes?.data) ? payoutsRes.data : [],
+    statements: Array.isArray(statementsRes?.data) ? statementsRes.data : [],
+    extensions: Array.isArray(extensionsRes?.data) ? extensionsRes.data : [],
     staffProfiles: staffList,
     currentUserId: user?.id || null,
-    companySettings: csRes.data || null,
+    companySettings: csRes?.data || null,
   }
 }
 

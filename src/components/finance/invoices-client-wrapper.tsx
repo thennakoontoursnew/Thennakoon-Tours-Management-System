@@ -6,11 +6,13 @@ import { toSafeDateString, toSafeNumber } from '@/lib/utils/relation-utils'
 import {
   extractInvoiceCustomerInfo,
   extractInvoiceVehicleInfo,
+  type InvoiceListRow,
+} from '@/lib/finance/invoice-list-utils'
+import {
   InvoiceQuickModalsHost,
   InvoiceRowQuickActions,
   renderLightInvoiceStatusBadge,
   useInvoiceQuickActionState,
-  type InvoiceListRow,
 } from './invoice-row-quick-actions'
 
 interface InvoicesClientWrapperProps {

@@ -4,26 +4,19 @@ import { buildMileageTemplateVariables } from '@/lib/agreements/template-rendere
 import { notFound } from 'next/navigation'
 import Link from 'next/link'
 import {
-  FileText,
   Printer,
   ArrowLeft,
   Car,
-  ShieldCheck,
-  DollarSign,
-  Calendar,
   Building,
   UserCheck,
-  Clock,
-  Gauge,
   Wrench,
-  AlertCircle,
   Lock,
 } from 'lucide-react'
 import {
   AgreementExtensionsPanel,
   ExtendedBadge,
-  buildExtensionModalDefaults,
 } from '@/components/agreements/agreement-extensions-panel'
+import { buildExtensionModalDefaults } from '@/lib/agreements/extension-defaults'
 
 export const metadata = {
   title: 'Owner Agreement Details — Thennakoon Tours',
@@ -42,21 +35,24 @@ export default async function OwnerAgreementDetailPage({
     notFound()
   }
 
-  const { agreement, payouts, statements, extensions = [], staffProfiles = [], currentUserId = null } = data
-  const owner = agreement.owner
-  const vehicles = agreement.vehicles || []
-  const agreementData = agreement.agreement_data || {}
+  const serialized = JSON.parse(JSON.stringify(data))
+  const { agreement, extensions = [], staffProfiles = [], currentUserId = null } = serialized
+  const owner = agreement.owner || null
+  const vehicles = Array.isArray(agreement.vehicles) ? agreement.vehicles : []
+  const agreementData =
+    agreement.agreement_data && typeof agreement.agreement_data === 'object'
+      ? agreement.agreement_data
+      : {}
 
   // Extract structured values with fallbacks
   const termDuration = agreementData.term_duration || '01 MONTH'
-  const executionDate = agreementData.execution_date_formatted || agreementData.execution_date || agreement.activated_at || agreement.created_at
   const handoverDate = agreementData.handover_date_formatted || agreementData.handover_date || agreement.agreement_start_date
   const startDate = agreementData.start_date_formatted || agreement.agreement_start_date
   const endDate = agreementData.end_date_formatted || agreement.agreement_end_date || 'Open-ended'
 
   const mileageVars = buildMileageTemplateVariables({
     agreement,
-    vehicle: vehicles?.[0]?.vehicle,
+    vehicle: vehicles?.[0]?.vehicle || null,
     isOwner: true,
   })
   const rawRental = agreementData.financials?.monthly_rental ?? agreement.fixed_monthly_amount ?? 350000
@@ -64,9 +60,9 @@ export default async function OwnerAgreementDetailPage({
   const monthlyQuotaKm = mileageVars.monthlyKmQuotaNum
   const allowedKmPerDay = mileageVars.allowedKmPerDayNum
   const excessMileageRate = mileageVars.extraKmChargeNum
-  const serviceIntervalKm = agreementData.financials?.service_interval_km || 5000
+  const serviceIntervalKm = Number(agreementData.financials?.service_interval_km) || 5000
   const paymentDay = agreementData.financials?.payment_day_of_month || '30th'
-  const renewalCharge = agreementData.financials?.renewal_charge || 3000
+  const renewalCharge = Number(agreementData.financials?.renewal_charge) || 3000
 
   const bankAccHolder = agreementData.bank_details?.account_holder_name || owner?.full_name || 'N/A'
   const bankName = agreementData.bank_details?.bank_name || owner?.bank_name || 'N/A'
@@ -201,15 +197,33 @@ export default async function OwnerAgreementDetailPage({
           <div className="text-xs text-slate-400 italic">No specific vehicle linked in database.</div>
         ) : (
           <div className="space-y-3">
-            {vehicles.map((item: any) => {
-              const v = item.vehicle || {}
+            {(vehicles as Array<{
+              id?: string
+              vehicle?: {
+                id?: string
+                registration_number?: string | null
+                brand?: string | null
+                model?: string | null
+                vehicle_name?: string | null
+                chassis_number?: string | null
+                engine_number?: string | null
+                current_mileage?: number | string | null
+              } | null
+            }>).map((item, idx) => {
+              const rawV = item?.vehicle
+              const v = (Array.isArray(rawV) ? rawV[0] : rawV) || {}
               const chassis = agreementData.vehicle?.chassis_number || v.chassis_number || 'N/A'
               const engine = agreementData.vehicle?.engine_number || v.engine_number || 'N/A'
-              const mileage = agreementData.vehicle?.current_mileage || v.current_mileage
+              const mileage = agreementData.vehicle?.current_mileage ?? v.current_mileage
+              const hasValidMileage =
+                mileage !== null &&
+                mileage !== undefined &&
+                mileage !== '' &&
+                Number.isFinite(Number(mileage))
 
               return (
                 <div
-                  key={item.id}
+                  key={item?.id || idx}
                   className="p-4 rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-850/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
                 >
                   <div className="space-y-1">
@@ -224,7 +238,7 @@ export default async function OwnerAgreementDetailPage({
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-1 text-[11px] text-slate-500 font-mono">
                       <div>Chassis: {chassis}</div>
                       <div>Engine: {engine}</div>
-                      {mileage && <div>Odometer: {Number(mileage).toLocaleString()} Km</div>}
+                      {hasValidMileage && <div>Odometer: {Number(mileage).toLocaleString()} Km</div>}
                     </div>
                   </div>
 

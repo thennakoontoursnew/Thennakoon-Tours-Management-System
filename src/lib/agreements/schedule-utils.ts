@@ -18,7 +18,21 @@ export interface PermittedDriver {
 type UnknownRecord = Record<string, unknown>
 
 function asRecord(val: unknown): UnknownRecord {
-  if (val && typeof val === 'object' && !Array.isArray(val)) {
+  if (typeof val === 'string') {
+    const trimmed = val.trim()
+    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+      try {
+        return asRecord(JSON.parse(trimmed))
+      } catch {
+        return {}
+      }
+    }
+    return {}
+  }
+  if (Array.isArray(val)) {
+    return val.length > 0 ? asRecord(val[0]) : {}
+  }
+  if (val && typeof val === 'object') {
     return val as UnknownRecord
   }
   return {}

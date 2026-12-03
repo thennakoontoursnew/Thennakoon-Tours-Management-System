@@ -13,197 +13,32 @@ import {
 } from 'lucide-react'
 import { ExtendAgreementModal } from './extend-agreement-modal'
 import { formatCurrency, formatDateOrdinal } from '@/lib/utils/formatters'
+import type { ExtensionDefaults } from '@/lib/agreements/extension-defaults'
 
-export interface ExtensionDefaults {
-  defaultRecipientName: string
-  defaultVehicleRegNo: string
-  defaultOriginalRef: string
-  defaultCurrentEndDate?: string | null
-  defaultRenewalAmount?: number | null
-  defaultCurrency?: string
-  defaultRecipientSignatureUrl?: string | null
+export type { ExtensionDefaults }
+
+export interface ExtensionStaffProfile {
+  id: string
+  full_name?: string | null
+  role?: string | null
+  designation?: string | null
+  nic?: string | null
+  address?: string | null
+  signature_url?: string | null
 }
 
-function parsePositiveAmount(val: unknown): number | null {
-  if (val === null || val === undefined || val === '') return null
-  const cleaned = typeof val === 'string' ? val.replace(/,/g, '').trim() : val
-  const num = Number(cleaned)
-  return Number.isFinite(num) && num > 0 ? num : null
-}
-
-interface ExtensionRateVehicle {
-  monthly_rate?: number | string | null
-  daily_rate?: number | string | null
-  owner_monthly_rate?: number | string | null
-  agreed_rate?: number | string | null
-  vehicle_rate?: number | string | null
-  vehicle?: {
-    monthly_rate?: number | string | null
-    daily_rate?: number | string | null
-    owner_monthly_rate?: number | string | null
-  } | null
-}
-
-interface ExtensionBookingSource {
-  monthly_rate?: number | string | null
-  vehicle?: ExtensionRateVehicle | null
-  vehicles?: ExtensionRateVehicle[] | null
-}
-
-interface ExtensionAgreementSource {
-  fixed_monthly_amount?: number | string | null
-  monthly_rate?: number | string | null
-  daily_rate?: number | string | null
-  vehicles?: ExtensionRateVehicle[] | null
-  vehicle?: ExtensionRateVehicle | null
-  booking?: ExtensionBookingSource | null
-  rental_snapshot?: {
-    monthly_rental_rate?: number | string | null
-    monthly_rate?: number | string | null
-    daily_rental_rate?: number | string | null
-  } | null
-  vehicle_snapshot?: {
-    monthly_rate?: number | string | null
-  } | null
-  agreement_data?: {
-    monthly_amount?: number | string | null
-    financials?: {
-      fixed_monthly_amount?: number | string | null
-      monthly_amount?: number | string | null
-    } | null
-  } | null
-}
-
-function resolveDefaultRenewalAmount({
-  agreementType,
-  agreement,
-  booking,
-  vehicle,
-  vehicles,
-}: {
-  agreementType: 'user' | 'owner'
-  agreement?: ExtensionAgreementSource | null
-  booking?: ExtensionBookingSource | null
-  vehicle?: ExtensionRateVehicle | null
-  vehicles?: ExtensionRateVehicle[] | null
-}): number | null {
-  if (agreementType === 'owner') {
-    const resolvedVehicles = vehicles || agreement?.vehicles || []
-    return (
-      parsePositiveAmount(agreement?.fixed_monthly_amount) ??
-      parsePositiveAmount(agreement?.agreement_data?.financials?.fixed_monthly_amount) ??
-      parsePositiveAmount(agreement?.agreement_data?.financials?.monthly_amount) ??
-      parsePositiveAmount(agreement?.agreement_data?.monthly_amount) ??
-      parsePositiveAmount(resolvedVehicles?.[0]?.agreed_rate) ??
-      parsePositiveAmount(resolvedVehicles?.[0]?.vehicle?.owner_monthly_rate)
-    )
-  }
-
-  const rentalSnap = agreement?.rental_snapshot || {}
-  const vehSnap = agreement?.vehicle_snapshot || {}
-  const resolvedVehicle = vehicle || agreement?.vehicle || booking?.vehicle || agreement?.booking?.vehicle
-  const bookingVehRow = booking?.vehicles?.[0] || agreement?.booking?.vehicles?.[0]
-
-  return (
-    parsePositiveAmount(rentalSnap?.monthly_rental_rate) ??
-    parsePositiveAmount(rentalSnap?.monthly_rate) ??
-    parsePositiveAmount(agreement?.monthly_rate) ??
-    parsePositiveAmount(booking?.monthly_rate) ??
-    parsePositiveAmount(resolvedVehicle?.monthly_rate) ??
-    parsePositiveAmount(vehSnap?.monthly_rate) ??
-    parsePositiveAmount(bookingVehRow?.vehicle?.monthly_rate) ??
-    parsePositiveAmount(rentalSnap?.daily_rental_rate) ??
-    parsePositiveAmount(agreement?.daily_rate) ??
-    parsePositiveAmount(bookingVehRow?.vehicle_rate) ??
-    parsePositiveAmount(resolvedVehicle?.daily_rate) ??
-    parsePositiveAmount(bookingVehRow?.vehicle?.daily_rate)
-  )
-}
-
-export function buildExtensionModalDefaults({
-  agreementType,
-  agreement,
-  booking,
-  customer,
-  vehicle,
-  owner,
-  vehicles,
-}: {
-  agreementType: 'user' | 'owner'
-  agreement: any
-  booking?: any
-  customer?: any
-  vehicle?: any
-  owner?: any
-  vehicles?: any[]
-}): ExtensionDefaults {
-  const defaultRenewalAmount = resolveDefaultRenewalAmount({
-    agreementType,
-    agreement,
-    booking,
-    vehicle,
-    vehicles,
-  })
-
-  if (agreementType === 'owner') {
-    const resolvedOwner = owner || agreement?.owner
-    const resolvedVehicles = vehicles || agreement?.vehicles || []
-    const regNos = resolvedVehicles
-      .map((item: any) => item?.vehicle?.registration_number || item?.registration_number)
-      .filter(Boolean)
-      .join(', ')
-
-    const baseDate = agreement?.agreement_start_date || agreement?.agreement_date || agreement?.created_at
-    const dateSuffix = baseDate ? ` dated ${formatDateOrdinal(baseDate)}` : ''
-
-    return {
-      defaultRecipientName: resolvedOwner?.full_name || resolvedOwner?.company_name || 'Vehicle Owner',
-      defaultVehicleRegNo: regNos,
-      defaultOriginalRef: `${agreement?.agreement_number || 'Owner Agreement'}${dateSuffix}`,
-      defaultCurrentEndDate: agreement?.agreement_end_date ? String(agreement.agreement_end_date).slice(0, 10) : null,
-      defaultRenewalAmount,
-      defaultCurrency: agreement?.currency || 'LKR',
-      defaultRecipientSignatureUrl:
-        resolvedOwner?.signature_url ||
-        agreement?.agreement_data?.signatories?.owner_signature_url ||
-        null,
-    }
-  }
-
-  const resolvedCustomer = customer || agreement?.customer || booking?.customer || agreement?.booking?.customer
-  const custSnap = agreement?.customer_snapshot || {}
-  const resolvedVehicle = vehicle || agreement?.vehicle || booking?.vehicle || agreement?.booking?.vehicle
-  const vehSnap = agreement?.vehicle_snapshot || {}
-  const rentalSnap = agreement?.rental_snapshot || {}
-
-  const recipientName =
-    resolvedCustomer?.full_name ||
-    resolvedCustomer?.company_name ||
-    custSnap?.full_name ||
-    custSnap?.company_name ||
-    'Customer'
-
-  const regNo =
-    resolvedVehicle?.registration_number ||
-    vehSnap?.registration_number ||
-    ''
-
-  const baseDate = agreement?.agreement_date || agreement?.rental_start_at || agreement?.created_at
-  const dateSuffix = baseDate ? ` dated ${formatDateOrdinal(baseDate)}` : ''
-
-  return {
-    defaultRecipientName: recipientName,
-    defaultVehicleRegNo: regNo,
-    defaultOriginalRef: `${agreement?.agreement_number || 'User Agreement'}${dateSuffix}`,
-    defaultCurrentEndDate: agreement?.rental_end_at ? String(agreement.rental_end_at).slice(0, 10) : null,
-    defaultRenewalAmount,
-    defaultCurrency: rentalSnap?.currency || booking?.currency || agreement?.currency || 'LKR',
-    defaultRecipientSignatureUrl:
-      resolvedCustomer?.signature_url ||
-      agreement?.customer_signature_path ||
-      agreement?.lessee_snapshot?.saved_signature_url ||
-      null,
-  }
+export interface AgreementExtensionListItem {
+  id: string
+  extension_number: string
+  issue_date?: string | null
+  extension_period_type?: string | null
+  extension_duration_label?: string | null
+  new_end_date?: string | null
+  issued_by_name?: string | null
+  issued_by_designation?: string | null
+  renewal_amount?: number | string | null
+  currency?: string | null
+  vehicle_reg_no?: string | null
 }
 
 export function ExtendedBadge({
@@ -241,7 +76,7 @@ export function ExtendAgreementButton({
   agreementType: 'user' | 'owner'
   agreementId: string
   defaults: ExtensionDefaults
-  staffProfiles?: any[]
+  staffProfiles?: ExtensionStaffProfile[]
   currentUserId?: string | null
   variant?: 'compact' | 'toolbar'
   label?: string
@@ -296,9 +131,9 @@ export function AgreementExtensionsPanel({
   agreementId: string
   isExtended?: boolean
   canExtend?: boolean
-  extensions?: any[]
+  extensions?: AgreementExtensionListItem[]
   defaults: ExtensionDefaults
-  staffProfiles?: any[]
+  staffProfiles?: ExtensionStaffProfile[]
   currentUserId?: string | null
   variant?: 'card' | 'banner'
   className?: string
@@ -333,7 +168,7 @@ export function AgreementExtensionsPanel({
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-          {extensions.map((ext: any) => (
+          {extensions.map((ext) => (
             <div
               key={ext.id}
               className="flex items-center justify-between gap-3 rounded-xl bg-slate-950/70 border border-slate-800 px-3.5 py-2.5 text-xs"
@@ -407,7 +242,7 @@ export function AgreementExtensionsPanel({
         </div>
       ) : (
         <div className="space-y-2.5">
-          {extensions.map((ext: any) => (
+          {extensions.map((ext) => (
             <div
               key={ext.id}
               className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 p-3.5"

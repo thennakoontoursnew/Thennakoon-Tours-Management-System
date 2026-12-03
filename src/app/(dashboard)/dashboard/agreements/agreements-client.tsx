@@ -8,23 +8,68 @@ import {
   Printer,
   Plus,
   Search,
-  CheckCircle2,
-  AlertTriangle,
-  Clock,
-  Car,
-  ChevronRight,
-  ShieldCheck,
   Play,
 } from 'lucide-react'
-import { NewOwnerAgreementModal } from '@/components/agreements/new-owner-agreement-modal'
+import {
+  NewOwnerAgreementModal,
+  type OwnerModalOption,
+  type VehicleModalOption,
+} from '@/components/agreements/new-owner-agreement-modal'
 import { SelectBookingModal } from '@/components/agreements/select-booking-modal'
 import { updateOwnerAgreementStatusAction } from './agreement-actions'
 
+import type {
+  AgreementExtensionListItem,
+  ExtensionStaffProfile,
+} from '@/components/agreements/agreement-extensions-panel'
 import {
   ExtendedBadge,
   ExtendAgreementButton,
-  buildExtensionModalDefaults,
 } from '@/components/agreements/agreement-extensions-panel'
+import { buildExtensionModalDefaults } from '@/lib/agreements/extension-defaults'
+
+interface UserAgreementListItem {
+  id: string
+  booking_id: string
+  agreement_number: string
+  status: string
+  is_extended?: boolean
+  rental_start_at?: string | null
+  rental_end_at?: string | null
+  booking?: { booking_number?: string | null } | null
+  customer?: { full_name?: string | null; mobile?: string | null } | null
+  extensions?: AgreementExtensionListItem[] | null
+  [key: string]: unknown
+}
+
+interface OwnerAgreementListItem {
+  id: string
+  agreement_number: string
+  agreement_start_date?: string | null
+  agreement_end_date?: string | null
+  settlement_rule?: string | null
+  status: string
+  is_extended?: boolean
+  owner?: {
+    id?: string
+    owner_number?: string | null
+    full_name?: string | null
+    company_name?: string | null
+    signature_url?: string | null
+  } | null
+  vehicles?: Array<{
+    id?: string
+    vehicle?: {
+      id?: string
+      vehicle_name?: string | null
+      registration_number?: string | null
+    } | null
+  }> | null
+  extensions?: AgreementExtensionListItem[] | null
+  [key: string]: unknown
+}
+
+type DirectoryRecord = { id: string; [key: string]: unknown }
 
 interface AgreementsClientProps {
   kpis: {
@@ -34,12 +79,12 @@ interface AgreementsClientProps {
     activeAgreementsCount: number
     expiringSoonCount: number
   }
-  userAgreements: any[]
-  ownerAgreements: any[]
-  owners: any[]
-  vehicles: any[]
-  bookings: any[]
-  staffProfiles?: any[]
+  userAgreements: UserAgreementListItem[]
+  ownerAgreements: OwnerAgreementListItem[]
+  owners: OwnerModalOption[]
+  vehicles: VehicleModalOption[]
+  bookings: DirectoryRecord[]
+  staffProfiles?: ExtensionStaffProfile[]
   currentUserId?: string | null
   companyAddress?: string | null
   initialTab?: 'user' | 'owner'
@@ -314,7 +359,7 @@ export function AgreementsClient({
             <div className="py-16 text-center space-y-3">
               <FileText size={36} className="mx-auto text-slate-400" />
               <p className="text-sm font-bold text-slate-700 dark:text-slate-300">No User Agreements found</p>
-              <p className="text-xs text-slate-400">Click "+ New User Agreement" above to select a booking reservation.</p>
+              <p className="text-xs text-slate-400">Click &quot;+ New User Agreement&quot; above to select a booking reservation.</p>
             </div>
           )}
         </div>
@@ -339,7 +384,10 @@ export function AgreementsClient({
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-850 text-slate-700 dark:text-slate-300">
                   {filteredOwnerAgreements.map((item) => {
-                    const vehicleList = (item.vehicles || []).map((v: any) => v.vehicle?.registration_number || v.vehicle?.vehicle_name).filter(Boolean).join(', ')
+                    const vehicleList = (item.vehicles || [])
+                      .map((v) => v.vehicle?.registration_number || v.vehicle?.vehicle_name)
+                      .filter(Boolean)
+                      .join(', ')
 
                     return (
                       <tr key={item.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-850/50 transition-colors">
@@ -420,7 +468,7 @@ export function AgreementsClient({
             <div className="py-16 text-center space-y-3">
               <FileText size={36} className="mx-auto text-slate-400" />
               <p className="text-sm font-bold text-slate-700 dark:text-slate-300">No Owner Agreements recorded yet</p>
-              <p className="text-xs text-slate-400">Click "+ New Owner Agreement" above to register a partner agreement.</p>
+              <p className="text-xs text-slate-400">Click &quot;+ New Owner Agreement&quot; above to register a partner agreement.</p>
             </div>
           )}
         </div>
