@@ -1,5 +1,7 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *, .dark, .dark *));
+
 @theme {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -34,7 +36,8 @@
   --radius-sm: calc(var(--radius) - 4px);
 }
 
-:root {
+:root,
+html[data-theme="light"] {
   --background: #f8fafc;
   --foreground: #0f172a;
   
@@ -44,10 +47,10 @@
   --popover: #ffffff;
   --popover-foreground: #0f172a;
   
-  --primary: #fbbf24; /* Yellow */
-  --primary-foreground: #1e293b; /* Charcoal */
+  --primary: #fbbf24;
+  --primary-foreground: #1e293b;
   
-  --secondary: #1e293b; /* Black/Charcoal */
+  --secondary: #1e293b;
   --secondary-foreground: #ffffff;
   
   --muted: #f1f5f9;
@@ -66,36 +69,131 @@
   --radius: 0.5rem;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0b0f19;
-    --foreground: #f8fafc;
-    
-    --card: #111827;
-    --card-foreground: #f8fafc;
-    
-    --popover: #111827;
-    --popover-foreground: #f8fafc;
-    
-    --primary: #fbbf24;
-    --primary-foreground: #111827;
-    
-    --secondary: #1f2937;
-    --secondary-foreground: #f8fafc;
-    
-    --muted: #1f2937;
-    --muted-foreground: #9ca3af;
-    
-    --accent: #2e2307;
-    --accent-foreground: #fde047;
-    
-    --destructive: #f87171;
-    --destructive-foreground: #ffffff;
-    
-    --border: #374151;
-    --input: #374151;
-    --ring: #fbbf24;
-  }
+html[data-theme="medium"] {
+  --background: #cbd5e1;
+  --foreground: #1e293b;
+
+  --card: #f1f5f9;
+  --card-foreground: #1e293b;
+
+  --popover: #f1f5f9;
+  --popover-foreground: #1e293b;
+
+  --primary: #fbbf24;
+  --primary-foreground: #1e293b;
+
+  --secondary: #334155;
+  --secondary-foreground: #f8fafc;
+
+  --muted: #e2e8f0;
+  --muted-foreground: #475569;
+
+  --accent: #fef3c7;
+  --accent-foreground: #92400e;
+
+  --destructive: #ef4444;
+  --destructive-foreground: #ffffff;
+
+  --border: #94a3b8;
+  --input: #94a3b8;
+  --ring: #d97706;
+}
+
+html[data-theme="dark"] {
+  --background: #0f172a;
+  --foreground: #f8fafc;
+
+  --card: #1e293b;
+  --card-foreground: #f8fafc;
+
+  --popover: #1e293b;
+  --popover-foreground: #f8fafc;
+
+  --primary: #fbbf24;
+  --primary-foreground: #0f172a;
+
+  --secondary: #1e293b;
+  --secondary-foreground: #f8fafc;
+
+  --muted: #1e293b;
+  --muted-foreground: #94a3b8;
+
+  --accent: #2e2307;
+  --accent-foreground: #fde047;
+
+  --destructive: #f87171;
+  --destructive-foreground: #ffffff;
+
+  --border: #334155;
+  --input: #334155;
+  --ring: #fbbf24;
+}
+
+/* Medium (Eye-Comfort Slate) mode surface adaptations across dashboard views */
+html[data-theme="medium"] .dashboard-canvas {
+  background-color: #cbd5e1;
+  color: #1e293b;
+}
+
+html[data-theme="medium"] .dashboard-header,
+html[data-theme="medium"] .dashboard-footer {
+  background-color: #e2e8f0;
+  border-color: #94a3b8;
+  color: #1e293b;
+}
+
+html[data-theme="medium"] .dashboard-header .theme-switcher-group {
+  background-color: #cbd5e1;
+  border-color: #94a3b8;
+}
+
+html[data-theme="medium"] .dashboard-main :where(.bg-white):not(.legal-agreement-sheet):not(.legal-agreement-sheet *):not(.print-paper-sheet):not(.print-paper-sheet *):not(.template-sample-agreement-sheet):not(.template-sample-agreement-sheet *) {
+  background-color: #f1f5f9;
+}
+
+html[data-theme="medium"] .dashboard-main :where(.bg-slate-50, .bg-slate-50\/70, .bg-slate-50\/80, .bg-slate-50\/90, .bg-slate-50\/50):not(.legal-agreement-sheet):not(.legal-agreement-sheet *):not(.print-paper-sheet):not(.print-paper-sheet *):not(.template-sample-agreement-sheet):not(.template-sample-agreement-sheet *) {
+  background-color: #e2e8f0;
+}
+
+html[data-theme="medium"] :where(.dashboard-header, .dashboard-main, .dashboard-footer) :where(.border-slate-200, .border-slate-200\/80, .border-slate-100):not(.legal-agreement-sheet):not(.legal-agreement-sheet *):not(.print-paper-sheet):not(.print-paper-sheet *):not(.template-sample-agreement-sheet):not(.template-sample-agreement-sheet *) {
+  border-color: #94a3b8;
+}
+
+html[data-theme="medium"] :where(.dashboard-header, .dashboard-main) :where(.text-slate-900, .text-slate-950):not(.bg-amber-400):not(.legal-agreement-sheet):not(.legal-agreement-sheet *):not(.print-paper-sheet):not(.print-paper-sheet *):not(.template-sample-agreement-sheet):not(.template-sample-agreement-sheet *) {
+  color: #1e293b;
+}
+
+/* Dark mode fallback surfaces for components authored with static light utilities */
+html[data-theme="dark"] .dashboard-canvas {
+  background-color: #0f172a;
+  color: #f8fafc;
+}
+
+html[data-theme="dark"] .dashboard-main :where(.bg-white):not(.legal-agreement-sheet):not(.legal-agreement-sheet *):not(.print-paper-sheet):not(.print-paper-sheet *):not(.template-sample-agreement-sheet):not(.template-sample-agreement-sheet *) {
+  background-color: #1e293b;
+}
+
+html[data-theme="dark"] .dashboard-main :where(.bg-slate-50, .bg-slate-50\/70, .bg-slate-50\/80, .bg-slate-50\/90, .bg-slate-50\/50):not(.legal-agreement-sheet):not(.legal-agreement-sheet *):not(.print-paper-sheet):not(.print-paper-sheet *):not(.template-sample-agreement-sheet):not(.template-sample-agreement-sheet *) {
+  background-color: #0f172a;
+}
+
+html[data-theme="dark"] .dashboard-main :where(.border-slate-200, .border-slate-200\/80, .border-slate-100):not(.legal-agreement-sheet):not(.legal-agreement-sheet *):not(.print-paper-sheet):not(.print-paper-sheet *):not(.template-sample-agreement-sheet):not(.template-sample-agreement-sheet *) {
+  border-color: #334155;
+}
+
+html[data-theme="dark"] .dashboard-main :where(.text-slate-900, .text-slate-950, .text-slate-800):not(.bg-amber-400):not([class*="bg-amber-"]):not([class*="bg-emerald-"]):not([class*="bg-rose-"]):not([class*="bg-blue-"]):not(.legal-agreement-sheet):not(.legal-agreement-sheet *):not(.print-paper-sheet):not(.print-paper-sheet *):not(.template-sample-agreement-sheet):not(.template-sample-agreement-sheet *) {
+  color: #f8fafc;
+}
+
+html[data-theme="dark"] .dashboard-main :where(.text-slate-700, .text-slate-600):not([class*="bg-amber-"]):not([class*="bg-emerald-"]):not([class*="bg-rose-"]):not([class*="bg-blue-"]):not(.legal-agreement-sheet):not(.legal-agreement-sheet *):not(.print-paper-sheet):not(.print-paper-sheet *):not(.template-sample-agreement-sheet):not(.template-sample-agreement-sheet *) {
+  color: #cbd5e1;
+}
+
+/* Paper legal sheets always remain crisp white paper with dark ink regardless of dashboard theme */
+.legal-agreement-sheet,
+.print-paper-sheet {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
 }
 
 body {
@@ -300,9 +398,24 @@ body {
 }
 
 @media print {
+  html,
   body {
+    background: #ffffff !important;
+    color: #0f172a !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
+  }
+
+  .no-print,
+  .app-shell-ui {
+    display: none !important;
+  }
+
+  .legal-agreement-sheet,
+  .print-paper-sheet {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    min-height: 0 !important;
   }
 
   .legal-agreement-sheet {

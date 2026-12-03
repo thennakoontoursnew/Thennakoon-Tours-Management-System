@@ -320,9 +320,9 @@ export function OwnerExecutionSignatoryStrip({
   const showCompanySig = execution.signatureMode !== 'manual' && Boolean(execution.companyRepSignatureUrl)
 
   return (
-    <div className="mt-5 pt-2 space-y-7 font-sans text-[10.5pt] leading-snug text-slate-950 avoid-break [break-inside:avoid] [page-break-inside:avoid]">
+    <div className="mt-5 pt-2 space-y-7 font-sans text-[10.5pt] leading-snug text-slate-950">
       {/* Top Left-Aligned Company Representative Block */}
-      <div className="max-w-lg">
+      <div className="max-w-lg avoid-break [break-inside:avoid] [page-break-inside:avoid]">
         <div className="h-[52px] flex items-end pb-1">
           {showCompanySig && execution.companyRepSignatureUrl && (
             <img
@@ -363,7 +363,7 @@ export function OwnerExecutionSignatoryStrip({
       </div>
 
       {/* Single Vehicle Owner Signature Block */}
-      <div className="max-w-md pt-1 pb-4 border-b border-slate-200">
+      <div className="max-w-md pt-1 pb-4 border-b border-slate-200 avoid-break [break-inside:avoid] [page-break-inside:avoid]">
         <div className="h-[52px] flex items-end pb-1">
           {execution.ownerSignatureUrl && (
             <img
@@ -477,8 +477,10 @@ export function LegalDocumentViewer({
             <div
               key={sec.id || sIdx}
               className={`legal-clause-section space-y-2 text-justify ${
-                isSignatories
+                isSignatories && !ownerExecution
                   ? 'pt-3 avoid-break [break-inside:avoid] [page-break-inside:avoid]'
+                  : isSignatories && ownerExecution
+                  ? 'pt-3'
                   : isSchedule
                   ? 'pt-2 schedule-keep-together avoid-break [break-inside:avoid] [page-break-inside:avoid]'
                   : isDrivers
@@ -530,7 +532,7 @@ export function LegalDocumentViewer({
         )}
 
         {ownerExecution && !hasExplicitSignatories && (
-          <div className="pt-3 avoid-break [break-inside:avoid] [page-break-inside:avoid]">
+          <div className="pt-3">
             <h2 className="legal-section-heading font-sans font-bold text-slate-900 uppercase tracking-wide text-[11.5pt] border-b border-slate-300 pb-1 mt-4 [break-after:avoid] [page-break-after:avoid]">
               SIGNATORIES
             </h2>
@@ -581,8 +583,10 @@ export function LegalDocumentViewer({
             <div
               key={sIdx}
               className={`legal-clause-section space-y-2 text-justify ${
-                isSignatories
+                isSignatories && !ownerExecution
                   ? 'pt-3 avoid-break [break-inside:avoid] [page-break-inside:avoid]'
+                  : isSignatories && ownerExecution
+                  ? 'pt-3'
                   : isSchedule
                   ? 'pt-2 schedule-keep-together avoid-break [break-inside:avoid] [page-break-inside:avoid]'
                   : isDrivers
@@ -634,7 +638,7 @@ export function LegalDocumentViewer({
       )}
 
       {ownerExecution && !hasContentSignatories && (
-        <div className="pt-3 avoid-break [break-inside:avoid] [page-break-inside:avoid]">
+        <div className="pt-3">
           <h2 className="legal-section-heading font-sans font-bold text-slate-900 uppercase tracking-wide text-[11.5pt] border-b border-slate-300 pb-1 mt-4 [break-after:avoid] [page-break-after:avoid]">
             SIGNATORIES
           </h2>

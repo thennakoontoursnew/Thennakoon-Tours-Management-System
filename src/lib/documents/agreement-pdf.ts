@@ -170,10 +170,22 @@ function estimateWitnessColumnHeightPdf(
 ): number {
   doc.setFont(PDF_FONT_FAMILY, 'normal')
   doc.setFontSize(PDF_FONT_SIZES.smallLabel)
-  const addrLines = w?.address
-    ? (doc.splitTextToSize(sanitizePdfScheduleCell(w.address), WITNESS_COL_TEXT_WIDTH) as string[]).length
-    : 1
-  return 7.5 + (hasSig ? 11 : 10) + 8.5 + 8.5 + Math.max(8.5, addrLines * 4.5 + 3.5) + 8.5
+
+  const fieldValues = [w?.name, w?.idNo, w?.address, w?.mobile]
+  let fieldsHeight = 0
+  for (const val of fieldValues) {
+    if (val) {
+      const wrapped = doc.splitTextToSize(
+        sanitizePdfScheduleCell(String(val)),
+        WITNESS_COL_TEXT_WIDTH
+      ) as string[]
+      fieldsHeight += Math.max(8.5, wrapped.length * 4.5 + 3.5)
+    } else {
+      fieldsHeight += 8.5
+    }
+  }
+
+  return 7.5 + (hasSig ? 11 : 10) + fieldsHeight
 }
 
 function drawUniformDottedLine(
@@ -310,7 +322,9 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
   const bottomMargin = 22
   const pageBottomY = pageHeight - bottomMargin
 
-  const isOwner = Boolean(agreement?.vehicle_owner_id)
+  const isOwner = Boolean(
+    agreement?.vehicle_owner_id || agreement?.isOwner || agreement?.settlement_rule
+  )
   const lesseeSnap = agreement?.lessee_snapshot || agreement?.customer || {}
   const userExecution = !isOwner
     ? resolveUserAgreementExecutionBlock(agreement, companySettings)
@@ -882,9 +896,16 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
       ['Address', ownerExecution.companyRepAddress],
     ]
     const repMetaHeight = measureMetaRowsPdfHeight(doc, repMetaRows, contentWidth - 28)
-    const ownerExtraLinesHeight = ownerExecution.ownerNic ? 4.4 : 0
+
+    const ownerNameText = sanitizePdfScheduleCell(ownerExecution.ownerName || 'Vehicle Owner')
+    doc.setFont(PDF_FONT_FAMILY, 'bold')
+    doc.setFontSize(PDF_FONT_SIZES.smallLabel)
+    const ownerNameLines = doc.splitTextToSize(ownerNameText, contentWidth) as string[]
+    const ownerNameExtraH = Math.max(0, ownerNameLines.length - 1) * 4.4
+    const ownerExtraLinesHeight = ownerNameExtraH + (ownerExecution.ownerNic ? 4.4 : 0)
+
     const witnessBlockHeight =
-      7 +
+      8 +
       Math.max(
         estimateWitnessColumnHeightPdf(doc, ownerExecution.witness1, Boolean(witness1SigImg)),
         estimateWitnessColumnHeightPdf(doc, ownerExecution.witness2, Boolean(witness2SigImg))
@@ -893,12 +914,14 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
     const totalOwnerSigHeight =
       8 + // SIGNATORIES heading + rule
       14 + 5 + 5.2 + repMetaHeight + // Company Rep signature + heading + metadata rows
-      7 + 14 + 5 + 4.8 + ownerExtraLinesHeight + 11 + // Single Owner signature + name/NIC + spacing
+      7 + 14 + 5 + 4.8 + ownerExtraLinesHeight + 11 + // Single Owner signature + dotted line + name/NIC + spacing
       witnessBlockHeight +
-      3
+      4 // Bottom buffer ensuring all 5 witness rows clear >= 15mm bottom margin
+
+    const sigSafeBottomY = Math.min(pageBottomY, pageHeight - Math.max(bottomMargin + 4, 24))
 
     // Keep entire Owner Signatories & Witnesses block atomically on one Legal page
-    if (currentY + totalOwnerSigHeight > pageBottomY) {
+    if (currentY > topMarginOnNewPage + 0.5 && currentY + totalOwnerSigHeight > sigSafeBottomY) {
       doc.addPage()
       currentY = topMarginOnNewPage
     }
@@ -953,7 +976,8 @@ export async function generateAgreementPDF(agreement: any, companySettings?: any
     doc.setFont(PDF_FONT_FAMILY, 'bold')
     doc.setFontSize(PDF_FONT_SIZES.smallLabel)
     doc.setTextColor(15, 23, 42)
-    doc.text(sanitizePdfScheduleCell(ownerExecution.ownerName || 'Vehicle Owner'), marginLeft, ownerMetaY)
+    doc.text(ownerNameLines, marginLeft, ownerMetaY)
+    ownerMetaY += ownerNameExtraH
     if (ownerExecution.ownerNic) {
       ownerMetaY += 4.4
       doc.setFont(PDF_FONT_FAMILY, 'normal')

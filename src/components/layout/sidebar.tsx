@@ -60,7 +60,7 @@ export function Sidebar({ role, fullName, onLogout }: SidebarProps) {
   return (
     <aside
       className={cn(
-        'bg-slate-900 text-slate-100 flex flex-col transition-all duration-300 border-r border-slate-800 z-30 h-screen sticky top-0',
+        'print:hidden no-print app-shell-ui bg-slate-900 text-slate-100 flex flex-col transition-all duration-300 border-r border-slate-800 z-30 h-screen sticky top-0',
         isCollapsed ? 'w-20' : 'w-64'
       )}
     >

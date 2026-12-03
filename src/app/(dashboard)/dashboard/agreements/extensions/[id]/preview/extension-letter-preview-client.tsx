@@ -167,7 +167,7 @@ export function ExtensionLetterPreviewClient({
       </div>
 
       {/* Full-Bleed A4 Official Company Letterhead Canvas */}
-      <div className="relative w-[210mm] min-h-[297mm] bg-white text-slate-900 shadow-2xl overflow-hidden print:shadow-none print:m-0">
+      <div className="print-paper-sheet relative w-[210mm] min-h-[297mm] bg-white text-slate-900 shadow-2xl overflow-hidden print:shadow-none print:m-0">
         {/* Background Company Letterhead */}
         <img
           src={letterheadSrc}

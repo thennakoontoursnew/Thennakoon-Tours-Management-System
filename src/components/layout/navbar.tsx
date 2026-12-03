@@ -6,6 +6,7 @@ import { Menu, X, Bell, Calendar, Search, LogOut, Settings, ChevronDown, PenTool
 import { Sidebar } from './sidebar'
 import { Breadcrumbs } from './breadcrumbs'
 import { GlobalSearchModal } from './global-search-modal'
+import { ThemeSwitcher } from './theme-switcher'
 import { logout } from '@/app/auth-actions'
 
 interface NavbarProps {
@@ -53,7 +54,7 @@ export function Navbar({ role, fullName, onLogout }: NavbarProps) {
 
   return (
     <>
-      <header className="h-16 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between px-4 sm:px-6 sticky top-0 z-20 shadow-xs">
+      <header className="dashboard-header print:hidden no-print app-shell-ui h-16 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between px-4 sm:px-6 sticky top-0 z-20 shadow-xs">
         {/* Left Side: Mobile Drawer Trigger & Breadcrumbs */}
         <div className="flex items-center gap-3">
           <button
@@ -86,6 +87,9 @@ export function Navbar({ role, fullName, onLogout }: NavbarProps) {
             <Calendar size={14} className="text-amber-500 shrink-0" />
             <span>{currentTime || 'Loading Time...'} (Asia/Colombo)</span>
           </div>
+
+          {/* 3-Mode Theme Switcher (Light | Medium | Dark) */}
+          <ThemeSwitcher />
 
           {/* Notification Button */}
           <button
