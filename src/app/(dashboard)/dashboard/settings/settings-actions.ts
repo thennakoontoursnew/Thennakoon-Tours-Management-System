@@ -430,7 +430,9 @@ export async function removeCompanySealAction(): Promise<{ success?: boolean; er
 // =============================================
 // TEST PCLOUD CONNECTION & ROOT FOLDER CREATION
 // =============================================
-export async function testPcloudConnectionAction(): Promise<PcloudConnectionTestResult> {
+export async function testPcloudConnectionAction(
+  verificationCode?: string
+): Promise<PcloudConnectionTestResult> {
   const status = getPcloudConfigStatus()
   try {
     const supabase = await createClient()
@@ -470,7 +472,11 @@ export async function testPcloudConnectionAction(): Promise<PcloudConnectionTest
       }
     }
 
-    return await testPcloudConnection()
+    const result = await testPcloudConnection(verificationCode)
+    if (result.ok) {
+      revalidatePath('/dashboard/settings')
+    }
+    return result
   } catch (err: unknown) {
     return {
       ok: false,

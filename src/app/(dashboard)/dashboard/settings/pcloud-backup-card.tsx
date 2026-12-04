@@ -10,6 +10,7 @@ import {
   Globe,
   KeyRound,
   RefreshCw,
+  ShieldCheck,
 } from 'lucide-react'
 import { testPcloudConnectionAction } from './settings-actions'
 import type {
@@ -22,9 +23,12 @@ interface PcloudBackupCardProps {
   initialStatus: PcloudConfigStatus
 }
 
-function getAuthModeLabel(mode: PcloudAuthMode): string {
+function getAuthModeLabel(mode: PcloudAuthMode, hasStoredToken?: boolean): string {
   if (mode === 'oauth') return 'Connected via OAuth Token'
-  if (mode === 'direct_auth') return 'Connected via Direct Auth'
+  if (mode === 'stored_token' || (mode === 'direct_auth' && hasStoredToken)) {
+    return 'Connected via Saved Session Token'
+  }
+  if (mode === 'direct_auth') return 'Direct Auth (Verify Connection)'
   return 'Not Configured'
 }
 
@@ -52,12 +56,15 @@ export function PcloudBackupCard({ initialStatus }: PcloudBackupCardProps) {
   const [status, setStatus] = useState<PcloudConfigStatus>(initialStatus)
   const [testing, setTesting] = useState(false)
   const [testResult, setTestResult] = useState<PcloudConnectionTestResult | null>(null)
+  const [showCodeEntry, setShowCodeEntry] = useState(false)
+  const [verificationCode, setVerificationCode] = useState('')
 
-  const handleTestConnection = async () => {
+  const runConnectionTest = async (code?: string) => {
     if (testing) return
     setTesting(true)
     try {
-      const result = await testPcloudConnectionAction()
+      const trimmed = code?.trim() || undefined
+      const result = await testPcloudConnectionAction(trimmed)
       setTestResult(result)
       setStatus((prev) => ({
         ...prev,
@@ -65,8 +72,19 @@ export function PcloudBackupCard({ initialStatus }: PcloudBackupCardProps) {
         region: result.region,
         baseUrl: result.baseUrl,
         regionVerified: result.ok,
+        hasStoredToken: result.hasStoredToken ?? prev.hasStoredToken,
         rootFolder: result.rootFolder,
       }))
+
+      if (result.ok) {
+        setShowCodeEntry(false)
+        setVerificationCode('')
+      } else if (
+        result.needsCode ||
+        /provide\s*['"]?code['"]?|verification code/i.test(result.error || '')
+      ) {
+        setShowCodeEntry(true)
+      }
     } catch (err: unknown) {
       setTestResult({
         ok: false,
@@ -83,8 +101,16 @@ export function PcloudBackupCard({ initialStatus }: PcloudBackupCardProps) {
     }
   }
 
+  const handleCodeSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!verificationCode.trim()) return
+    await runConnectionTest(verificationCode)
+  }
+
   const isConfigured = status.authMode !== 'not_configured'
-  const badgeClasses = isConfigured
+  const isConnectedOrSaved =
+    status.authMode === 'oauth' || status.authMode === 'stored_token' || status.regionVerified
+  const badgeClasses = isConnectedOrSaved
     ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
     : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'
 
@@ -109,7 +135,9 @@ export function PcloudBackupCard({ initialStatus }: PcloudBackupCardProps) {
           </div>
         </div>
         <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full border ${badgeClasses}`}>
-          {getAuthModeLabel(status.authMode)}
+          {testResult?.needsCode
+            ? 'Verification Code Required'
+            : getAuthModeLabel(status.authMode, status.hasStoredToken)}
         </span>
       </div>
 
@@ -120,31 +148,105 @@ export function PcloudBackupCard({ initialStatus }: PcloudBackupCardProps) {
             className={`p-3.5 rounded-xl border text-xs flex items-start gap-2.5 ${
               testResult.ok
                 ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                : testResult.needsCode
+                ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200'
                 : 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
             }`}
           >
             {testResult.ok ? (
               <CheckCircle2 size={16} className="shrink-0 text-emerald-500 mt-0.5" />
             ) : (
-              <AlertCircle size={16} className="shrink-0 text-rose-500 mt-0.5" />
+              <AlertCircle
+                size={16}
+                className={`shrink-0 mt-0.5 ${
+                  testResult.needsCode ? 'text-amber-500' : 'text-rose-500'
+                }`}
+              />
             )}
             <div className="space-y-1">
               <p className="font-bold">
                 {testResult.ok
-                  ? `Verified ${getAuthModeLabel(testResult.authMode)} (${testResult.region}) & synced ${folderCount || MIRROR_FOLDERS.length} categorized folders under ${testResult.rootFolder}`
+                  ? `Verified ${getAuthModeLabel(testResult.authMode, testResult.hasStoredToken)} (${testResult.region}) & synced ${folderCount || MIRROR_FOLDERS.length} categorized folders under ${testResult.rootFolder}`
+                  : testResult.needsCode
+                  ? `pCloud sent a verification code (${testResult.region} data center)`
                   : 'pCloud connection check failed'}
               </p>
               {testResult.ok ? (
                 <p className="text-[11px] opacity-90">
-                  {testResult.accountEmail ? `Account: ${testResult.accountEmail}` : 'API /userinfo verified'}
+                  {testResult.accountEmail
+                    ? `Account: ${testResult.accountEmail}`
+                    : 'API /userinfo verified'}
                   {` · Region: ${testResult.region} (${testResult.baseUrl})`}
                   {usedLabel && totalLabel ? ` · Storage: ${usedLabel} / ${totalLabel}` : ''}
+                  {testResult.hasStoredToken ? ' · Long-lived session token saved to database' : ''}
                 </p>
               ) : (
                 <p className="text-[11px] opacity-90">{testResult.error}</p>
               )}
             </div>
           </div>
+        )}
+
+        {/* One-Time Verification Code Form */}
+        {showCodeEntry && (
+          <form
+            onSubmit={handleCodeSubmit}
+            className="p-4 rounded-xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/50 space-y-3"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="space-y-0.5">
+                <label
+                  htmlFor="pcloud-verification-code"
+                  className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5"
+                >
+                  <ShieldCheck size={14} className="text-amber-500" />
+                  <span>pCloud Email Verification Code</span>
+                </label>
+                <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                  Check the email inbox linked to{' '}
+                  <span className="font-semibold">
+                    {status.configuredEmailMasked || 'your pCloud account'}
+                  </span>{' '}
+                  and paste the one-time security code below. Once verified, a long-lived token is
+                  saved automatically in Settings.
+                </p>
+              </div>
+              {!testResult?.needsCode && (
+                <button
+                  type="button"
+                  onClick={() => setShowCodeEntry(false)}
+                  className="text-[11px] font-semibold text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 cursor-pointer"
+                >
+                  Hide
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <input
+                id="pcloud-verification-code"
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                value={verificationCode}
+                onChange={(e) => setVerificationCode(e.target.value)}
+                placeholder="Enter verification code from email (e.g. 123456)"
+                className="flex-1 bg-white dark:bg-slate-950 border border-amber-300 dark:border-amber-700 text-slate-900 dark:text-white rounded-xl px-3.5 py-2 text-xs font-mono focus:outline-none focus:border-amber-500"
+              />
+              <button
+                type="submit"
+                disabled={testing || !verificationCode.trim()}
+                className="shrink-0 inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs cursor-pointer shadow-xs disabled:opacity-50 transition-colors"
+              >
+                {testing ? (
+                  <Loader2 size={14} className="animate-spin" />
+                ) : (
+                  <ShieldCheck size={14} />
+                )}
+                <span>{testing ? 'Verifying...' : 'Verify & Connect'}</span>
+              </button>
+            </div>
+          </form>
         )}
 
         {/* Configuration Summary Grid */}
@@ -155,11 +257,13 @@ export function PcloudBackupCard({ initialStatus }: PcloudBackupCardProps) {
               <span>Auth Mode</span>
             </div>
             <div className="text-xs font-bold text-slate-900 dark:text-white">
-              {getAuthModeLabel(status.authMode)}
+              {getAuthModeLabel(status.authMode, status.hasStoredToken)}
             </div>
             <div className="text-[11px] text-slate-500 truncate">
               {status.authMode === 'oauth'
                 ? 'Using PCLOUD_ACCESS_TOKEN'
+                : status.hasStoredToken
+                ? `Saved token for ${status.configuredEmailMasked || 'pCloud account'}`
                 : status.configuredEmailMasked || 'Set PCLOUD_EMAIL & PCLOUD_PASSWORD'}
             </div>
           </div>
@@ -170,7 +274,9 @@ export function PcloudBackupCard({ initialStatus }: PcloudBackupCardProps) {
               <span>Active Region</span>
             </div>
             <div className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-              <span>{status.region === 'EU' ? 'EU (Europe Data Center)' : 'US (United States)'}</span>
+              <span>
+                {status.region === 'EU' ? 'EU (Europe Data Center)' : 'US (United States)'}
+              </span>
               {status.regionVerified && (
                 <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[9px] font-bold uppercase">
                   Verified
@@ -192,7 +298,7 @@ export function PcloudBackupCard({ initialStatus }: PcloudBackupCardProps) {
           </div>
         </div>
 
-        {/* Mirrored Folder Map & Test Button */}
+        {/* Mirrored Folder Map & Actions */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-2 border-t border-slate-100 dark:border-slate-800">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-[11px] font-semibold text-slate-500 mr-1">Mirrored paths:</span>
@@ -206,19 +312,32 @@ export function PcloudBackupCard({ initialStatus }: PcloudBackupCardProps) {
             ))}
           </div>
 
-          <button
-            type="button"
-            onClick={handleTestConnection}
-            disabled={testing}
-            className="shrink-0 inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs cursor-pointer shadow-xs disabled:opacity-50 transition-colors"
-          >
-            {testing ? (
-              <Loader2 size={14} className="animate-spin" />
-            ) : (
-              <RefreshCw size={14} />
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {isConfigured && !status.hasAccessToken && !showCodeEntry && (
+              <button
+                type="button"
+                onClick={() => setShowCodeEntry(true)}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 hover:border-amber-400 text-slate-700 dark:text-slate-200 font-bold text-xs cursor-pointer transition-colors"
+              >
+                <ShieldCheck size={13} className="text-amber-500" />
+                <span>Enter Code</span>
+              </button>
             )}
-            <span>{testing ? 'Testing pCloud...' : 'Test pCloud Connection'}</span>
-          </button>
+
+            <button
+              type="button"
+              onClick={() => runConnectionTest()}
+              disabled={testing}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs cursor-pointer shadow-xs disabled:opacity-50 transition-colors"
+            >
+              {testing ? (
+                <Loader2 size={14} className="animate-spin" />
+              ) : (
+                <RefreshCw size={14} />
+              )}
+              <span>{testing ? 'Testing pCloud...' : 'Test pCloud Connection'}</span>
+            </button>
+          </div>
         </div>
 
         {!isConfigured && (

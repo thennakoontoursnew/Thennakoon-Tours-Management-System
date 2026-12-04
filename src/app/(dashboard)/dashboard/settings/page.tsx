@@ -32,10 +32,11 @@ export default async function CompanySettingsPage() {
   }
 
   // Fetch current company settings
-  const { data: settings } = await supabase
+  const { data: rawSettings } = await supabase
     .from('company_settings')
     .select('*')
-    .single()
+    .limit(1)
+    .maybeSingle()
 
   // Fetch invoice number counter configuration
   const { data: invoiceCounter } = await supabase
@@ -44,7 +45,11 @@ export default async function CompanySettingsPage() {
     .eq('document_type', 'invoice')
     .maybeSingle()
 
-  const pcloudStatus = getPcloudConfigStatus()
+  const pcloudStatus = getPcloudConfigStatus(rawSettings)
+  const settings = rawSettings ? { ...rawSettings } : null
+  if (settings && 'pcloud_auth_token' in settings) {
+    delete (settings as Record<string, unknown>).pcloud_auth_token
+  }
 
   return (
     <div className="space-y-8 max-w-4xl">
