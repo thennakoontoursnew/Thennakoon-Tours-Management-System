@@ -1,0 +1,127 @@
+import { NextResponse } from 'next/server'
+import { createClient } from '@/lib/supabase/server'
+import { mirrorFileToPcloud } from '@/lib/storage/pcloud-sync'
+
+const MAX_ARCHIVE_BYTES = 20 * 1024 * 1024 // 20 MB
+
+const PDF_CATEGORIES = new Map<string, string>([
+  ['invoices', 'PDF_Archive/Invoices'],
+  ['invoice', 'PDF_Archive/Invoices'],
+  ['receipts', 'PDF_Archive/Receipts'],
+  ['receipt', 'PDF_Archive/Receipts'],
+  ['quotations', 'PDF_Archive/Quotations'],
+  ['quotation', 'PDF_Archive/Quotations'],
+  ['agreements', 'PDF_Archive/Agreements'],
+  ['agreement', 'PDF_Archive/Agreements'],
+  ['owner_vouchers', 'PDF_Archive/Owner_Vouchers'],
+  ['owner-vouchers', 'PDF_Archive/Owner_Vouchers'],
+  ['vouchers', 'PDF_Archive/Owner_Vouchers'],
+])
+
+function resolveTargetSubfolder(subfolder?: string | null, category?: string | null): string {
+  if (subfolder && subfolder.trim().length > 0) {
+    return subfolder.trim()
+  }
+  const normalizedCategory = category?.trim().toLowerCase() || ''
+  if (normalizedCategory && PDF_CATEGORIES.has(normalizedCategory)) {
+    return PDF_CATEGORIES.get(normalizedCategory) as string
+  }
+  return 'PDF_Archive'
+}
+
+/**
+ * Authenticated endpoint for mirroring generated PDFs (Invoices, Receipts, Quotations,
+ * Agreements, Owner Vouchers) or client-uploaded files into pCloud `/Thennakoon_Tours_System/...`.
+ */
+export async function POST(request: Request) {
+  try {
+    const supabase = await createClient()
+    const {
+      data: { user },
+    } = await supabase.auth.getUser()
+
+    if (!user) {
+      return NextResponse.json({ success: false, error: 'Not authenticated.' }, { status: 401 })
+    }
+
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('is_active')
+      .eq('id', user.id)
+      .maybeSingle()
+
+    if (!profile || !profile.is_active) {
+      return NextResponse.json({ success: false, error: 'Unauthorized account.' }, { status: 403 })
+    }
+
+    const contentTypeHeader = request.headers.get('content-type') || ''
+    let buffer: Buffer | null = null
+    let filename = ''
+    let subfolder = ''
+    let fileContentType = 'application/pdf'
+
+    if (contentTypeHeader.includes('application/json')) {
+      const body = (await request.json().catch(() => null)) as {
+        base64?: string
+        filename?: string
+        subfolder?: string
+        category?: string
+        contentType?: string
+      } | null
+
+      if (!body?.base64 || !body?.filename) {
+        return NextResponse.json(
+          { success: false, error: 'Missing required base64 or filename fields.' },
+          { status: 400 }
+        )
+      }
+
+      const rawBase64 = body.base64.includes(',') ? body.base64.split(',').pop() || '' : body.base64
+      buffer = Buffer.from(rawBase64, 'base64')
+      filename = body.filename.trim()
+      subfolder = resolveTargetSubfolder(body.subfolder, body.category)
+      fileContentType = body.contentType || 'application/pdf'
+    } else {
+      const formData = await request.formData()
+      const file = formData.get('file') as File | null
+      const category = formData.get('category')?.toString() || null
+      const rawSubfolder = formData.get('subfolder')?.toString() || null
+      const explicitFilename = formData.get('filename')?.toString()?.trim() || ''
+
+      if (!file || typeof file === 'string' || typeof file.arrayBuffer !== 'function') {
+        return NextResponse.json({ success: false, error: 'Missing archive file.' }, { status: 400 })
+      }
+
+      buffer = Buffer.from(await file.arrayBuffer())
+      filename = explicitFilename || file.name || `document-${Date.now()}.pdf`
+      subfolder = resolveTargetSubfolder(rawSubfolder, category)
+      fileContentType = formData.get('content_type')?.toString() || file.type || 'application/pdf'
+    }
+
+    if (!buffer || buffer.byteLength === 0) {
+      return NextResponse.json({ success: false, error: 'Archive file is empty.' }, { status: 400 })
+    }
+
+    if (buffer.byteLength > MAX_ARCHIVE_BYTES) {
+      return NextResponse.json(
+        { success: false, error: 'Archive file exceeds 20MB limit.' },
+        { status: 400 }
+      )
+    }
+
+    const result = await mirrorFileToPcloud({
+      buffer,
+      filename,
+      subfolder,
+      contentType: fileContentType,
+    })
+
+    return NextResponse.json({
+      success: result.synced,
+      ...result,
+    })
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Unexpected pCloud archive error.'
+    return NextResponse.json({ success: false, error: message }, { status: 500 })
+  }
+}

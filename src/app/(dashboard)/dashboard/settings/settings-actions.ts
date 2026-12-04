@@ -3,6 +3,12 @@
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { revalidatePath } from 'next/cache'
+import {
+  getPcloudConfigStatus,
+  schedulePcloudMirror,
+  testPcloudConnection,
+  type PcloudConnectionTestResult,
+} from '@/lib/storage/pcloud-sync'
 
 // =============================================
 // SAVE COMPANY SETTINGS (FORM DATA HANDLER)
@@ -243,6 +249,13 @@ export async function uploadCompanyLetterheadAction(formData: FormData): Promise
     return { error: `Failed to update company settings: ${updateError.message}` }
   }
 
+  schedulePcloudMirror({
+    buffer,
+    filename: filePath.split('/').pop() || `letterhead-${Date.now()}.${ext}`,
+    subfolder: 'Documents/Branding',
+    contentType: file.type,
+  })
+
   revalidatePath('/dashboard/settings')
   revalidatePath('/dashboard/invoices')
   revalidatePath('/dashboard/agreements')
@@ -365,6 +378,13 @@ export async function uploadCompanySealAction(formData: FormData): Promise<{ suc
     return { error: `Failed to save company seal URL: ${updateError.message}` }
   }
 
+  schedulePcloudMirror({
+    buffer,
+    filename: filePath.split('/').pop() || `company-seal-${Date.now()}.${ext}`,
+    subfolder: 'Documents/Branding',
+    contentType: file.type,
+  })
+
   revalidatePath('/dashboard/settings')
   revalidatePath('/dashboard/agreements')
   return { success: true, url: publicUrl }
@@ -405,4 +425,62 @@ export async function removeCompanySealAction(): Promise<{ success?: boolean; er
   revalidatePath('/dashboard/settings')
   revalidatePath('/dashboard/agreements')
   return { success: true }
+}
+
+// =============================================
+// TEST PCLOUD CONNECTION & ROOT FOLDER CREATION
+// =============================================
+export async function testPcloudConnectionAction(): Promise<PcloudConnectionTestResult> {
+  const status = getPcloudConfigStatus()
+  try {
+    const supabase = await createClient()
+    const {
+      data: { user },
+    } = await supabase.auth.getUser()
+
+    if (!user) {
+      return {
+        ok: false,
+        authMode: status.authMode,
+        region: status.region,
+        baseUrl: status.baseUrl,
+        rootFolder: status.rootFolder,
+        folderCreated: false,
+        error: 'Not authenticated.',
+        testedAt: new Date().toISOString(),
+      }
+    }
+
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('role')
+      .eq('id', user.id)
+      .maybeSingle()
+
+    if (!profile || profile.role !== 'owner') {
+      return {
+        ok: false,
+        authMode: status.authMode,
+        region: status.region,
+        baseUrl: status.baseUrl,
+        rootFolder: status.rootFolder,
+        folderCreated: false,
+        error: 'Only an owner can test cloud backup connections.',
+        testedAt: new Date().toISOString(),
+      }
+    }
+
+    return await testPcloudConnection()
+  } catch (err: unknown) {
+    return {
+      ok: false,
+      authMode: status.authMode,
+      region: status.region,
+      baseUrl: status.baseUrl,
+      rootFolder: status.rootFolder,
+      folderCreated: false,
+      error: err instanceof Error ? err.message : 'Unexpected error while testing pCloud.',
+      testedAt: new Date().toISOString(),
+    }
+  }
 }

@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { revalidatePath } from 'next/cache'
 import { vehicleSchema, vehicleCategorySchema, inlineOwnerSchema } from '@/lib/validations/master-data'
+import { schedulePcloudMirror } from '@/lib/storage/pcloud-sync'
 import { z } from 'zod'
 
 type VehicleInput = z.infer<typeof vehicleSchema>
@@ -619,6 +620,13 @@ export async function uploadVehicleImage(formData: FormData) {
       await adminSupabase.storage.from('vehicle-images').remove([storagePath])
       return { success: false, error: `Database record failed: ${dbError.message}` }
     }
+
+    schedulePcloudMirror({
+      buffer,
+      filename: fileName,
+      subfolder: `Vehicles/${vehicleId}`,
+      contentType: file.type,
+    })
 
     await supabase.rpc('log_audit_action_internal', {
       p_action: 'UPLOAD_VEHICLE_IMAGE',

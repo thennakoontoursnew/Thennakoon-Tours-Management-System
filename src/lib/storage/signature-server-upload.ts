@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { schedulePcloudMirror } from './pcloud-sync'
 import {
   SIGNATURE_BUCKET,
   buildSignatureStoragePath,
@@ -74,6 +75,20 @@ export async function uploadSignatureFileOnServer({
     if (!urlData?.publicUrl) {
       return { success: false, error: 'Uploaded signature URL could not be generated.' }
     }
+
+    const mirrorSubfolder =
+      folder && ['owners', 'customers', 'staff', 'entities'].includes(folder)
+        ? `Signatures/${folder}`
+        : 'Signatures/entities'
+    const mirrorFilename =
+      storagePath.split('/').pop() || `${entityId || 'signature'}.${validation.ext}`
+
+    schedulePcloudMirror({
+      buffer,
+      filename: mirrorFilename,
+      subfolder: mirrorSubfolder,
+      contentType: validation.contentType,
+    })
 
     return { success: true, signatureUrl: urlData.publicUrl }
   } catch (err: unknown) {

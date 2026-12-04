@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { revalidatePath } from 'next/cache'
 import { driverSchema } from '@/lib/validations/master-data'
+import { schedulePcloudMirror } from '@/lib/storage/pcloud-sync'
 import { z } from 'zod'
 
 type DriverInput = z.infer<typeof driverSchema>
@@ -233,6 +234,13 @@ export async function uploadDriverDocument(formData: FormData) {
       await adminSupabase.storage.from('driver-documents').remove([storagePath])
       return { success: false, error: `Database insert failed: ${dbError.message}` }
     }
+
+    schedulePcloudMirror({
+      buffer,
+      filename: fileName,
+      subfolder: `Documents/Drivers/${driverId}`,
+      contentType: file.type,
+    })
 
     await supabase.rpc('log_audit_action_internal', {
       p_action: 'UPLOAD_DRIVER_DOCUMENT',

@@ -19,6 +19,10 @@ import {
 import { normalizeCommercialDocument } from '@/lib/documents/commercial-letterhead-utils'
 import { CommercialDocumentSheet } from '@/components/documents/commercial-document-sheet'
 import { generateQuotationPDF } from '@/lib/documents/quotation-pdf'
+import {
+  archiveBlobToPcloudInBackground,
+  archiveJsPdfInBackground,
+} from '@/lib/storage/pcloud-client-archive'
 import { buildWhatsAppQuotationUrl } from '@/lib/utils/formatters'
 import { toast } from '@/components/ui/app-toast'
 
@@ -99,9 +103,20 @@ export function QuotationPreviewClient({ quotationId }: { quotationId: string })
       document.body.appendChild(a)
       a.click()
       document.body.removeChild(a)
+      void fetch(pdfUrl)
+        .then((r) => r.blob())
+        .then((blob) =>
+          archiveBlobToPcloudInBackground({
+            blob,
+            filename,
+            category: 'Quotations',
+          })
+        )
+        .catch(() => {})
     } else {
       const pdfDoc = await generateQuotationPDF(bundle.quotation, bundle.companySettings)
       pdfDoc.save(filename)
+      archiveJsPdfInBackground(pdfDoc, { filename, category: 'Quotations' })
     }
     return filename
   }

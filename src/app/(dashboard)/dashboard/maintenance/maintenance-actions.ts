@@ -3,6 +3,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { revalidatePath } from 'next/cache'
+import { schedulePcloudMirror } from '@/lib/storage/pcloud-sync'
 
 export async function uploadInspectionPhotoAction(formData: FormData) {
   const supabase = await createClient()
@@ -48,6 +49,13 @@ export async function uploadInspectionPhotoAction(formData: FormData) {
   const {
     data: { publicUrl },
   } = storageClient.storage.from('vehicle-images').getPublicUrl(storagePath)
+
+  schedulePcloudMirror({
+    buffer,
+    filename: fileName,
+    subfolder: `Inspections/${vehicleId}`,
+    contentType: file.type,
+  })
 
   return {
     success: true,

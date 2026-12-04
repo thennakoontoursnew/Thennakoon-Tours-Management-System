@@ -4,6 +4,8 @@ import { RotateCcw } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
 import { CompanySettingsForm } from './company-settings-form'
 import { LetterheadManagementCard } from './letterhead-management-card'
+import { PcloudBackupCard } from './pcloud-backup-card'
+import { getPcloudConfigStatus } from '@/lib/storage/pcloud-sync'
 
 export const metadata = {
   title: 'Company & Numbering Settings — Thennakoon Tours Management System',
@@ -42,6 +44,8 @@ export default async function CompanySettingsPage() {
     .eq('document_type', 'invoice')
     .maybeSingle()
 
+  const pcloudStatus = getPcloudConfigStatus()
+
   return (
     <div className="space-y-8 max-w-4xl">
       {/* Page Header */}
@@ -76,6 +80,9 @@ export default async function CompanySettingsPage() {
 
       {/* Dynamic Letterhead Upload & Management Card */}
       <LetterheadManagementCard currentLetterheadUrl={settings?.letterhead_url} />
+
+      {/* pCloud Hybrid Cloud Backup & Sync Card */}
+      <PcloudBackupCard initialStatus={pcloudStatus} />
 
       {/* Company & Numbering Settings Form */}
       <CompanySettingsForm initialValues={settings} invoiceCounter={invoiceCounter} />

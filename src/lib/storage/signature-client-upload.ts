@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/client'
+import { archiveBlobToPcloudInBackground } from './pcloud-client-archive'
 import {
   SIGNATURE_BUCKET,
   type SignatureFolder,
@@ -50,6 +51,14 @@ export async function uploadSignatureFileClient(
           .from(SIGNATURE_BUCKET)
           .getPublicUrl(storagePath)
         if (urlData?.publicUrl) {
+          const mirrorFilename =
+            storagePath.split('/').pop() || file.name || `signature.${validation.ext}`
+          archiveBlobToPcloudInBackground({
+            blob: file,
+            filename: mirrorFilename,
+            subfolder: `Signatures/${options.entityFolder}`,
+            contentType: validation.contentType,
+          })
           return { success: true, signatureUrl: urlData.publicUrl }
         }
       }

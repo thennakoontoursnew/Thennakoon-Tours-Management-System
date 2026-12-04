@@ -22,6 +22,7 @@ import {
 } from 'lucide-react'
 import { createInvoice, updateInvoiceAction } from '../invoice-actions'
 import { generateCommercialInvoicePDF } from '@/lib/documents/invoice-pdf-commercial'
+import { archiveJsPdfInBackground } from '@/lib/storage/pcloud-client-archive'
 import { COMPANY_CONFIG } from '@/lib/company-config'
 import { calculateCommercialInvoiceFinancials, unwrapDeductionsRelation } from '@/lib/utils/relation-utils'
 import { SUPPORTED_CURRENCIES, CURRENCY_SYMBOLS, DEFAULT_EXCHANGE_RATES } from '@/lib/utils/formatters'
@@ -628,7 +629,9 @@ export function CreateInvoiceForm({
     try {
       const snap = getInvoiceDataSnapshot()
       const doc = await generateCommercialInvoicePDF(snap, companySettings)
-      doc.save(`${snap.invoice_number || 'INVOICE'}.pdf`)
+      const filename = `${snap.invoice_number || 'INVOICE'}.pdf`
+      doc.save(filename)
+      archiveJsPdfInBackground(doc, { filename, category: 'Invoices' })
     } catch (err) {
       console.error('Failed to download PDF:', err)
       alert('Could not download PDF.')
