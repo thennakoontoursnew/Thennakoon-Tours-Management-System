@@ -386,7 +386,7 @@ export const NAVIGATION_CONFIG: NavigationSection[] = [
   },
   {
     id: 'portals',
-    title: 'PORTALS',
+    title: 'SELF-SERVICE PORTALS',
     items: [
       {
         id: 'customer_portal',
@@ -396,6 +396,7 @@ export const NAVIGATION_CONFIG: NavigationSection[] = [
         sectionId: 'portals',
         requiredRoles: ALL_ROLES,
         enabled: true,
+        badge: 'Portal',
         keywords: ['portal', 'customer app', 'self service'],
       },
       {
@@ -406,6 +407,7 @@ export const NAVIGATION_CONFIG: NavigationSection[] = [
         sectionId: 'portals',
         requiredRoles: ['owner', 'admin', 'manager', 'operations_staff', 'driver', 'viewer'],
         enabled: true,
+        badge: 'Portal',
         keywords: ['driver app', 'mobile portal', 'duty roster'],
       },
       {
@@ -416,6 +418,7 @@ export const NAVIGATION_CONFIG: NavigationSection[] = [
         sectionId: 'portals',
         requiredRoles: ['owner', 'admin', 'manager'],
         enabled: true,
+        badge: 'Portal',
         keywords: ['owner portal', 'partner dashboard'],
       },
     ],

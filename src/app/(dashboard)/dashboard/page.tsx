@@ -24,6 +24,8 @@ import { RecentBookingsTable } from '@/components/dashboard/recent-bookings-tabl
 import { RecentActivityTimeline } from '@/components/dashboard/recent-activity-timeline'
 import { ManagementIntelligenceWidget } from '@/components/dashboard/management-intelligence-widget'
 import { DashboardSkeleton } from '@/components/dashboard/dashboard-skeleton'
+import { UpcomingTasksPopup } from '@/components/dashboard/upcoming-tasks-popup'
+import { getUpcomingActionTasks, type UpcomingTasksResult } from '@/lib/actions/upcoming-tasks-actions'
 import {
   TrendingUp,
   CalendarCheck,
@@ -92,6 +94,7 @@ export default async function DashboardPage() {
     alertsData,
     recentBookings,
     recentActivity,
+    upcomingTasks,
   ] = await Promise.all([
     getDashboardKPIs(headerData.role).catch((err) => {
       console.error('Error fetching KPIs:', err)
@@ -147,6 +150,29 @@ export default async function DashboardPage() {
       console.error('Error fetching recent activity:', err)
       return []
     }),
+
+    getUpcomingActionTasks().catch((err): UpcomingTasksResult => {
+      console.error('Error fetching upcoming action tasks:', err)
+      return {
+        tasks: [],
+        counts: {
+          total: 0,
+          critical: 0,
+          urgent: 0,
+          soon: 0,
+          upcoming: 0,
+          urgentOrCritical: 0,
+          handover: 0,
+          return: 0,
+          payment: 0,
+          agreement: 0,
+          lead: 0,
+          maintenance: 0,
+        },
+        todayColombo: '',
+        generatedAt: new Date().toISOString(),
+      }
+    }),
   ])
 
   const isFinanceAuthorized = ['owner', 'admin', 'manager', 'finance_staff'].includes(headerData.role)
@@ -154,6 +180,8 @@ export default async function DashboardPage() {
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-16">
+      <UpcomingTasksPopup initialData={upcomingTasks} />
+
       {/* 1. Header & Quick Actions */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>

@@ -2,11 +2,12 @@
 
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
-import { Menu, X, Bell, Calendar, Search, LogOut, Settings, ChevronDown, PenTool } from 'lucide-react'
+import { Menu, X, Calendar, Search, LogOut, Settings, ChevronDown, PenTool } from 'lucide-react'
 import { Sidebar } from './sidebar'
 import { Breadcrumbs } from './breadcrumbs'
 import { GlobalSearchModal } from './global-search-modal'
 import { ThemeSwitcher } from './theme-switcher'
+import { UpcomingTasksBell } from './upcoming-tasks-bell'
 import { logout } from '@/app/auth-actions'
 
 interface NavbarProps {
@@ -91,14 +92,8 @@ export function Navbar({ role, fullName, onLogout }: NavbarProps) {
           {/* 3-Mode Theme Switcher (Light | Medium | Dark) */}
           <ThemeSwitcher />
 
-          {/* Notification Button */}
-          <button
-            className="relative p-2 text-slate-500 hover:text-slate-950 dark:text-slate-400 dark:hover:text-slate-100 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors"
-            title="System Notifications"
-          >
-            <Bell size={18} />
-            <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-amber-500 rounded-full ring-2 ring-white dark:ring-slate-900"></span>
-          </button>
+          {/* Next Tasks & Action Reminders Notification Bell */}
+          <UpcomingTasksBell />
 
           {/* User Profile & Menu Dropdown */}
           <div className="relative">
