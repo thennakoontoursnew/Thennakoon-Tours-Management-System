@@ -61,16 +61,53 @@ const companySettingsFormSchema = z.object({
   sms_api_key: optionalTrimmedText,
 })
 
-function readFormField(formData: FormData, key: string): string | null {
-  const value = formData.get(key)
-  return typeof value === 'string' ? value : null
+export type CompanySettingsInput = FormData | Record<string, unknown>
+
+function isFormDataInput(input: CompanySettingsInput): input is FormData {
+  return typeof FormData !== 'undefined' && input instanceof FormData
+}
+
+function readRawField(input: CompanySettingsInput, key: string): unknown {
+  if (isFormDataInput(input)) {
+    return input.get(key)
+  }
+  return input && typeof input === 'object' ? input[key] : null
+}
+
+function readInputField(input: CompanySettingsInput, key: string): string | null {
+  const value = readRawField(input, key)
+  if (typeof value === 'string') return value
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value)
+  return null
+}
+
+function readBooleanField(input: CompanySettingsInput, key: string): boolean {
+  const value = readRawField(input, key)
+  if (typeof value === 'boolean') return value
+  if (typeof value === 'string') {
+    const normalized = value.trim().toLowerCase()
+    return normalized === 'on' || normalized === 'true' || normalized === '1'
+  }
+  return false
+}
+
+function normalizeExchangeRates(
+  rawRates: Record<string, unknown>
+): Record<string, number> {
+  return {
+    LKR: Number(rawRates.LKR) || 1,
+    USD: Number(rawRates.USD) || 300,
+    EUR: Number(rawRates.EUR) || 325,
+    GBP: Number(rawRates.GBP) || 380,
+    AUD: Number(rawRates.AUD) || 195,
+  }
 }
 
 // =============================================
-// SAVE COMPANY SETTINGS (FORM DATA HANDLER)
+// SAVE COMPANY SETTINGS (FORM DATA OR JSON HANDLER)
 // =============================================
 export async function saveCompanySettings(
-  formData: FormData
+  input: CompanySettingsInput
 ): Promise<{ success: boolean; error?: string }> {
   try {
     const supabase = await createClient()
@@ -84,28 +121,28 @@ export async function saveCompanySettings(
     }
 
     const parsed = companySettingsFormSchema.safeParse({
-      company_name: readFormField(formData, 'company_name'),
-      address: readFormField(formData, 'address'),
-      phone_primary: readFormField(formData, 'phone_primary'),
-      phone_secondary: readFormField(formData, 'phone_secondary'),
-      whatsapp_number: readFormField(formData, 'whatsapp_number'),
-      fleet_manager_whatsapp: readFormField(formData, 'fleet_manager_whatsapp'),
-      email: readFormField(formData, 'email'),
-      website: readFormField(formData, 'website'),
-      currency: readFormField(formData, 'currency'),
-      timezone: readFormField(formData, 'timezone'),
-      quotation_prefix: readFormField(formData, 'quotation_prefix'),
-      invoice_prefix: readFormField(formData, 'invoice_prefix'),
-      receipt_prefix: readFormField(formData, 'receipt_prefix'),
-      default_invoice_terms: readFormField(formData, 'default_invoice_terms'),
-      default_special_notes: readFormField(formData, 'default_special_notes'),
-      signature_url: readFormField(formData, 'signature_url'),
-      company_seal_url: readFormField(formData, 'company_seal_url'),
-      sms_gateway_enabled: readFormField(formData, 'sms_gateway_enabled') === 'on',
-      sms_gateway_provider: readFormField(formData, 'sms_gateway_provider'),
-      sms_sender_id: readFormField(formData, 'sms_sender_id'),
-      sms_api_url: readFormField(formData, 'sms_api_url'),
-      sms_api_key: readFormField(formData, 'sms_api_key'),
+      company_name: readInputField(input, 'company_name'),
+      address: readInputField(input, 'address'),
+      phone_primary: readInputField(input, 'phone_primary'),
+      phone_secondary: readInputField(input, 'phone_secondary'),
+      whatsapp_number: readInputField(input, 'whatsapp_number'),
+      fleet_manager_whatsapp: readInputField(input, 'fleet_manager_whatsapp'),
+      email: readInputField(input, 'email'),
+      website: readInputField(input, 'website'),
+      currency: readInputField(input, 'currency'),
+      timezone: readInputField(input, 'timezone'),
+      quotation_prefix: readInputField(input, 'quotation_prefix'),
+      invoice_prefix: readInputField(input, 'invoice_prefix'),
+      receipt_prefix: readInputField(input, 'receipt_prefix'),
+      default_invoice_terms: readInputField(input, 'default_invoice_terms'),
+      default_special_notes: readInputField(input, 'default_special_notes'),
+      signature_url: readInputField(input, 'signature_url'),
+      company_seal_url: readInputField(input, 'company_seal_url'),
+      sms_gateway_enabled: readBooleanField(input, 'sms_gateway_enabled'),
+      sms_gateway_provider: readInputField(input, 'sms_gateway_provider'),
+      sms_sender_id: readInputField(input, 'sms_sender_id'),
+      sms_api_url: readInputField(input, 'sms_api_url'),
+      sms_api_key: readInputField(input, 'sms_api_key'),
     })
 
     if (!parsed.success) {
@@ -115,7 +152,7 @@ export async function saveCompanySettings(
       }
     }
 
-    const rawExchangeRates = readFormField(formData, 'default_exchange_rates')
+    const rawExchangeRates = readRawField(input, 'default_exchange_rates')
     let defaultExchangeRates: Record<string, number> = {
       LKR: 1,
       USD: 300,
@@ -123,26 +160,28 @@ export async function saveCompanySettings(
       GBP: 380,
       AUD: 195,
     }
-    if (rawExchangeRates) {
+    if (
+      rawExchangeRates &&
+      typeof rawExchangeRates === 'object' &&
+      !Array.isArray(rawExchangeRates)
+    ) {
+      defaultExchangeRates = normalizeExchangeRates(
+        rawExchangeRates as Record<string, unknown>
+      )
+    } else if (typeof rawExchangeRates === 'string' && rawExchangeRates.trim().length > 0) {
       try {
         const jsonRates = JSON.parse(rawExchangeRates) as Record<string, unknown>
-        if (jsonRates && typeof jsonRates === 'object') {
-          defaultExchangeRates = {
-            LKR: Number(jsonRates.LKR) || 1,
-            USD: Number(jsonRates.USD) || 300,
-            EUR: Number(jsonRates.EUR) || 325,
-            GBP: Number(jsonRates.GBP) || 380,
-            AUD: Number(jsonRates.AUD) || 195,
-          }
+        if (jsonRates && typeof jsonRates === 'object' && !Array.isArray(jsonRates)) {
+          defaultExchangeRates = normalizeExchangeRates(jsonRates)
         }
       } catch {
         // Ignore malformed optional exchange rates JSON and use field fallbacks
       }
     } else {
-      const usd = Number(readFormField(formData, 'rate_usd')) || 300
-      const eur = Number(readFormField(formData, 'rate_eur')) || 325
-      const gbp = Number(readFormField(formData, 'rate_gbp')) || 380
-      const aud = Number(readFormField(formData, 'rate_aud')) || 195
+      const usd = Number(readInputField(input, 'rate_usd')) || 300
+      const eur = Number(readInputField(input, 'rate_eur')) || 325
+      const gbp = Number(readInputField(input, 'rate_gbp')) || 380
+      const aud = Number(readInputField(input, 'rate_aud')) || 195
       defaultExchangeRates = { LKR: 1, USD: usd, EUR: eur, GBP: gbp, AUD: aud }
     }
 
@@ -238,9 +277,9 @@ export async function saveCompanySettings(
 }
 
 export async function updateCompanySettingsAction(
-  formData: FormData
+  input: CompanySettingsInput
 ): Promise<{ success: boolean; error?: string }> {
-  return await saveCompanySettings(formData)
+  return await saveCompanySettings(input)
 }
 
 // =============================================

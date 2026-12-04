@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { saveCompanySettings, uploadCompanySealAction, removeCompanySealAction } from './settings-actions'
+import { uploadCompanySealAction, removeCompanySealAction } from './settings-actions'
 import { Loader2, Save, CheckCircle, Hash, Upload, AlertCircle, Stamp } from 'lucide-react'
 import { COMPANY_CONFIG } from '@/lib/company-config'
 
@@ -167,24 +167,62 @@ export function CompanySettingsForm({ initialValues, invoiceCounter }: CompanySe
     setSaved(false)
 
     const formData = new FormData(e.currentTarget)
+    const getString = (key: string) => {
+      const value = formData.get(key)
+      return typeof value === 'string' ? value : ''
+    }
+
+    const payload = {
+      company_name: getString('company_name'),
+      address: getString('address'),
+      phone_primary: getString('phone_primary'),
+      phone_secondary: getString('phone_secondary'),
+      whatsapp_number: getString('whatsapp_number'),
+      fleet_manager_whatsapp: getString('fleet_manager_whatsapp'),
+      email: getString('email'),
+      website: getString('website'),
+      currency: getString('currency'),
+      timezone: getString('timezone'),
+      quotation_prefix: getString('quotation_prefix'),
+      invoice_prefix: getString('invoice_prefix'),
+      receipt_prefix: getString('receipt_prefix'),
+      default_invoice_terms: getString('default_invoice_terms'),
+      default_special_notes: getString('default_special_notes'),
+      signature_url: signatureUrl || null,
+      company_seal_url: companySealUrl || null,
+      rate_usd: getString('rate_usd'),
+      rate_eur: getString('rate_eur'),
+      rate_gbp: getString('rate_gbp'),
+      rate_aud: getString('rate_aud'),
+      sms_gateway_enabled: formData.get('sms_gateway_enabled') === 'on',
+      sms_gateway_provider: getString('sms_gateway_provider'),
+      sms_sender_id: getString('sms_sender_id'),
+      sms_api_url: getString('sms_api_url'),
+      sms_api_key: getString('sms_api_key'),
+    }
+
     try {
-      const result = await saveCompanySettings(formData)
-      if (result?.success) {
-        setSaved(true)
-        router.refresh()
-        setTimeout(() => setSaved(false), 3000)
-      } else {
-        setError(result?.error || 'Failed to save settings.')
+      const response = await fetch('/api/settings/company', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+
+      const data = (await response.json().catch(() => null)) as {
+        success?: boolean
+        error?: string
+      } | null
+
+      if (!response.ok || !data?.success) {
+        setError(data?.error || `Failed to save settings (HTTP ${response.status}).`)
+        return
       }
+
+      setSaved(true)
+      router.refresh()
+      setTimeout(() => setSaved(false), 3000)
     } catch (err: unknown) {
-      const rawMsg = err instanceof Error ? err.message : 'An unexpected error occurred.'
-      if (/Server Components render|Failed to find Server Action/i.test(rawMsg)) {
-        setError(
-          'A newer version of Settings was deployed. Please refresh the page (Ctrl+F5) and click Save Settings again.'
-        )
-      } else {
-        setError(rawMsg)
-      }
+      setError(err instanceof Error ? err.message : 'An unexpected error occurred while saving settings.')
     } finally {
       setLoading(false)
     }
