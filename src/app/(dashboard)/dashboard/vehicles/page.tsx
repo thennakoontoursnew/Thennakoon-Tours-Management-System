@@ -1,6 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
 import Link from 'next/link'
-import { Plus, Archive, Car } from 'lucide-react'
+import { Plus, Archive } from 'lucide-react'
 import { getFleetSummaryKPIs } from '@/lib/fleet/fleet-service'
 import { VehiclesClientTable } from './vehicles-client-table'
 import { reconcilePendingOnboardingVehiclesAction, reconcileMissingVehicleOwnersAction } from '../maintenance/maintenance-actions'
@@ -18,40 +18,35 @@ interface PageProps {
 
 export default async function VehiclesPage({ searchParams }: PageProps) {
   const params = await searchParams
-  const search = params.search || ''
-  const categoryFilter = params.category || 'all'
-  const statusFilter = params.status || 'all'
-  const transmissionFilter = params.transmission || 'all'
-  const fuelFilter = params.fuel || 'all'
-  const page = parseInt(params.page || '1', 10)
-  const pageSize = 12
 
   const supabase = await createClient()
 
-  // One-time auto-reconciliation of stuck onboarding vehicles and unlinked owners
-  try {
-    await reconcilePendingOnboardingVehiclesAction()
-    await reconcileMissingVehicleOwnersAction()
-  } catch (_) {}
-  const { data: { user } } = await supabase.auth.getUser()
+  // Run auth + lightweight onboarding reconciliation in parallel
+  const [authRes] = await Promise.all([
+    supabase.auth.getUser(),
+    reconcilePendingOnboardingVehiclesAction().catch(() => null),
+    reconcileMissingVehicleOwnersAction().catch(() => null),
+  ])
+  const user = authRes.data.user
 
-  const { data: profile } = await supabase.from('profiles').select('role').eq('id', user?.id).maybeSingle()
+  const [profileRes, kpis, categoriesRes, vehiclesRes] = await Promise.all([
+    user
+      ? supabase.from('profiles').select('role').eq('id', user.id).maybeSingle()
+      : Promise.resolve({ data: null }),
+    getFleetSummaryKPIs(supabase),
+    supabase.from('vehicle_categories').select('id, name').order('name'),
+    supabase
+      .from('vehicles')
+      .select('*, vehicle_categories(name), vehicle_images(public_url, is_primary), owner:vehicle_owners(id, full_name, mobile, whatsapp)')
+      .eq('is_archived', false)
+      .order('created_at', { ascending: false }),
+  ])
 
+  const profile = profileRes.data
   const canCreate = ['owner', 'manager', 'operations_staff'].includes(profile?.role || '')
   const canArchive = ['owner', 'manager'].includes(profile?.role || '')
-
-  // Fetch Fleet KPI Summary passing supabase client
-  const kpis = await getFleetSummaryKPIs(supabase)
-
-  // Fetch Categories for filter dropdown
-  const { data: categories } = await supabase.from('vehicle_categories').select('id, name').order('name')
-
-  // Build query
-  const { data: vehicles } = await supabase
-    .from('vehicles')
-    .select('*, vehicle_categories(name), vehicle_images(public_url, is_primary), owner:vehicle_owners(id, full_name, mobile, whatsapp)')
-    .eq('is_archived', false)
-    .order('created_at', { ascending: false })
+  const categories = categoriesRes.data
+  const vehicles = vehiclesRes.data
 
   return (
     <div className="space-y-6">

@@ -42,6 +42,16 @@ export const metadata = {
   title: 'Executive & Operations Dashboard — Thennakoon Tours',
 }
 
+function getForecastWindowDates() {
+  const today = new Date()
+  const future = new Date(today)
+  future.setUTCDate(future.getUTCDate() + 30)
+  return {
+    todayStr: today.toISOString().slice(0, 10),
+    d30Future: future.toISOString().slice(0, 10),
+  }
+}
+
 async function ManagementIntelligenceSection({ criticalAlertCount }: { criticalAlertCount: number }) {
   const supabase = await createClient()
   const aiData = await getSanitizedContextForPeriod(supabase, 'this_month').catch(() => null)
@@ -49,8 +59,7 @@ async function ManagementIntelligenceSection({ criticalAlertCount }: { criticalA
   const brief = sanitizedContext ? generateDeterministicExecutiveBrief(sanitizedContext, aiData.comparisons) : null
   const topInsights = brief?.recommendedActions || []
 
-  const todayStr = new Date().toISOString().slice(0, 10)
-  const d30Future = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+  const { todayStr, d30Future } = getForecastWindowDates()
 
   const forecast30d = sanitizedContext
     ? calculateDeterministicForecast({
@@ -81,11 +90,11 @@ export default async function DashboardPage() {
     data: { user },
   } = await supabase.auth.getUser()
 
-  // Fetch Header Data
-  const headerData = await getDashboardHeaderData(user?.id)
+  // Fetch Header + All Dashboard Data in parallel (avoid waterfall roundtrip)
+  const headerPromise = getDashboardHeaderData(user?.id)
 
-  // Safe Isolated Data Fetching (Only essential operational and KPI promises)
   const [
+    headerData,
     kpis,
     revenueData,
     fleetData,
@@ -96,22 +105,26 @@ export default async function DashboardPage() {
     recentActivity,
     upcomingTasks,
   ] = await Promise.all([
-    getDashboardKPIs(headerData.role).catch((err) => {
-      console.error('Error fetching KPIs:', err)
-      return {
-        totalRevenue: 0,
-        monthRevenue: 0,
-        revenueGrowthPct: null,
-        activeBookingsCount: 0,
-        todayPickupsCount: 0,
-        availableVehiclesCount: 0,
-        totalFleetCount: 0,
-        outstandingBalance: 0,
-        overdueBalance: 0,
-        totalCustomersCount: 0,
-        activeDriversCount: 0,
-      }
-    }),
+    headerPromise,
+
+    headerPromise.then((hdr) =>
+      getDashboardKPIs(hdr.role).catch((err) => {
+        console.error('Error fetching KPIs:', err)
+        return {
+          totalRevenue: 0,
+          monthRevenue: 0,
+          revenueGrowthPct: null,
+          activeBookingsCount: 0,
+          todayPickupsCount: 0,
+          availableVehiclesCount: 0,
+          totalFleetCount: 0,
+          outstandingBalance: 0,
+          overdueBalance: 0,
+          totalCustomersCount: 0,
+          activeDriversCount: 0,
+        }
+      })
+    ),
 
     getRevenueSeries('30d').catch((err) => {
       console.error('Error fetching revenue series:', err)
@@ -176,7 +189,7 @@ export default async function DashboardPage() {
   ])
 
   const isFinanceAuthorized = ['owner', 'admin', 'manager', 'finance_staff'].includes(headerData.role)
-  const criticalCount = (alertsData || []).filter((a: any) => a.severity === 'high' || a.severity === 'critical').length
+  const criticalCount = (alertsData || []).filter((a) => a.priority === 'critical').length
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-16">

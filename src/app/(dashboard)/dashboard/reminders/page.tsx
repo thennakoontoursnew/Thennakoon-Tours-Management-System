@@ -17,13 +17,14 @@ export default async function RemindersPage({ searchParams }: PageProps) {
   // Trigger automated scanning for Vehicle Compliance, Agreements, Maintenance, Invoices & Leads
   await syncSystemReminders(supabase)
 
-  const kpis = await getReminderCenterSummary(supabase)
-
   let query = supabase.from('reminders').select('*').order('due_at', { ascending: true })
   if (status && status !== 'all') query = query.eq('status', status)
   if (type && type !== 'all') query = query.eq('reminder_type', type)
 
-  const { data: reminders } = await query
+  const [kpis, { data: reminders }] = await Promise.all([
+    getReminderCenterSummary(supabase),
+    query,
+  ])
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto pb-12">

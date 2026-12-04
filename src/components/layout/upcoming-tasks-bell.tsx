@@ -50,17 +50,46 @@ function getCategoryIcon(category: UpcomingTaskCategory) {
   }
 }
 
+const TASKS_CACHE_TTL_MS = 45_000
+let cachedTasksResult: UpcomingTasksResult | null = null
+let cachedTasksFetchedAt = 0
+let inFlightTasksPromise: Promise<UpcomingTasksResult> | null = null
+
+function getCachedTasksSnapshot(): UpcomingTasksResult | null {
+  return cachedTasksResult
+}
+
+async function fetchUpcomingTasksCached(forceRefresh = false): Promise<UpcomingTasksResult> {
+  const isFresh = cachedTasksResult && Date.now() - cachedTasksFetchedAt <= TASKS_CACHE_TTL_MS
+  if (!forceRefresh && isFresh && cachedTasksResult) {
+    return cachedTasksResult
+  }
+  if (inFlightTasksPromise) {
+    return inFlightTasksPromise
+  }
+  inFlightTasksPromise = getUpcomingActionTasks()
+    .then((res) => {
+      cachedTasksResult = res
+      cachedTasksFetchedAt = Date.now()
+      return res
+    })
+    .finally(() => {
+      inFlightTasksPromise = null
+    })
+  return inFlightTasksPromise
+}
+
 export function UpcomingTasksBell() {
   const [open, setOpen] = useState(false)
-  const [data, setData] = useState<UpcomingTasksResult | null>(null)
+  const [data, setData] = useState<UpcomingTasksResult | null>(() => getCachedTasksSnapshot())
   const [loading, setLoading] = useState(false)
   const [tab, setTab] = useState<FilterTab>('all')
   const containerRef = useRef<HTMLDivElement>(null)
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (force = true) => {
     setLoading(true)
     try {
-      const res = await getUpcomingActionTasks()
+      const res = await fetchUpcomingTasksCached(force)
       setData(res)
     } catch (err) {
       console.error('Failed to load upcoming action tasks:', err)
@@ -71,17 +100,34 @@ export function UpcomingTasksBell() {
 
   useEffect(() => {
     let active = true
-    async function initialLoad() {
-      try {
-        const res = await getUpcomingActionTasks()
-        if (active) setData(res)
-      } catch (err) {
-        console.error('Initial upcoming tasks load failed:', err)
+    const runFetch = () => {
+      fetchUpcomingTasksCached(false)
+        .then((res) => {
+          if (active) setData(res)
+        })
+        .catch((err) => {
+          console.error('Initial upcoming tasks load failed:', err)
+        })
+    }
+
+    const win = typeof window !== 'undefined' ? window : null
+    if (win && 'requestIdleCallback' in win) {
+      const idleId = (win as Window & { requestIdleCallback: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback(
+        runFetch,
+        { timeout: 1200 }
+      )
+      return () => {
+        active = false
+        if ('cancelIdleCallback' in win) {
+          (win as Window & { cancelIdleCallback: (id: number) => void }).cancelIdleCallback(idleId)
+        }
       }
     }
-    initialLoad()
+
+    const timerId = setTimeout(runFetch, 250)
     return () => {
       active = false
+      clearTimeout(timerId)
     }
   }, [])
 

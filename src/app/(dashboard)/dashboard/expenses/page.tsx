@@ -25,9 +25,6 @@ export default async function ExpensesPage({ searchParams }: PageProps) {
 
   const supabase = await createClient()
 
-  // Fetch Finance Summary KPIs
-  const kpis = await getFinanceSummaryKPIs(supabase, 'this_month')
-
   // Build query
   let query = supabase
     .from('expenses')
@@ -40,7 +37,10 @@ export default async function ExpensesPage({ searchParams }: PageProps) {
 
   if (categoryFilter !== 'all') query = query.eq('category', categoryFilter)
 
-  const { data: expenses } = await query
+  const [kpis, { data: expenses }] = await Promise.all([
+    getFinanceSummaryKPIs(supabase, 'this_month'),
+    query,
+  ])
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto pb-12">

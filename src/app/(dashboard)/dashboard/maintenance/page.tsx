@@ -1,6 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
 import Link from 'next/link'
-import { Wrench, Calendar, AlertTriangle, CheckCircle, ShieldAlert, ClipboardCheck } from 'lucide-react'
+import { ClipboardCheck } from 'lucide-react'
 import { getMaintenanceCenterSummary } from '@/lib/maintenance/maintenance-service'
 import { MaintenanceClientWrapper } from './maintenance-client-wrapper'
 
@@ -16,16 +16,7 @@ export default async function MaintenancePage({ searchParams }: PageProps) {
   const { status } = await searchParams
   const supabase = await createClient()
 
-  // Fetch Summary KPIs
-  const kpis = await getMaintenanceCenterSummary(supabase)
-
-  // Fetch Vehicles list for modal
-  const { data: vehicles } = await supabase
-    .from('vehicles')
-    .select('id, vehicle_code, vehicle_name, registration_number')
-    .eq('is_archived', false)
-
-  // Fetch Maintenance Tasks
+  // Build Maintenance Tasks query
   let query = supabase
     .from('maintenance_tasks')
     .select('*, vehicle:vehicles(vehicle_name, registration_number)')
@@ -35,7 +26,14 @@ export default async function MaintenancePage({ searchParams }: PageProps) {
     query = query.eq('status', status)
   }
 
-  const { data: tasks } = await query
+  const [kpis, { data: vehicles }, { data: tasks }] = await Promise.all([
+    getMaintenanceCenterSummary(supabase),
+    supabase
+      .from('vehicles')
+      .select('id, vehicle_code, vehicle_name, registration_number')
+      .eq('is_archived', false),
+    query,
+  ])
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto pb-12">

@@ -24,6 +24,7 @@ export function Sidebar({ role, fullName, onLogout }: SidebarProps) {
     }
   }
   const pathname = usePathname()
+  const [navTarget, setNavTarget] = useState<{ href: string; fromPathname: string } | null>(null)
   const [isCollapsed, setIsCollapsed] = useState(() => {
     if (typeof window !== 'undefined') {
       return localStorage.getItem('sidebar_collapsed') === 'true'
@@ -97,11 +98,20 @@ export function Sidebar({ role, fullName, onLogout }: SidebarProps) {
             )}
             <div className="space-y-0.5">
               {section.items.map((item: NavigationItem) => {
-                const isActive = pathname === item.href || (item.href !== '/dashboard' && pathname.startsWith(item.href))
+                const hasPendingNav = Boolean(navTarget && navTarget.fromPathname === pathname)
+                const isActive = hasPendingNav
+                  ? navTarget?.href === item.href
+                  : pathname === item.href || (item.href !== '/dashboard' && pathname.startsWith(item.href))
                 return (
                   <Link
                     key={item.id}
                     href={item.href}
+                    prefetch={true}
+                    onClick={() => {
+                      if (item.href !== pathname) {
+                        setNavTarget({ href: item.href, fromPathname: pathname })
+                      }
+                    }}
                     className={cn(
                       'flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all group relative',
                       isActive

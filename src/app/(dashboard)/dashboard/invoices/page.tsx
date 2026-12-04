@@ -19,9 +19,6 @@ export default async function InvoicesPage({ searchParams }: PageProps) {
   const { q, status } = await searchParams
   const supabase = await createClient()
 
-  // Fetch Authoritative Finance Summary KPIs
-  const kpis = await getFinanceSummaryKPIs(supabase, 'all')
-
   let query = supabase
     .from('invoices')
     .select(
@@ -38,7 +35,10 @@ export default async function InvoicesPage({ searchParams }: PageProps) {
     }
   }
 
-  const { data: rawInvoices } = await query
+  const [kpis, { data: rawInvoices }] = await Promise.all([
+    getFinanceSummaryKPIs(supabase, 'all'),
+    query,
+  ])
   const invoiceRows = (rawInvoices || []) as InvoiceListRow[]
 
   const normalizedQuery = (q || '').trim().toLowerCase()
