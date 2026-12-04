@@ -12,7 +12,10 @@ import {
   getCompanySettingsAction,
 } from '../invoices/finance-actions'
 import { generateExpenseVoucherPDF, ExpenseVoucherData } from '@/lib/documents/expense-voucher-pdf'
-import { archiveBlobToPcloudInBackground } from '@/lib/storage/pcloud-client-archive'
+import {
+  archiveBlobToPcloudInBackground,
+  buildPcloudPdfFilename,
+} from '@/lib/storage/pcloud-client-archive'
 import { toast } from '@/components/ui/app-toast'
 
 interface ExpensesClientWrapperProps {
@@ -121,11 +124,15 @@ export function ExpensesClientWrapper({
 
       const pdfDoc = await generateExpenseVoucherPDF(voucherData, companySettings)
       const pdfBlob = pdfDoc.output('blob')
-      const archiveName = `${voucherData.voucher_number || voucherData.expense_number || `VOUCHER-${expenseId.slice(0, 8)}`}.pdf`
+      const archiveName = buildPcloudPdfFilename(
+        'Voucher',
+        voucherData.voucher_number || voucherData.expense_number,
+        expenseId
+      )
       archiveBlobToPcloudInBackground({
         blob: pdfBlob,
         filename: archiveName,
-        category: 'Owner_Vouchers',
+        category: 'Vouchers',
       })
       const blobUrl = URL.createObjectURL(pdfBlob)
       window.open(blobUrl, '_blank')

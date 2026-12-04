@@ -10,6 +10,11 @@ import { normalizeCommercialDocument } from '@/lib/documents/commercial-letterhe
 import { CommercialDocumentSheet } from '@/components/documents/commercial-document-sheet'
 import { generateInvoicePDF } from '@/lib/documents/invoice-pdf'
 import {
+  archiveBlobToPcloudInBackground,
+  archiveJsPdfInBackground,
+  buildPcloudPdfFilename,
+} from '@/lib/storage/pcloud-client-archive'
+import {
   ArrowLeft,
   Download,
   Loader2,
@@ -96,6 +101,11 @@ export default function InvoicePreviewPage({ params }: PageProps) {
       const cleanDocNum =
         bundle.invoice.invoice_number || `INVOICE-${bundle.invoice.id.slice(0, 8)}`
       const filename = `${cleanDocNum}.pdf`
+      const archiveFilename = buildPcloudPdfFilename(
+        'Invoice',
+        String(cleanDocNum),
+        bundle.invoice.id
+      )
       if (pdfBlobUrl) {
         const a = document.createElement('a')
         a.href = pdfBlobUrl
@@ -103,12 +113,23 @@ export default function InvoicePreviewPage({ params }: PageProps) {
         document.body.appendChild(a)
         a.click()
         document.body.removeChild(a)
+        void fetch(pdfBlobUrl)
+          .then((r) => r.blob())
+          .then((blob) =>
+            archiveBlobToPcloudInBackground({
+              blob,
+              filename: archiveFilename,
+              category: 'Invoices',
+            })
+          )
+          .catch(() => {})
       } else {
         const pdfDoc = await generateInvoicePDF(
           bundle.invoice,
           bundle.companySettings || undefined
         )
         pdfDoc.save(filename)
+        archiveJsPdfInBackground(pdfDoc, { filename: archiveFilename, category: 'Invoices' })
       }
       toast.success(`Downloaded ${filename}`)
     } catch (err: unknown) {

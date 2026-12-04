@@ -10,7 +10,10 @@ import {
 } from '@/lib/documents/extension-letter-pdf'
 import { ExtensionLetterContentRenderer } from '@/components/agreements/extension-letter-content-renderer'
 import { resolveExtensionSnapshotDisplay } from '@/lib/agreements/extension-template-renderer'
-import { archiveJsPdfInBackground } from '@/lib/storage/pcloud-client-archive'
+import {
+  archiveJsPdfInBackground,
+  buildPcloudPdfFilename,
+} from '@/lib/storage/pcloud-client-archive'
 
 interface ExtensionLetterPreviewClientProps {
   extension: any
@@ -70,7 +73,16 @@ export function ExtensionLetterPreviewClient({
     try {
       const doc = await generateExtensionLetterPDF(extension, companySettings, parentAgreement)
       doc.save(pdfFilename)
-      archiveJsPdfInBackground(doc, { filename: pdfFilename, category: 'Agreements' })
+      archiveJsPdfInBackground(doc, {
+        filename: buildPcloudPdfFilename(
+          'Extension',
+          typeof extension?.extension_number === 'string'
+            ? extension.extension_number
+            : pdfFilename,
+          extension?.id ? String(extension.id) : null
+        ),
+        category: isOwner ? 'Agreements/Owner' : 'Agreements/User',
+      })
     } catch (err) {
       console.error('Failed to generate extension PDF:', err)
       window.print()

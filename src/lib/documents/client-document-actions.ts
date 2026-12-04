@@ -3,7 +3,10 @@
 import { createClient } from '@/lib/supabase/client'
 import { generateInvoicePDF } from '@/lib/documents/invoice-pdf'
 import { generateReceiptPDF } from '@/lib/documents/receipt-pdf'
-import { archiveJsPdfInBackground } from '@/lib/storage/pcloud-client-archive'
+import {
+  archiveJsPdfInBackground,
+  buildPcloudPdfFilename,
+} from '@/lib/storage/pcloud-client-archive'
 
 export interface FullInvoiceItemRecord {
   id?: string
@@ -284,7 +287,10 @@ export async function downloadCommercialInvoicePdfById(
   const filename = `${cleanNum}.pdf`
   const pdfDoc = await generateInvoicePDF(bundle.invoice, bundle.companySettings || undefined)
   pdfDoc.save(filename)
-  archiveJsPdfInBackground(pdfDoc, { filename, category: 'Invoices' })
+  archiveJsPdfInBackground(pdfDoc, {
+    filename: buildPcloudPdfFilename('Invoice', cleanNum, invoiceId),
+    category: 'Invoices',
+  })
   return { filename }
 }
 
@@ -373,6 +379,13 @@ export async function downloadReceiptPdfById(receiptId: string): Promise<{ filen
   })
   const pdfDoc = await generateReceiptPDF(fullReceiptData, settings || undefined)
   pdfDoc.save(filename)
-  archiveJsPdfInBackground(pdfDoc, { filename, category: 'Receipts' })
+  archiveJsPdfInBackground(pdfDoc, {
+    filename: buildPcloudPdfFilename(
+      'Receipt',
+      typeof r.receipt_number === 'string' ? r.receipt_number : filename,
+      receiptId
+    ),
+    category: 'Receipts',
+  })
   return { filename }
 }

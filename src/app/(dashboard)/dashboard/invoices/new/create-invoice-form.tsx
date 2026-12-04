@@ -22,7 +22,10 @@ import {
 } from 'lucide-react'
 import { createInvoice, updateInvoiceAction } from '../invoice-actions'
 import { generateCommercialInvoicePDF } from '@/lib/documents/invoice-pdf-commercial'
-import { archiveJsPdfInBackground } from '@/lib/storage/pcloud-client-archive'
+import {
+  archiveJsPdfInBackground,
+  buildPcloudPdfFilename,
+} from '@/lib/storage/pcloud-client-archive'
 import { COMPANY_CONFIG } from '@/lib/company-config'
 import { calculateCommercialInvoiceFinancials, unwrapDeductionsRelation } from '@/lib/utils/relation-utils'
 import { SUPPORTED_CURRENCIES, CURRENCY_SYMBOLS, DEFAULT_EXCHANGE_RATES } from '@/lib/utils/formatters'
@@ -631,7 +634,14 @@ export function CreateInvoiceForm({
       const doc = await generateCommercialInvoicePDF(snap, companySettings)
       const filename = `${snap.invoice_number || 'INVOICE'}.pdf`
       doc.save(filename)
-      archiveJsPdfInBackground(doc, { filename, category: 'Invoices' })
+      archiveJsPdfInBackground(doc, {
+        filename: buildPcloudPdfFilename(
+          'Invoice',
+          snap.invoice_number,
+          initialInvoice?.id ? String(initialInvoice.id) : null
+        ),
+        category: 'Invoices',
+      })
     } catch (err) {
       console.error('Failed to download PDF:', err)
       alert('Could not download PDF.')
@@ -737,6 +747,24 @@ export function CreateInvoiceForm({
         setLoading(false)
         return
       }
+
+      const savedInvoiceNo =
+        'invoiceNumber' in res && typeof res.invoiceNumber === 'string'
+          ? res.invoiceNumber
+          : undefined
+      const savedSnap = {
+        ...getInvoiceDataSnapshot(),
+        id: res.invoiceId,
+        invoice_number: savedInvoiceNo || getInvoiceDataSnapshot().invoice_number,
+      }
+      void generateCommercialInvoicePDF(savedSnap, companySettings)
+        .then((pdfDoc) =>
+          archiveJsPdfInBackground(pdfDoc, {
+            filename: buildPcloudPdfFilename('Invoice', savedSnap.invoice_number, res.invoiceId),
+            category: 'Invoices',
+          })
+        )
+        .catch(() => {})
 
       router.push(`/dashboard/invoices/${res.invoiceId}`)
     } catch (err: unknown) {

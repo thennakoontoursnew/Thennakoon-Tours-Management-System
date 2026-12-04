@@ -5,6 +5,10 @@ import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
 import { generateExpenseVoucherPDF, ExpenseVoucherData } from '@/lib/documents/expense-voucher-pdf'
 import { getCompanySettingsAction } from '@/app/(dashboard)/dashboard/invoices/finance-actions'
+import {
+  archiveBlobToPcloudInBackground,
+  buildPcloudPdfFilename,
+} from '@/lib/storage/pcloud-client-archive'
 import { ArrowLeft, Download, Loader2, AlertTriangle, FileCheck } from 'lucide-react'
 
 interface PageProps {
@@ -113,15 +117,27 @@ export default function ExpenseVoucherPreviewPage({ params }: PageProps) {
 
   const handleDownload = async () => {
     if (!expense || !pdfBlobUrl) return
-    const cleanDocNum = expense.voucher_number || expense.expense_number || `EXPENSE-${expense.id.slice(0, 8)}`
+    const cleanDocNum =
+      expense.voucher_number || expense.expense_number || `EXPENSE-${expense.id.slice(0, 8)}`
     const filename = `${cleanDocNum}.pdf`
-    
+
     const a = document.createElement('a')
     a.href = pdfBlobUrl
     a.download = filename
     document.body.appendChild(a)
     a.click()
     document.body.removeChild(a)
+
+    void fetch(pdfBlobUrl)
+      .then((r) => r.blob())
+      .then((blob) =>
+        archiveBlobToPcloudInBackground({
+          blob,
+          filename: buildPcloudPdfFilename('Voucher', String(cleanDocNum), String(expense.id || id)),
+          category: 'Vouchers',
+        })
+      )
+      .catch(() => {})
   }
 
   if (loading) {

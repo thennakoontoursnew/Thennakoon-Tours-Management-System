@@ -22,6 +22,10 @@ import {
   type CompanySignatureMode,
 } from '@/lib/agreements/schedule-utils'
 import { SignatureUploadField } from '@/components/ui/signature-upload-field'
+import {
+  archiveJsPdfInBackground,
+  buildPcloudPdfFilename,
+} from '@/lib/storage/pcloud-client-archive'
 import { toast } from '@/components/ui/app-toast'
 
 export interface OwnerModalOption {
@@ -587,6 +591,22 @@ function NewOwnerAgreementModalForm({
       })
 
       if (res.success && res.agreement) {
+        const createdAgreement = res.agreement
+        void import('@/lib/documents/agreement-pdf')
+          .then(({ generateAgreementPDF }) =>
+            generateAgreementPDF({ ...createdAgreement, isOwner: true })
+          )
+          .then((doc) =>
+            archiveJsPdfInBackground(doc, {
+              filename: buildPcloudPdfFilename(
+                'Owner-Agreement',
+                createdAgreement.agreement_number,
+                createdAgreement.id
+              ),
+              category: 'Agreements/Owner',
+            })
+          )
+          .catch(() => {})
         toast.success('Owner Agreement created successfully')
         onClose()
         router.push(`/dashboard/agreements/owner/${res.agreement.id}`)

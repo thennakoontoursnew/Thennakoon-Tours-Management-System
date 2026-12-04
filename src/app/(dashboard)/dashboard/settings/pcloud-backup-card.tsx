@@ -36,7 +36,17 @@ function formatBytesToReadable(bytes?: number | null): string | null {
   return `${mb.toFixed(1)} MB`
 }
 
-const MIRROR_FOLDERS = ['Signatures', 'Vehicles', 'Inspections', 'Documents', 'PDF_Archive']
+const MIRROR_FOLDERS = [
+  'Invoices',
+  'Receipts',
+  'Quotations',
+  'Agreements/User',
+  'Agreements/Owner',
+  'Vouchers',
+  'Vehicles',
+  'Inspections',
+  'Signatures',
+]
 
 export function PcloudBackupCard({ initialStatus }: PcloudBackupCardProps) {
   const [status, setStatus] = useState<PcloudConfigStatus>(initialStatus)
@@ -54,6 +64,7 @@ export function PcloudBackupCard({ initialStatus }: PcloudBackupCardProps) {
         authMode: result.authMode,
         region: result.region,
         baseUrl: result.baseUrl,
+        regionVerified: result.ok,
         rootFolder: result.rootFolder,
       }))
     } catch (err: unknown) {
@@ -79,6 +90,7 @@ export function PcloudBackupCard({ initialStatus }: PcloudBackupCardProps) {
 
   const usedLabel = formatBytesToReadable(testResult?.usedQuotaBytes)
   const totalLabel = formatBytesToReadable(testResult?.totalQuotaBytes)
+  const folderCount = testResult?.createdFolders?.length ?? 0
 
   return (
     <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/60 dark:border-slate-800 overflow-hidden shadow-sm">
@@ -92,7 +104,7 @@ export function PcloudBackupCard({ initialStatus }: PcloudBackupCardProps) {
               <span>pCloud Hybrid Cloud Backup & Sync</span>
             </h2>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-              Primary files stay fast on Supabase Storage with automatic background mirroring to pCloud.
+              Primary files stay fast on Supabase Storage with automatic categorized backups on pCloud.
             </p>
           </div>
         </div>
@@ -119,12 +131,13 @@ export function PcloudBackupCard({ initialStatus }: PcloudBackupCardProps) {
             <div className="space-y-1">
               <p className="font-bold">
                 {testResult.ok
-                  ? `Verified ${getAuthModeLabel(testResult.authMode)} & ensured ${testResult.rootFolder}`
+                  ? `Verified ${getAuthModeLabel(testResult.authMode)} (${testResult.region}) & synced ${folderCount || MIRROR_FOLDERS.length} categorized folders under ${testResult.rootFolder}`
                   : 'pCloud connection check failed'}
               </p>
               {testResult.ok ? (
                 <p className="text-[11px] opacity-90">
                   {testResult.accountEmail ? `Account: ${testResult.accountEmail}` : 'API /userinfo verified'}
+                  {` · Region: ${testResult.region} (${testResult.baseUrl})`}
                   {usedLabel && totalLabel ? ` · Storage: ${usedLabel} / ${totalLabel}` : ''}
                 </p>
               ) : (
@@ -156,8 +169,13 @@ export function PcloudBackupCard({ initialStatus }: PcloudBackupCardProps) {
               <Globe size={12} className="text-amber-500" />
               <span>Active Region</span>
             </div>
-            <div className="text-xs font-bold text-slate-900 dark:text-white">
-              {status.region === 'EU' ? 'EU (Europe Data Center)' : 'US (United States)'}
+            <div className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+              <span>{status.region === 'EU' ? 'EU (Europe Data Center)' : 'US (United States)'}</span>
+              {status.regionVerified && (
+                <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[9px] font-bold uppercase">
+                  Verified
+                </span>
+              )}
             </div>
             <div className="text-[11px] font-mono text-slate-500 truncate">{status.baseUrl}</div>
           </div>
@@ -170,7 +188,7 @@ export function PcloudBackupCard({ initialStatus }: PcloudBackupCardProps) {
             <div className="text-xs font-bold font-mono text-slate-900 dark:text-white truncate">
               {status.rootFolder}
             </div>
-            <div className="text-[11px] text-slate-500">Auto-created & hierarchically synced</div>
+            <div className="text-[11px] text-slate-500">Pre-creates all 9 backup directories</div>
           </div>
         </div>
 

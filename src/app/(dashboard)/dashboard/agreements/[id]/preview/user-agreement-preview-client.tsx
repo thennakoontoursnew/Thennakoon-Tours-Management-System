@@ -6,6 +6,8 @@ import { useRouter } from 'next/navigation'
 import {
   FileText,
   Printer,
+  Download,
+  Loader2,
   Edit3,
   History,
   ShieldAlert,
@@ -16,6 +18,10 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react'
+import {
+  archiveJsPdfInBackground,
+  buildPcloudPdfFilename,
+} from '@/lib/storage/pcloud-client-archive'
 import {
   USER_AGREEMENT_PREAMBLE,
   USER_AGREEMENT_CLAUSES,
@@ -134,6 +140,7 @@ export function UserAgreementPreviewClient({
   const [showAmendModal, setShowAmendModal] = useState(false)
   const [showHistoryModal, setShowHistoryModal] = useState(false)
   const [selectedVersion, setSelectedVersion] = useState<any>(null)
+  const [downloadingPdf, setDownloadingPdf] = useState(false)
 
   const activeAgreementData = selectedVersion
     ? {
@@ -183,6 +190,35 @@ export function UserAgreementPreviewClient({
   const handlePrint = () => {
     if (typeof window !== 'undefined') {
       window.open(`/print/user-agreement/${activeAgreementData.id}`, '_blank')
+    }
+  }
+
+  const handleDownloadPdf = async () => {
+    if (downloadingPdf) return
+    setDownloadingPdf(true)
+    try {
+      const { generateAgreementPDF } = await import('@/lib/documents/agreement-pdf')
+      const doc = await generateAgreementPDF(
+        {
+          ...activeAgreementData,
+          customer: activeAgreementData?.customer || customer,
+          vehicle: activeAgreementData?.vehicle || vehicle,
+          booking: activeAgreementData?.booking || booking,
+          isOwner: false,
+        },
+        companySettings
+      )
+      const docNum = activeAgreementData?.agreement_number || activeAgreementData?.id?.slice(0, 8) || 'User-Agreement'
+      const localFilename = `${docNum}-User-Agreement.pdf`
+      doc.save(localFilename)
+      archiveJsPdfInBackground(doc, {
+        filename: buildPcloudPdfFilename('User-Agreement', docNum, activeAgreementData?.id),
+        category: 'Agreements/User',
+      })
+    } catch (err: unknown) {
+      console.error('Failed to generate User Agreement PDF:', err)
+    } finally {
+      setDownloadingPdf(false)
     }
   }
 
@@ -289,10 +325,24 @@ export function UserAgreementPreviewClient({
 
           <button
             onClick={handlePrint}
-            className="px-5 py-2 rounded-xl bg-amber-400 text-slate-950 font-bold text-xs hover:bg-amber-300 transition-all cursor-pointer shadow-xs flex items-center gap-1.5"
+            className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 font-bold text-xs transition-all cursor-pointer shadow-xs flex items-center gap-1.5 border border-slate-700"
           >
             <Printer size={14} />
             <span>Print / Save PDF</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleDownloadPdf}
+            disabled={downloadingPdf}
+            className="px-5 py-2 rounded-xl bg-amber-400 text-slate-950 font-bold text-xs hover:bg-amber-300 transition-all cursor-pointer shadow-xs flex items-center gap-1.5 disabled:opacity-50"
+          >
+            {downloadingPdf ? (
+              <Loader2 size={14} className="animate-spin" />
+            ) : (
+              <Download size={14} />
+            )}
+            <span>{downloadingPdf ? 'Generating PDF...' : 'Download PDF'}</span>
           </button>
         </div>
       </div>

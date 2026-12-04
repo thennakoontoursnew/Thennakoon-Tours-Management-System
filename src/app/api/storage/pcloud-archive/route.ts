@@ -5,33 +5,38 @@ import { mirrorFileToPcloud } from '@/lib/storage/pcloud-sync'
 const MAX_ARCHIVE_BYTES = 20 * 1024 * 1024 // 20 MB
 
 const PDF_CATEGORIES = new Map<string, string>([
-  ['invoices', 'PDF_Archive/Invoices'],
-  ['invoice', 'PDF_Archive/Invoices'],
-  ['receipts', 'PDF_Archive/Receipts'],
-  ['receipt', 'PDF_Archive/Receipts'],
-  ['quotations', 'PDF_Archive/Quotations'],
-  ['quotation', 'PDF_Archive/Quotations'],
-  ['agreements', 'PDF_Archive/Agreements'],
-  ['agreement', 'PDF_Archive/Agreements'],
-  ['owner_vouchers', 'PDF_Archive/Owner_Vouchers'],
-  ['owner-vouchers', 'PDF_Archive/Owner_Vouchers'],
-  ['vouchers', 'PDF_Archive/Owner_Vouchers'],
+  ['invoices', 'Invoices'],
+  ['invoice', 'Invoices'],
+  ['receipts', 'Receipts'],
+  ['receipt', 'Receipts'],
+  ['quotations', 'Quotations'],
+  ['quotation', 'Quotations'],
+  ['agreements/user', 'Agreements/User'],
+  ['user-agreement', 'Agreements/User'],
+  ['user_agreement', 'Agreements/User'],
+  ['agreements/owner', 'Agreements/Owner'],
+  ['owner-agreement', 'Agreements/Owner'],
+  ['owner_agreement', 'Agreements/Owner'],
+  ['vouchers', 'Vouchers'],
+  ['voucher', 'Vouchers'],
+  ['owner_vouchers', 'Vouchers'],
+  ['owner-vouchers', 'Vouchers'],
 ])
 
 function resolveTargetSubfolder(subfolder?: string | null, category?: string | null): string {
-  if (subfolder && subfolder.trim().length > 0) {
-    return subfolder.trim()
-  }
   const normalizedCategory = category?.trim().toLowerCase() || ''
   if (normalizedCategory && PDF_CATEGORIES.has(normalizedCategory)) {
     return PDF_CATEGORIES.get(normalizedCategory) as string
   }
-  return 'PDF_Archive'
+  if (subfolder && subfolder.trim().length > 0) {
+    return subfolder.trim()
+  }
+  return 'Documents'
 }
 
 /**
- * Authenticated endpoint for mirroring generated PDFs (Invoices, Receipts, Quotations,
- * Agreements, Owner Vouchers) or client-uploaded files into pCloud `/Thennakoon_Tours_System/...`.
+ * Authenticated endpoint for mirroring generated PDFs (`Invoices`, `Receipts`, `Quotations`,
+ * `Agreements/User`, `Agreements/Owner`, `Vouchers`) or uploaded files directly under `PCLOUD_ROOT_FOLDER`.
  */
 export async function POST(request: Request) {
   try {

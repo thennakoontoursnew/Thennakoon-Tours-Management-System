@@ -23,7 +23,10 @@ import {
   type OwnerPreviewVehicleEntry,
 } from '@/components/agreements/owner-agreement-document'
 import { toast } from '@/components/ui/app-toast'
-import { archiveJsPdfInBackground } from '@/lib/storage/pcloud-client-archive'
+import {
+  archiveJsPdfInBackground,
+  buildPcloudPdfFilename,
+} from '@/lib/storage/pcloud-client-archive'
 
 interface OwnerAgreementPreviewClientProps {
   agreement: OwnerPreviewRecord
@@ -84,7 +87,14 @@ export function OwnerAgreementPreviewClient({
       )
       const filename = `${safeAgreement?.agreement_number || vehicleRegNo}-Owner-Agreement.pdf`
       doc.save(filename)
-      archiveJsPdfInBackground(doc, { filename, category: 'Agreements' })
+      archiveJsPdfInBackground(doc, {
+        filename: buildPcloudPdfFilename(
+          'Owner-Agreement',
+          safeAgreement?.agreement_number || vehicleRegNo,
+          safeAgreement?.id
+        ),
+        category: 'Agreements/Owner',
+      })
       toast.success('Owner Agreement PDF downloaded.')
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Failed to generate Owner Agreement PDF.')

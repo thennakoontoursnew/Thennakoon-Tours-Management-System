@@ -4,6 +4,11 @@ import { useState, useEffect, use } from 'react'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
 import { generateReceiptPDF } from '@/lib/documents/receipt-pdf'
+import {
+  archiveBlobToPcloudInBackground,
+  archiveJsPdfInBackground,
+  buildPcloudPdfFilename,
+} from '@/lib/storage/pcloud-client-archive'
 import { updateReceiptTerms } from '../../receipt-actions'
 import { ArrowLeft, Download, Loader2, AlertTriangle, FileCheck, ExternalLink, Save } from 'lucide-react'
 
@@ -217,6 +222,11 @@ export default function ReceiptPreviewPage({ params }: PageProps) {
     if (!receipt) return
     try {
       const filename = getReceiptFilename()
+      const archiveFilename = buildPcloudPdfFilename(
+        'Receipt',
+        typeof receipt.receipt_number === 'string' ? receipt.receipt_number : filename,
+        String(receipt.id || id)
+      )
       if (pdfBlobUrl) {
         const a = document.createElement('a')
         a.href = pdfBlobUrl
@@ -224,9 +234,20 @@ export default function ReceiptPreviewPage({ params }: PageProps) {
         document.body.appendChild(a)
         a.click()
         document.body.removeChild(a)
+        void fetch(pdfBlobUrl)
+          .then((r) => r.blob())
+          .then((blob) =>
+            archiveBlobToPcloudInBackground({
+              blob,
+              filename: archiveFilename,
+              category: 'Receipts',
+            })
+          )
+          .catch(() => {})
       } else {
         const pdfDoc = await generateReceiptPDF(receipt, companySettings)
         pdfDoc.save(filename)
+        archiveJsPdfInBackground(pdfDoc, { filename: archiveFilename, category: 'Receipts' })
       }
     } catch (err) {
       console.error('Download receipt error:', err)

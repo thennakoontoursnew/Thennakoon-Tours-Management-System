@@ -22,6 +22,7 @@ import { generateQuotationPDF } from '@/lib/documents/quotation-pdf'
 import {
   archiveBlobToPcloudInBackground,
   archiveJsPdfInBackground,
+  buildPcloudPdfFilename,
 } from '@/lib/storage/pcloud-client-archive'
 import { buildWhatsAppQuotationUrl } from '@/lib/utils/formatters'
 import { toast } from '@/components/ui/app-toast'
@@ -96,6 +97,13 @@ export function QuotationPreviewClient({ quotationId }: { quotationId: string })
   const triggerDownload = async () => {
     if (!bundle?.quotation) return null
     const filename = buildQuotationFilename(bundle.quotation)
+    const archiveFilename = buildPcloudPdfFilename(
+      'Quotation',
+      typeof bundle.quotation.quotation_number === 'string'
+        ? bundle.quotation.quotation_number
+        : filename,
+      bundle.quotation.id
+    )
     if (pdfUrl) {
       const a = document.createElement('a')
       a.href = pdfUrl
@@ -108,7 +116,7 @@ export function QuotationPreviewClient({ quotationId }: { quotationId: string })
         .then((blob) =>
           archiveBlobToPcloudInBackground({
             blob,
-            filename,
+            filename: archiveFilename,
             category: 'Quotations',
           })
         )
@@ -116,7 +124,7 @@ export function QuotationPreviewClient({ quotationId }: { quotationId: string })
     } else {
       const pdfDoc = await generateQuotationPDF(bundle.quotation, bundle.companySettings)
       pdfDoc.save(filename)
-      archiveJsPdfInBackground(pdfDoc, { filename, category: 'Quotations' })
+      archiveJsPdfInBackground(pdfDoc, { filename: archiveFilename, category: 'Quotations' })
     }
     return filename
   }

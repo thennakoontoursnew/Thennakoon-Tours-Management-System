@@ -2,16 +2,35 @@ import { after } from 'next/server'
 
 /**
  * Server-only pCloud backup & mirroring service supporting both OAuth Bearer tokens
- * (`PCLOUD_ACCESS_TOKEN`) and immediate credential auth (`PCLOUD_EMAIL` + `PCLOUD_PASSWORD`).
+ * (`PCLOUD_ACCESS_TOKEN`) and immediate credential auth (`PCLOUD_EMAIL` + `PCLOUD_PASSWORD`)
+ * with automatic EU ↔ US data center fallback and 12-hour session caching.
  */
 
 export type PcloudRegion = 'EU' | 'US'
 export type PcloudAuthMode = 'oauth' | 'direct_auth' | 'not_configured'
 
+export const PCLOUD_ENDPOINTS: Record<PcloudRegion, string> = {
+  US: 'https://api.pcloud.com',
+  EU: 'https://eapi.pcloud.com',
+}
+
+export const PCLOUD_STANDARD_SUBFOLDERS = [
+  'Invoices',
+  'Receipts',
+  'Quotations',
+  'Agreements/User',
+  'Agreements/Owner',
+  'Vouchers',
+  'Vehicles',
+  'Inspections',
+  'Signatures',
+] as const
+
 export interface PcloudConfigStatus {
   authMode: PcloudAuthMode
   region: PcloudRegion
   baseUrl: string
+  regionVerified: boolean
   rootFolder: string
   configuredEmailMasked: string | null
   hasAccessToken: boolean
@@ -28,6 +47,7 @@ export interface PcloudMirrorInput {
 export interface PcloudMirrorResult {
   synced: boolean
   mode?: 'bearer' | 'auth'
+  region?: PcloudRegion
   path?: string
   fileId?: number | string
   reason?: 'not_configured' | 'auth_failed' | 'folder_error' | 'upload_error' | 'invalid_input'
@@ -41,6 +61,7 @@ export interface PcloudConnectionTestResult {
   baseUrl: string
   rootFolder: string
   folderCreated: boolean
+  createdFolders?: string[]
   accountEmail?: string | null
   usedQuotaBytes?: number | null
   totalQuotaBytes?: number | null
@@ -49,14 +70,28 @@ export interface PcloudConnectionTestResult {
 }
 
 type ResolvedPcloudAuth =
-  | { ok: true; mode: 'bearer'; token: string; baseUrl: string }
-  | { ok: true; mode: 'auth'; token: string; baseUrl: string }
-  | { ok: false; reason: 'not_configured' | 'auth_failed'; error: string; baseUrl: string }
+  | { ok: true; mode: 'bearer'; token: string; region: PcloudRegion; baseUrl: string }
+  | { ok: true; mode: 'auth'; token: string; region: PcloudRegion; baseUrl: string }
+  | {
+      ok: false
+      reason: 'not_configured' | 'auth_failed'
+      error: string
+      region: PcloudRegion
+      baseUrl: string
+    }
 
 interface CachedDirectAuth {
-  cacheKey: string
+  emailKey: string
   token: string
+  region: PcloudRegion
+  baseUrl: string
   expiresAt: number
+}
+
+interface CachedOauthRegion {
+  tokenKey: string
+  region: PcloudRegion
+  baseUrl: string
 }
 
 interface PcloudApiResponse {
@@ -67,7 +102,9 @@ interface PcloudApiResponse {
   userid?: number
   quota?: number
   usedquota?: number
-  metadata?: Array<{ fileid?: number | string; name?: string; path?: string }> | { folderid?: number; path?: string }
+  metadata?:
+    | Array<{ fileid?: number | string; name?: string; path?: string }>
+    | { folderid?: number; path?: string }
 }
 
 const DIRECT_AUTH_TTL_MS = 12 * 60 * 60 * 1000 // 12 hours
@@ -75,19 +112,30 @@ const REQUEST_TIMEOUT_MS = 25_000
 
 const globalForPcloud = globalThis as unknown as {
   __pcloudDirectAuthCache?: CachedDirectAuth | null
+  __pcloudOauthResolvedEndpoint?: CachedOauthRegion | null
   __pcloudInFlightAuth?: Promise<ResolvedPcloudAuth> | null
 }
 
-function resolveBaseUrlAndRegion(): { region: PcloudRegion; baseUrl: string } {
-  const rawRegion = (process.env.PCLOUD_REGION || 'US').trim().toUpperCase()
+function getTrimmedEnv(name: string): string {
+  return (process.env[name] || '').trim()
+}
+
+function getConfiguredEndpoint(): { region: PcloudRegion; baseUrl: string } {
+  const rawRegion = getTrimmedEnv('PCLOUD_REGION').toUpperCase()
   if (rawRegion === 'EU') {
-    return { region: 'EU', baseUrl: 'https://eapi.pcloud.com' }
+    return { region: 'EU', baseUrl: PCLOUD_ENDPOINTS.EU }
   }
-  return { region: 'US', baseUrl: 'https://api.pcloud.com' }
+  return { region: 'US', baseUrl: PCLOUD_ENDPOINTS.US }
+}
+
+function getAlternateEndpoint(region: PcloudRegion): { region: PcloudRegion; baseUrl: string } {
+  return region === 'EU'
+    ? { region: 'US', baseUrl: PCLOUD_ENDPOINTS.US }
+    : { region: 'EU', baseUrl: PCLOUD_ENDPOINTS.EU }
 }
 
 function resolveRootFolder(): string {
-  const raw = (process.env.PCLOUD_ROOT_FOLDER || '/Thennakoon_Tours_System').trim()
+  const raw = getTrimmedEnv('PCLOUD_ROOT_FOLDER') || '/Thennakoon_Tours_System'
   const cleanedSegments = raw
     .split('/')
     .map((s) => s.trim())
@@ -114,38 +162,59 @@ function normalizeFolderSegments(pathValue: string): string[] {
 function sanitizeFilename(filename: string): string {
   const base = filename.split(/[\\/]/).pop()?.trim() || ''
   const cleaned = base.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').trim()
-  return cleaned && cleaned !== '.' && cleaned !== '..'
-    ? cleaned
-    : `file-${Date.now()}.bin`
+  return cleaned && cleaned !== '.' && cleaned !== '..' ? cleaned : `file-${Date.now()}.bin`
 }
 
-/** Clears cached pCloud direct-auth session token from server module memory. */
+function isLoginOrAuthError(data: PcloudApiResponse | null): boolean {
+  if (!data) return false
+  if (data.result === 1000 || data.result === 2000) return true
+  return typeof data.error === 'string' && /log in failed|invalid authentication/i.test(data.error)
+}
+
+/** Clears cached pCloud direct-auth session token and resolved region from module memory. */
 export function invalidatePcloudAuthCache(): void {
   globalForPcloud.__pcloudDirectAuthCache = null
 }
 
 /** Returns non-secret pCloud configuration metadata safe for Settings UI rendering. */
 export function getPcloudConfigStatus(): PcloudConfigStatus {
-  const { region, baseUrl } = resolveBaseUrlAndRegion()
+  const configured = getConfiguredEndpoint()
   const rootFolder = resolveRootFolder()
-  const accessToken = process.env.PCLOUD_ACCESS_TOKEN?.trim() || ''
-  const email = process.env.PCLOUD_EMAIL?.trim() || ''
-  const password = process.env.PCLOUD_PASSWORD?.trim() || ''
+  const accessToken = getTrimmedEnv('PCLOUD_ACCESS_TOKEN')
+  const email = getTrimmedEnv('PCLOUD_EMAIL')
+  const password = getTrimmedEnv('PCLOUD_PASSWORD')
 
   const hasAccessToken = accessToken.length > 0
   const hasCredentials = email.length > 0 && password.length > 0
 
   let authMode: PcloudAuthMode = 'not_configured'
+  let region = configured.region
+  let baseUrl = configured.baseUrl
+  let regionVerified = false
+
   if (hasAccessToken) {
     authMode = 'oauth'
+    const oauthCached = globalForPcloud.__pcloudOauthResolvedEndpoint
+    if (oauthCached && oauthCached.tokenKey === accessToken) {
+      region = oauthCached.region
+      baseUrl = oauthCached.baseUrl
+      regionVerified = true
+    }
   } else if (hasCredentials) {
     authMode = 'direct_auth'
+    const cached = globalForPcloud.__pcloudDirectAuthCache
+    if (cached && cached.emailKey === email && Date.now() < cached.expiresAt) {
+      region = cached.region
+      baseUrl = cached.baseUrl
+      regionVerified = true
+    }
   }
 
   return {
     authMode,
     region,
     baseUrl,
+    regionVerified,
     rootFolder,
     configuredEmailMasked: hasCredentials ? maskEmail(email) : null,
     hasAccessToken,
@@ -155,7 +224,8 @@ export function getPcloudConfigStatus(): PcloudConfigStatus {
 
 /**
  * Resolves active pCloud authentication via OAuth Bearer token (`PCLOUD_ACCESS_TOKEN`)
- * or direct username/password (`/userinfo?getauth=1&logout=1`) cached for 12 hours.
+ * or direct username/password (`/userinfo?getauth=1&logout=1`), automatically failing over
+ * between EU (`eapi.pcloud.com`) and US (`api.pcloud.com`) data centers if login returns 2000.
  */
 export async function resolvePcloudAuth(options?: {
   forceRefresh?: boolean
@@ -165,33 +235,56 @@ export async function resolvePcloudAuth(options?: {
       ok: false,
       reason: 'not_configured',
       error: 'pCloud server sync cannot execute in a browser environment.',
-      baseUrl: 'https://api.pcloud.com',
+      region: 'US',
+      baseUrl: PCLOUD_ENDPOINTS.US,
     }
   }
-  const { baseUrl } = resolveBaseUrlAndRegion()
-  const accessToken = process.env.PCLOUD_ACCESS_TOKEN?.trim()
+
+  const preferred = getConfiguredEndpoint()
+  const accessToken = getTrimmedEnv('PCLOUD_ACCESS_TOKEN')
 
   if (accessToken) {
-    return { ok: true, mode: 'bearer', token: accessToken, baseUrl }
+    const oauthCached = globalForPcloud.__pcloudOauthResolvedEndpoint
+    const active =
+      oauthCached && oauthCached.tokenKey === accessToken
+        ? { region: oauthCached.region, baseUrl: oauthCached.baseUrl }
+        : preferred
+    return {
+      ok: true,
+      mode: 'bearer',
+      token: accessToken,
+      region: active.region,
+      baseUrl: active.baseUrl,
+    }
   }
 
-  const email = process.env.PCLOUD_EMAIL?.trim()
-  const password = process.env.PCLOUD_PASSWORD?.trim()
+  const email = getTrimmedEnv('PCLOUD_EMAIL')
+  const password = getTrimmedEnv('PCLOUD_PASSWORD')
 
   if (!email || !password) {
     return {
       ok: false,
       reason: 'not_configured',
       error: 'pCloud credentials are not configured.',
-      baseUrl,
+      region: preferred.region,
+      baseUrl: preferred.baseUrl,
     }
   }
 
-  const cacheKey = `${baseUrl}::${email}`
   const cached = globalForPcloud.__pcloudDirectAuthCache
-
-  if (!options?.forceRefresh && cached && cached.cacheKey === cacheKey && Date.now() < cached.expiresAt) {
-    return { ok: true, mode: 'auth', token: cached.token, baseUrl }
+  if (
+    !options?.forceRefresh &&
+    cached &&
+    cached.emailKey === email &&
+    Date.now() < cached.expiresAt
+  ) {
+    return {
+      ok: true,
+      mode: 'auth',
+      token: cached.token,
+      region: cached.region,
+      baseUrl: cached.baseUrl,
+    }
   }
 
   if (options?.forceRefresh) {
@@ -204,40 +297,67 @@ export async function resolvePcloudAuth(options?: {
 
   const authPromise = (async (): Promise<ResolvedPcloudAuth> => {
     try {
-      const loginUrl =
-        `${baseUrl}/userinfo?getauth=1&logout=1` +
-        `&username=${encodeURIComponent(email)}` +
-        `&password=${encodeURIComponent(password)}`
+      const alternate = getAlternateEndpoint(preferred.region)
+      const candidates = [preferred, alternate]
+      let lastError = 'Log in failed.'
+      let lastEndpoint = preferred
 
-      const response = await fetch(loginUrl, {
-        method: 'GET',
-        cache: 'no-store',
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      })
+      for (let i = 0; i < candidates.length; i++) {
+        const candidate = candidates[i]
+        lastEndpoint = candidate
 
-      const data = (await response.json().catch(() => null)) as PcloudApiResponse | null
-      if (!response.ok || !data || data.result !== 0 || !data.auth) {
-        return {
-          ok: false,
-          reason: 'auth_failed',
-          error: data?.error || `pCloud direct authentication failed (code ${data?.result ?? response.status}).`,
-          baseUrl,
+        const loginUrl =
+          `${candidate.baseUrl}/userinfo?getauth=1&logout=1` +
+          `&username=${encodeURIComponent(email)}` +
+          `&password=${encodeURIComponent(password)}`
+
+        try {
+          const response = await fetch(loginUrl, {
+            method: 'GET',
+            cache: 'no-store',
+            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+          })
+
+          const data = (await response.json().catch(() => null)) as PcloudApiResponse | null
+          if (response.ok && data && data.result === 0 && data.auth) {
+            globalForPcloud.__pcloudDirectAuthCache = {
+              emailKey: email,
+              token: data.auth,
+              region: candidate.region,
+              baseUrl: candidate.baseUrl,
+              expiresAt: Date.now() + DIRECT_AUTH_TTL_MS,
+            }
+
+            return {
+              ok: true,
+              mode: 'auth',
+              token: data.auth,
+              region: candidate.region,
+              baseUrl: candidate.baseUrl,
+            }
+          }
+
+          lastError =
+            data?.error ||
+            `pCloud authentication failed on ${candidate.region} (${data?.result ?? response.status}).`
+
+          // Only try the alternate data center if pCloud rejected credentials/region with 2000/1000
+          if (i === 0 && isLoginOrAuthError(data)) {
+            continue
+          }
+          break
+        } catch (netErr: unknown) {
+          lastError =
+            netErr instanceof Error ? netErr.message : `Unable to reach ${candidate.baseUrl}.`
         }
       }
 
-      globalForPcloud.__pcloudDirectAuthCache = {
-        cacheKey,
-        token: data.auth,
-        expiresAt: Date.now() + DIRECT_AUTH_TTL_MS,
-      }
-
-      return { ok: true, mode: 'auth', token: data.auth, baseUrl }
-    } catch (err: unknown) {
       return {
         ok: false,
         reason: 'auth_failed',
-        error: err instanceof Error ? err.message : 'Unable to reach pCloud auth endpoint.',
-        baseUrl,
+        error: `${lastError} Checked both ${preferred.region} (${preferred.baseUrl}) and ${alternate.region} (${alternate.baseUrl}). Verify PCLOUD_EMAIL / PCLOUD_PASSWORD in environment variables — if your pCloud account was created with Google Sign-In, set a password in pCloud via "Forgot password?" first.`,
+        region: lastEndpoint.region,
+        baseUrl: lastEndpoint.baseUrl,
       }
     } finally {
       globalForPcloud.__pcloudInFlightAuth = null
@@ -255,10 +375,25 @@ async function callPcloudJson(
     method?: 'GET' | 'POST'
     buildBody?: () => BodyInit
   }
-): Promise<{ ok: true; data: PcloudApiResponse; mode: 'bearer' | 'auth' } | { ok: false; reason: 'not_configured' | 'auth_failed' | 'api_error'; error: string }> {
+): Promise<
+  | { ok: true; data: PcloudApiResponse; mode: 'bearer' | 'auth'; region: PcloudRegion; baseUrl: string }
+  | {
+      ok: false
+      reason: 'not_configured' | 'auth_failed' | 'api_error'
+      error: string
+      region: PcloudRegion
+      baseUrl: string
+    }
+> {
   let auth = await resolvePcloudAuth()
   if (!auth.ok) {
-    return { ok: false, reason: auth.reason, error: auth.error }
+    return {
+      ok: false,
+      reason: auth.reason,
+      error: auth.error,
+      region: auth.region,
+      baseUrl: auth.baseUrl,
+    }
   }
 
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -286,48 +421,96 @@ async function callPcloudJson(
         ok: false,
         reason: 'api_error',
         error: `Invalid response from pCloud ${endpointPath} (HTTP ${response.status}).`,
+        region: auth.region,
+        baseUrl: auth.baseUrl,
       }
     }
 
-    // Automatically refresh cached direct-auth token when pCloud returns 1000/2000 auth error
-    if ((data.result === 1000 || data.result === 2000) && auth.mode === 'auth' && attempt === 0) {
-      const refreshed = await resolvePcloudAuth({ forceRefresh: true })
-      if (!refreshed.ok) {
-        return { ok: false, reason: refreshed.reason, error: refreshed.error }
+    if (isLoginOrAuthError(data) && attempt === 0) {
+      if (auth.mode === 'auth') {
+        const refreshed = await resolvePcloudAuth({ forceRefresh: true })
+        if (!refreshed.ok) {
+          return {
+            ok: false,
+            reason: refreshed.reason,
+            error: refreshed.error,
+            region: refreshed.region,
+            baseUrl: refreshed.baseUrl,
+          }
+        }
+        auth = refreshed
+        continue
+      } else {
+        // Bearer OAuth token may belong to the alternate data center (EU <-> US)
+        const alt = getAlternateEndpoint(auth.region)
+        auth = { ...auth, region: alt.region, baseUrl: alt.baseUrl }
+        continue
       }
-      auth = refreshed
-      continue
     }
 
     if (data.result !== 0) {
       return {
         ok: false,
-        reason: data.result === 1000 || data.result === 2000 ? 'auth_failed' : 'api_error',
+        reason: isLoginOrAuthError(data) ? 'auth_failed' : 'api_error',
         error: data.error || `pCloud API error code ${data.result}.`,
+        region: auth.region,
+        baseUrl: auth.baseUrl,
       }
     }
 
-    return { ok: true, data, mode: auth.mode }
+    if (auth.mode === 'bearer') {
+      globalForPcloud.__pcloudOauthResolvedEndpoint = {
+        tokenKey: auth.token,
+        region: auth.region,
+        baseUrl: auth.baseUrl,
+      }
+    }
+
+    return { ok: true, data, mode: auth.mode, region: auth.region, baseUrl: auth.baseUrl }
   }
 
-  return { ok: false, reason: 'auth_failed', error: 'pCloud session retry exhausted.' }
+  return {
+    ok: false,
+    reason: 'auth_failed',
+    error: 'pCloud session retry exhausted.',
+    region: auth.region,
+    baseUrl: auth.baseUrl,
+  }
 }
 
 /**
  * Ensures each directory prefix of `folderPath` exists in pCloud using `/createfolderifnotexists`.
  */
 export async function ensurePcloudFolderPath(
-  folderPath: string
-): Promise<{ ok: true; path: string } | { ok: false; reason: 'not_configured' | 'auth_failed' | 'folder_error'; error: string }> {
+  folderPath: string,
+  verifiedPrefixes?: Set<string>
+): Promise<
+  | { ok: true; path: string; region: PcloudRegion; baseUrl: string }
+  | {
+      ok: false
+      reason: 'not_configured' | 'auth_failed' | 'folder_error'
+      error: string
+      region: PcloudRegion
+      baseUrl: string
+    }
+> {
+  const fallback = getConfiguredEndpoint()
   try {
     const segments = normalizeFolderSegments(folderPath)
     if (segments.length === 0) {
-      return { ok: true, path: '/' }
+      return { ok: true, path: '/', region: fallback.region, baseUrl: fallback.baseUrl }
     }
 
     let currentPath = ''
+    let activeRegion = fallback.region
+    let activeBaseUrl = fallback.baseUrl
+
     for (const seg of segments) {
       currentPath = `${currentPath}/${seg}`
+      if (verifiedPrefixes?.has(currentPath)) {
+        continue
+      }
+
       const res = await callPcloudJson('/createfolderifnotexists', {
         path: currentPath,
       })
@@ -335,18 +518,29 @@ export async function ensurePcloudFolderPath(
       if (!res.ok) {
         return {
           ok: false,
-          reason: res.reason === 'not_configured' || res.reason === 'auth_failed' ? res.reason : 'folder_error',
+          reason:
+            res.reason === 'not_configured' || res.reason === 'auth_failed'
+              ? res.reason
+              : 'folder_error',
           error: res.error,
+          region: res.region,
+          baseUrl: res.baseUrl,
         }
       }
+
+      activeRegion = res.region
+      activeBaseUrl = res.baseUrl
+      verifiedPrefixes?.add(currentPath)
     }
 
-    return { ok: true, path: currentPath }
+    return { ok: true, path: currentPath, region: activeRegion, baseUrl: activeBaseUrl }
   } catch (err: unknown) {
     return {
       ok: false,
       reason: 'folder_error',
       error: err instanceof Error ? err.message : 'Failed to create pCloud folder hierarchy.',
+      region: fallback.region,
+      baseUrl: fallback.baseUrl,
     }
   }
 }
@@ -404,7 +598,10 @@ export async function mirrorFileToPcloud({
     if (!uploadRes.ok) {
       return {
         synced: false,
-        reason: uploadRes.reason === 'not_configured' || uploadRes.reason === 'auth_failed' ? uploadRes.reason : 'upload_error',
+        reason:
+          uploadRes.reason === 'not_configured' || uploadRes.reason === 'auth_failed'
+            ? uploadRes.reason
+            : 'upload_error',
         error: uploadRes.error,
       }
     }
@@ -415,6 +612,7 @@ export async function mirrorFileToPcloud({
     return {
       synced: true,
       mode: uploadRes.mode,
+      region: uploadRes.region,
       path: `${folderRes.path}/${safeFilename}`,
       fileId: firstMeta?.fileid,
     }
@@ -428,7 +626,8 @@ export async function mirrorFileToPcloud({
 }
 
 /**
- * Verifies `/userinfo` connectivity against pCloud and ensures `PCLOUD_ROOT_FOLDER` exists.
+ * Verifies `/userinfo` connectivity against pCloud (trying EU ↔ US fallback automatically)
+ * and pre-creates `PCLOUD_ROOT_FOLDER` along with all standard categorized backup directories.
  */
 export async function testPcloudConnection(): Promise<PcloudConnectionTestResult> {
   const status = getPcloudConfigStatus()
@@ -448,15 +647,14 @@ export async function testPcloudConnection(): Promise<PcloudConnectionTestResult
   }
 
   try {
-    // Force a fresh direct auth check when explicitly testing connection from Settings
     if (status.authMode === 'direct_auth') {
       const auth = await resolvePcloudAuth({ forceRefresh: true })
       if (!auth.ok) {
         return {
           ok: false,
           authMode: status.authMode,
-          region: status.region,
-          baseUrl: status.baseUrl,
+          region: auth.region,
+          baseUrl: auth.baseUrl,
           rootFolder: status.rootFolder,
           folderCreated: false,
           error: auth.error,
@@ -470,8 +668,8 @@ export async function testPcloudConnection(): Promise<PcloudConnectionTestResult
       return {
         ok: false,
         authMode: status.authMode,
-        region: status.region,
-        baseUrl: status.baseUrl,
+        region: infoRes.region,
+        baseUrl: infoRes.baseUrl,
         rootFolder: status.rootFolder,
         folderCreated: false,
         error: infoRes.error,
@@ -479,30 +677,55 @@ export async function testPcloudConnection(): Promise<PcloudConnectionTestResult
       }
     }
 
-    const folderRes = await ensurePcloudFolderPath(status.rootFolder)
-    if (!folderRes.ok) {
+    const verifiedPrefixes = new Set<string>()
+    const rootRes = await ensurePcloudFolderPath(status.rootFolder, verifiedPrefixes)
+    if (!rootRes.ok) {
       return {
         ok: false,
         authMode: status.authMode,
-        region: status.region,
-        baseUrl: status.baseUrl,
+        region: infoRes.region,
+        baseUrl: infoRes.baseUrl,
         rootFolder: status.rootFolder,
         folderCreated: false,
         accountEmail: infoRes.data.email || null,
         usedQuotaBytes: typeof infoRes.data.usedquota === 'number' ? infoRes.data.usedquota : null,
         totalQuotaBytes: typeof infoRes.data.quota === 'number' ? infoRes.data.quota : null,
-        error: folderRes.error,
+        error: rootRes.error,
         testedAt,
       }
+    }
+
+    const createdFolders: string[] = []
+    for (const sub of PCLOUD_STANDARD_SUBFOLDERS) {
+      const subRes = await ensurePcloudFolderPath(`${rootRes.path}/${sub}`, verifiedPrefixes)
+      if (!subRes.ok) {
+        return {
+          ok: false,
+          authMode: status.authMode,
+          region: infoRes.region,
+          baseUrl: infoRes.baseUrl,
+          rootFolder: rootRes.path,
+          folderCreated: false,
+          createdFolders,
+          accountEmail: infoRes.data.email || null,
+          usedQuotaBytes:
+            typeof infoRes.data.usedquota === 'number' ? infoRes.data.usedquota : null,
+          totalQuotaBytes: typeof infoRes.data.quota === 'number' ? infoRes.data.quota : null,
+          error: subRes.error,
+          testedAt,
+        }
+      }
+      createdFolders.push(`/${sub}`)
     }
 
     return {
       ok: true,
       authMode: status.authMode,
-      region: status.region,
-      baseUrl: status.baseUrl,
-      rootFolder: folderRes.path,
+      region: infoRes.region,
+      baseUrl: infoRes.baseUrl,
+      rootFolder: rootRes.path,
       folderCreated: true,
+      createdFolders,
       accountEmail: infoRes.data.email || null,
       usedQuotaBytes: typeof infoRes.data.usedquota === 'number' ? infoRes.data.usedquota : null,
       totalQuotaBytes: typeof infoRes.data.quota === 'number' ? infoRes.data.quota : null,

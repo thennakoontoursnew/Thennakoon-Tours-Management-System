@@ -2,8 +2,38 @@ export type PcloudPdfCategory =
   | 'Invoices'
   | 'Receipts'
   | 'Quotations'
-  | 'Agreements'
-  | 'Owner_Vouchers'
+  | 'Agreements/User'
+  | 'Agreements/Owner'
+  | 'Vouchers'
+
+export type PcloudDocumentPrefix =
+  | 'Invoice'
+  | 'Receipt'
+  | 'Quotation'
+  | 'User-Agreement'
+  | 'Owner-Agreement'
+  | 'Extension'
+  | 'Voucher'
+
+/**
+ * Generates deterministic corporate filenames (`TT-Invoice-INV-001.pdf`, `TT-Receipt-RCT-001.pdf`, etc.)
+ * so re-downloading updated documents cleanly overwrites existing files in pCloud without duplicates.
+ */
+export function buildPcloudPdfFilename(
+  prefix: PcloudDocumentPrefix,
+  docNumber?: string | null,
+  fallbackId?: string | null
+): string {
+  const raw = (docNumber || '').trim().replace(/\.pdf$/i, '')
+  const fallback = (fallbackId || '').trim().slice(0, 8).toUpperCase() || 'DOC'
+  const cleanNumber = raw.replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || fallback
+
+  const fullPrefix = `TT-${prefix}-`
+  if (cleanNumber.toUpperCase().startsWith(fullPrefix.toUpperCase())) {
+    return `${cleanNumber}.pdf`
+  }
+  return `${fullPrefix}${cleanNumber}.pdf`
+}
 
 /**
  * Fires a non-blocking background archive request to `/api/storage/pcloud-archive`.
@@ -40,7 +70,7 @@ export function archiveBlobToPcloudInBackground({
 }
 
 /**
- * Extracts a PDF Blob from a jsPDF instance and archives it in background under `/PDF_Archive/<category>/`.
+ * Extracts a PDF Blob from a jsPDF instance and archives it cleanly in background.
  */
 export function archiveJsPdfInBackground(
   pdfDoc: { output: (type: 'blob') => Blob },

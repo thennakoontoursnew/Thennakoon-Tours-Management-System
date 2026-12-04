@@ -24,6 +24,10 @@ import { USER_AGREEMENT_VERSION } from '@/lib/agreements/templates/user-agreemen
 import { SignatureUploadField } from '@/components/ui/signature-upload-field'
 import { WitnessesEditorPanel } from '@/components/agreements/witnesses-editor-panel'
 import { generateAndLockUserAgreement, createOrUpdateUserAgreementDraft } from '@/app/(dashboard)/dashboard/agreements/user-agreement-actions'
+import {
+  archiveJsPdfInBackground,
+  buildPcloudPdfFilename,
+} from '@/lib/storage/pcloud-client-archive'
 import { toast } from '@/components/ui/app-toast'
 
 interface UserAgreementWizardProps {
@@ -69,6 +73,22 @@ export function UserAgreementWizard({ initialData }: UserAgreementWizardProps) {
     try {
       const res = await generateAndLockUserAgreement(form)
       if (res.success && res.agreement) {
+        const agreementRec = res.agreement
+        void import('@/lib/documents/agreement-pdf')
+          .then(({ generateAgreementPDF }) =>
+            generateAgreementPDF({ ...agreementRec, isOwner: false })
+          )
+          .then((doc) =>
+            archiveJsPdfInBackground(doc, {
+              filename: buildPcloudPdfFilename(
+                'User-Agreement',
+                agreementRec.agreement_number || form.agreement_number,
+                agreementRec.id
+              ),
+              category: 'Agreements/User',
+            })
+          )
+          .catch(() => {})
         toast.success('User agreement generated and locked.')
         router.refresh()
         router.push(`/dashboard/agreements/${res.agreement.id}/preview`)
