@@ -5,6 +5,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { revalidatePath } from 'next/cache'
 import {
   getPcloudConfigStatus,
+  savePcloudSessionToken,
   schedulePcloudMirror,
   testPcloudConnection,
   type PcloudConnectionTestResult,
@@ -428,20 +429,22 @@ export async function removeCompanySealAction(): Promise<{ success?: boolean; er
 }
 
 // =============================================
-// TEST PCLOUD CONNECTION & ROOT FOLDER CREATION
+// TEST PCLOUD CONNECTION / VERIFY CODE OR TOKEN
 // =============================================
-export async function testPcloudConnectionAction(
-  verificationCode?: string
-): Promise<PcloudConnectionTestResult> {
+async function ensureOwnerForPcloudAction(): Promise<
+  | { ok: true }
+  | { ok: false; result: PcloudConnectionTestResult }
+> {
   const status = getPcloudConfigStatus()
-  try {
-    const supabase = await createClient()
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
+  const supabase = await createClient()
+  const {
+    data: { user },
+  } = await supabase.auth.getUser()
 
-    if (!user) {
-      return {
+  if (!user) {
+    return {
+      ok: false,
+      result: {
         ok: false,
         authMode: status.authMode,
         region: status.region,
@@ -450,17 +453,20 @@ export async function testPcloudConnectionAction(
         folderCreated: false,
         error: 'Not authenticated.',
         testedAt: new Date().toISOString(),
-      }
+      },
     }
+  }
 
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('role')
-      .eq('id', user.id)
-      .maybeSingle()
+  const { data: profile } = await supabase
+    .from('profiles')
+    .select('role')
+    .eq('id', user.id)
+    .maybeSingle()
 
-    if (!profile || profile.role !== 'owner') {
-      return {
+  if (!profile || profile.role !== 'owner') {
+    return {
+      ok: false,
+      result: {
         ok: false,
         authMode: status.authMode,
         region: status.region,
@@ -469,8 +475,20 @@ export async function testPcloudConnectionAction(
         folderCreated: false,
         error: 'Only an owner can test cloud backup connections.',
         testedAt: new Date().toISOString(),
-      }
+      },
     }
+  }
+
+  return { ok: true }
+}
+
+export async function testPcloudConnectionAction(
+  verificationCode?: string
+): Promise<PcloudConnectionTestResult> {
+  const status = getPcloudConfigStatus()
+  try {
+    const authCheck = await ensureOwnerForPcloudAction()
+    if (!authCheck.ok) return authCheck.result
 
     const result = await testPcloudConnection(verificationCode)
     if (result.ok) {
@@ -486,6 +504,33 @@ export async function testPcloudConnectionAction(
       rootFolder: status.rootFolder,
       folderCreated: false,
       error: err instanceof Error ? err.message : 'Unexpected error while testing pCloud.',
+      testedAt: new Date().toISOString(),
+    }
+  }
+}
+
+export async function savePcloudSessionTokenAction(
+  sessionToken: string
+): Promise<PcloudConnectionTestResult> {
+  const status = getPcloudConfigStatus()
+  try {
+    const authCheck = await ensureOwnerForPcloudAction()
+    if (!authCheck.ok) return authCheck.result
+
+    const result = await savePcloudSessionToken(sessionToken)
+    if (result.ok) {
+      revalidatePath('/dashboard/settings')
+    }
+    return result
+  } catch (err: unknown) {
+    return {
+      ok: false,
+      authMode: status.authMode,
+      region: status.region,
+      baseUrl: status.baseUrl,
+      rootFolder: status.rootFolder,
+      folderCreated: false,
+      error: err instanceof Error ? err.message : 'Unexpected error while saving pCloud token.',
       testedAt: new Date().toISOString(),
     }
   }

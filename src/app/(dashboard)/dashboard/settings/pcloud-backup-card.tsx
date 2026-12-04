@@ -12,7 +12,10 @@ import {
   RefreshCw,
   ShieldCheck,
 } from 'lucide-react'
-import { testPcloudConnectionAction } from './settings-actions'
+import {
+  savePcloudSessionTokenAction,
+  testPcloudConnectionAction,
+} from './settings-actions'
 import type {
   PcloudAuthMode,
   PcloudConfigStatus,
@@ -57,14 +60,22 @@ export function PcloudBackupCard({ initialStatus }: PcloudBackupCardProps) {
   const [testing, setTesting] = useState(false)
   const [testResult, setTestResult] = useState<PcloudConnectionTestResult | null>(null)
   const [showCodeEntry, setShowCodeEntry] = useState(false)
-  const [verificationCode, setVerificationCode] = useState('')
+  const [verificationInput, setVerificationInput] = useState('')
 
-  const runConnectionTest = async (code?: string) => {
+  const runConnectionTest = async (codeOrToken?: string) => {
     if (testing) return
     setTesting(true)
     try {
-      const trimmed = code?.trim() || undefined
-      const result = await testPcloudConnectionAction(trimmed)
+      const trimmed = codeOrToken?.trim() || ''
+      const normalized = trimmed.toLowerCase().startsWith('pcauth=')
+        ? trimmed.slice(7).trim()
+        : trimmed
+
+      const result =
+        normalized.length >= 20
+          ? await savePcloudSessionTokenAction(normalized)
+          : await testPcloudConnectionAction(trimmed || undefined)
+
       setTestResult(result)
       setStatus((prev) => ({
         ...prev,
@@ -78,10 +89,10 @@ export function PcloudBackupCard({ initialStatus }: PcloudBackupCardProps) {
 
       if (result.ok) {
         setShowCodeEntry(false)
-        setVerificationCode('')
+        setVerificationInput('')
       } else if (
         result.needsCode ||
-        /provide\s*['"]?code['"]?|verification code/i.test(result.error || '')
+        /provide\s*['"]?code['"]?|verification code|access_token/i.test(result.error || '')
       ) {
         setShowCodeEntry(true)
       }
@@ -101,13 +112,13 @@ export function PcloudBackupCard({ initialStatus }: PcloudBackupCardProps) {
     }
   }
 
-  const handleCodeSubmit = async (e: React.FormEvent) => {
+  const handleCodeOrTokenSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!verificationCode.trim()) return
-    await runConnectionTest(verificationCode)
+    if (!verificationInput.trim()) return
+    await runConnectionTest(verificationInput)
   }
 
-  const isConfigured = status.authMode !== 'not_configured'
+  const isConfigured = status.authMode !== 'not_configured' || status.hasStoredToken
   const isConnectedOrSaved =
     status.authMode === 'oauth' || status.authMode === 'stored_token' || status.regionVerified
   const badgeClasses = isConnectedOrSaved
@@ -187,28 +198,29 @@ export function PcloudBackupCard({ initialStatus }: PcloudBackupCardProps) {
           </div>
         )}
 
-        {/* One-Time Verification Code Form */}
+        {/* Verification Code or Direct Session Token Form */}
         {showCodeEntry && (
           <form
-            onSubmit={handleCodeSubmit}
+            onSubmit={handleCodeOrTokenSubmit}
             className="p-4 rounded-xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/50 space-y-3"
           >
             <div className="flex items-start justify-between gap-2">
               <div className="space-y-0.5">
                 <label
-                  htmlFor="pcloud-verification-code"
+                  htmlFor="pcloud-verification-input"
                   className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5"
                 >
                   <ShieldCheck size={14} className="text-amber-500" />
-                  <span>pCloud Email Verification Code</span>
+                  <span>pCloud Email Verification Code or Session Auth Token</span>
                 </label>
                 <p className="text-[11px] text-slate-600 dark:text-slate-300">
-                  Check the email inbox linked to{' '}
+                  Enter the 6-digit email verification code sent to{' '}
                   <span className="font-semibold">
-                    {status.configuredEmailMasked || 'your pCloud account'}
-                  </span>{' '}
-                  and paste the one-time security code below. Once verified, a long-lived token is
-                  saved automatically in Settings.
+                    {status.configuredEmailMasked || 'your pCloud email'}
+                  </span>
+                  , OR paste a pCloud web <code className="font-mono">pcauth</code> session token
+                  directly to validate via <code className="font-mono">/userinfo?auth=...</code> and
+                  save automatically.
                 </p>
               </div>
               {!testResult?.needsCode && (
@@ -224,18 +236,17 @@ export function PcloudBackupCard({ initialStatus }: PcloudBackupCardProps) {
 
             <div className="flex flex-col sm:flex-row gap-2.5">
               <input
-                id="pcloud-verification-code"
+                id="pcloud-verification-input"
                 type="text"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                value={verificationCode}
-                onChange={(e) => setVerificationCode(e.target.value)}
-                placeholder="Enter verification code from email (e.g. 123456)"
+                autoComplete="off"
+                value={verificationInput}
+                onChange={(e) => setVerificationInput(e.target.value)}
+                placeholder="Enter 6-digit code OR paste pcauth session token..."
                 className="flex-1 bg-white dark:bg-slate-950 border border-amber-300 dark:border-amber-700 text-slate-900 dark:text-white rounded-xl px-3.5 py-2 text-xs font-mono focus:outline-none focus:border-amber-500"
               />
               <button
                 type="submit"
-                disabled={testing || !verificationCode.trim()}
+                disabled={testing || !verificationInput.trim()}
                 className="shrink-0 inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs cursor-pointer shadow-xs disabled:opacity-50 transition-colors"
               >
                 {testing ? (
@@ -260,11 +271,11 @@ export function PcloudBackupCard({ initialStatus }: PcloudBackupCardProps) {
               {getAuthModeLabel(status.authMode, status.hasStoredToken)}
             </div>
             <div className="text-[11px] text-slate-500 truncate">
-              {status.authMode === 'oauth'
-                ? 'Using PCLOUD_ACCESS_TOKEN'
-                : status.hasStoredToken
+              {status.hasStoredToken
                 ? `Saved token for ${status.configuredEmailMasked || 'pCloud account'}`
-                : status.configuredEmailMasked || 'Set PCLOUD_EMAIL & PCLOUD_PASSWORD'}
+                : status.authMode === 'oauth'
+                ? 'Using PCLOUD_ACCESS_TOKEN'
+                : status.configuredEmailMasked || 'Set credentials or paste session token'}
             </div>
           </div>
 
@@ -313,14 +324,14 @@ export function PcloudBackupCard({ initialStatus }: PcloudBackupCardProps) {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {isConfigured && !status.hasAccessToken && !showCodeEntry && (
+            {!showCodeEntry && (
               <button
                 type="button"
                 onClick={() => setShowCodeEntry(true)}
                 className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 hover:border-amber-400 text-slate-700 dark:text-slate-200 font-bold text-xs cursor-pointer transition-colors"
               >
                 <ShieldCheck size={13} className="text-amber-500" />
-                <span>Enter Code</span>
+                <span>Enter Code / Session Token</span>
               </button>
             )}
 
@@ -342,12 +353,11 @@ export function PcloudBackupCard({ initialStatus }: PcloudBackupCardProps) {
 
         {!isConfigured && (
           <div className="p-3.5 rounded-xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200/70 dark:border-amber-800/40 text-[11px] text-amber-800 dark:text-amber-300 leading-relaxed">
-            Configure <code className="font-mono font-bold">PCLOUD_ACCESS_TOKEN</code> (OAuth) or{' '}
+            Configure <code className="font-mono font-bold">PCLOUD_ACCESS_TOKEN</code>, set{' '}
             <code className="font-mono font-bold">PCLOUD_EMAIL</code> +{' '}
-            <code className="font-mono font-bold">PCLOUD_PASSWORD</code> (Direct Auth) along with{' '}
-            <code className="font-mono font-bold">PCLOUD_REGION</code> (<code className="font-mono">US</code> /{' '}
-            <code className="font-mono">EU</code>) and <code className="font-mono font-bold">PCLOUD_ROOT_FOLDER</code>{' '}
-            in your environment settings to activate background sync.
+            <code className="font-mono font-bold">PCLOUD_PASSWORD</code>, or click{' '}
+            <strong>Enter Code / Session Token</strong> to save a pCloud <code className="font-mono">pcauth</code>{' '}
+            session token directly to your Settings database.
           </div>
         )}
       </div>
