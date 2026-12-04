@@ -19,6 +19,7 @@ interface BookingStatusActionsProps {
   pickupOdometer?: number
   allowedKmTotal?: number
   extraKmRate?: number
+  securityDeposit?: number
 }
 
 export function BookingStatusActions({
@@ -30,6 +31,7 @@ export function BookingStatusActions({
   pickupOdometer = 50000,
   allowedKmTotal = 500,
   extraKmRate = 100,
+  securityDeposit = 0,
 }: BookingStatusActionsProps) {
   const router = useRouter()
   const [loading, setLoading] = useState(false)
@@ -175,6 +177,7 @@ export function BookingStatusActions({
         initialPickupOdometer={pickupOdometer}
         allowedKmTotal={allowedKmTotal}
         configuredExtraKmRate={extraKmRate}
+        securityDeposit={securityDeposit}
         onSubmit={async (returnData) => {
           await handleExecuteTransition('returned', { returnData })
         }}

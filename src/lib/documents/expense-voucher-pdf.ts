@@ -300,7 +300,7 @@ export async function generateExpenseVoucherPDF(voucherData: ExpenseVoucherData,
   const finRowHeight = 4.4
 
   // Total Additions / Gross Earnings
-  doc.text('Gross Earnings / Additions', sumLabelX, sumY)
+  doc.text(isOwnerStatement ? 'Gross Monthly Earnings' : 'Gross Earnings / Additions', sumLabelX, sumY)
   doc.text(`LKR ${formatNumberSafe(totalAdditions)}`, 189, sumY, { align: 'right' })
   sumY += finRowHeight
 
@@ -308,7 +308,7 @@ export async function generateExpenseVoucherPDF(voucherData: ExpenseVoucherData,
   if (rawDeductions.length > 0) {
     rawDeductions.forEach((it) => {
       const rawDesc = String(it.description || 'Deduction')
-      const labelStr = rawDesc.length > 30 ? rawDesc.slice(0, 28) + '...' : rawDesc
+      const labelStr = rawDesc.length > 34 ? rawDesc.slice(0, 32) + '...' : rawDesc
       doc.setFont('helvetica', 'normal')
       setPdfBodyText(doc) // Slate-800 Dark Text
       doc.text(labelStr, sumLabelX, sumY)
@@ -335,7 +335,7 @@ export async function generateExpenseVoucherPDF(voucherData: ExpenseVoucherData,
     ? voucherData.net_balance
     : totalAdditions - totalDeductions
 
-  // NET BALANCE PAYABLE HIGHLIGHT BAR
+  // NET OWNER PAYOUT / BALANCE PAYABLE HIGHLIGHT BAR
   const barWidth = 192 - 100
   const barHeight = 8.2
   setPdfDarkFill(doc) // Black Bar #17171A
@@ -343,7 +343,7 @@ export async function generateExpenseVoucherPDF(voucherData: ExpenseVoucherData,
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(PDF_TYPOGRAPHY.balanceDue)
   setPdfBrandGoldText(doc) // Brand Gold #997711
-  doc.text('NET BALANCE PAYABLE', 103, sumY + 2.3)
+  doc.text(isOwnerStatement ? 'NET OWNER PAYOUT' : 'NET BALANCE PAYABLE', 103, sumY + 2.3)
   doc.text(`LKR ${formatNumberSafe(calcNetBalance)}`, 189, sumY + 2.3, { align: 'right' })
   sumY += barHeight
 

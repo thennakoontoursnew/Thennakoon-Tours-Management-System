@@ -5,6 +5,7 @@ import { revalidatePath } from 'next/cache'
 import { invoiceSchema, sanitizePayload } from '@/lib/validations/sales-documents'
 import { z } from 'zod'
 import { calculateCommercialInvoiceFinancials } from '@/lib/utils/relation-utils'
+import { normalizeReturnChargeType } from '@/lib/bookings/return-settlement-utils'
 
 type InvoiceInput = z.infer<typeof invoiceSchema> & {
   invoice_number?: string | null
@@ -76,6 +77,15 @@ export async function createInvoice(values: InvoiceInput) {
 
     const deductionRows = (deduction_items || []).filter((d) => d.description.trim() && Number(d.amount) >= 0)
 
+    const depositDeductionTotalInput =
+      Number(headerData.deposit_deductions_total || 0) ||
+      (Array.isArray(headerData.deposit_deductions_json)
+        ? headerData.deposit_deductions_json.reduce(
+            (sum, row) => sum + Math.max(0, Number((row as Record<string, unknown>).estimated_cost || 0)),
+            0
+          )
+        : 0)
+
     const financials = calculateCommercialInvoiceFinancials({
       subtotal,
       discount_amount: Number(headerData.discount_amount),
@@ -83,6 +93,7 @@ export async function createInvoice(values: InvoiceInput) {
       additional_charges: Number(headerData.additional_charges),
       tax_rate: Number(headerData.tax_rate),
       refundable_deposit: Number(headerData.refundable_deposit),
+      deposit_deductions_total: depositDeductionTotalInput,
       amount_paid: 0,
     })
 
@@ -97,6 +108,12 @@ export async function createInvoice(values: InvoiceInput) {
       tax_amount: financials.taxAmount,
       grand_total: financials.netAmount,
       refundable_deposit: financials.refundableDeposit,
+      deposit_deductions_json: Array.isArray(headerData.deposit_deductions_json)
+        ? headerData.deposit_deductions_json
+        : [],
+      deposit_deductions_total: financials.depositDeductionsTotal,
+      deposit_refund_balance: financials.depositRefundBalance,
+      deposit_excess_due: financials.depositExcessDue,
       amount_paid: 0,
       balance_due: financials.netAmount,
       prepared_by: user.id,
@@ -249,6 +266,17 @@ export async function updateInvoiceAction(invoiceId: string, values: InvoiceInpu
     const deductionRows = (deduction_items || []).filter((d) => d.description.trim() && Number(d.amount) >= 0)
 
     const existingPaid = Number(existingInv.amount_paid || 0)
+    const effectiveDepositDeductionsJson =
+      Array.isArray(headerData.deposit_deductions_json) && headerData.deposit_deductions_json.length > 0
+        ? headerData.deposit_deductions_json
+        : Array.isArray(existingInv.deposit_deductions_json)
+          ? existingInv.deposit_deductions_json
+          : []
+    const effectiveDepositDeductionsTotal =
+      Number(headerData.deposit_deductions_total || 0) > 0
+        ? Number(headerData.deposit_deductions_total || 0)
+        : Number(existingInv.deposit_deductions_total || 0)
+
     const financials = calculateCommercialInvoiceFinancials({
       subtotal,
       discount_amount: Number(headerData.discount_amount),
@@ -256,6 +284,7 @@ export async function updateInvoiceAction(invoiceId: string, values: InvoiceInpu
       additional_charges: Number(headerData.additional_charges),
       tax_rate: Number(headerData.tax_rate),
       refundable_deposit: Number(headerData.refundable_deposit),
+      deposit_deductions_total: effectiveDepositDeductionsTotal,
       amount_paid: existingPaid,
     })
 
@@ -290,6 +319,10 @@ export async function updateInvoiceAction(invoiceId: string, values: InvoiceInpu
       tax_amount: financials.taxAmount,
       grand_total: financials.netAmount,
       refundable_deposit: financials.refundableDeposit,
+      deposit_deductions_json: effectiveDepositDeductionsJson,
+      deposit_deductions_total: financials.depositDeductionsTotal,
+      deposit_refund_balance: financials.depositRefundBalance,
+      deposit_excess_due: financials.depositExcessDue,
       amount_paid: existingPaid,
       balance_due: financials.balanceDue,
       status: resolvedStatus,
@@ -468,6 +501,23 @@ export async function createInvoiceFromBooking(bookingId: string, customInvoiceN
         ? Math.round(((Number(b.tax_amount) / bookingTaxBase) * 100) * 100) / 100
         : 0
 
+    const { data: bookingCharges } = await supabase
+      .from('booking_charges')
+      .select('charge_type, description, amount')
+      .eq('booking_id', bookingId)
+      .neq('status', 'waived')
+      .order('created_at', { ascending: true })
+
+    const returnDeductionsJson = (bookingCharges || []).map((c) => ({
+      charge_type: normalizeReturnChargeType(c.charge_type),
+      damage_description: String(c.description || 'Return Charge'),
+      estimated_cost: Math.max(0, Number(c.amount || 0)),
+    }))
+    const returnDeductionsTotal = returnDeductionsJson.reduce(
+      (sum, d) => sum + Number(d.estimated_cost || 0),
+      0
+    )
+
     return await createInvoice({
       booking_id: b.id,
       quotation_id: b.quotation_id,
@@ -480,6 +530,8 @@ export async function createInvoiceFromBooking(bookingId: string, customInvoiceN
       additional_charges: Number(quotationHeader?.additional_charges || 0),
       tax_rate: Number.isFinite(resolvedTaxRate) ? resolvedTaxRate : 0,
       refundable_deposit: Number(b.refundable_deposit || 0),
+      deposit_deductions_json: returnDeductionsJson,
+      deposit_deductions_total: returnDeductionsTotal,
       total_deductions: Number(b.advance_paid || 0),
       deduction_items: Number(b.advance_paid || 0) > 0 ? [{ description: 'Advance Payment Credit', amount: Number(b.advance_paid), sort_order: 0 }] : [],
       status: 'draft',

@@ -1,3 +1,6 @@
+import { recordReturnDeductionsAndSyncSettlement } from '@/lib/bookings/return-settlement-service'
+import type { UserDamageDeductionItem } from '@/lib/bookings/return-settlement-utils'
+
 export type BookingStatus =
   | 'pending'
   | 'confirmed'
@@ -227,19 +230,30 @@ export async function transitionBookingStatus(
         notes: rd.notes || '',
       })
 
-      // If extra KM charge exists, auto-add to booking_charges
-      if (extraKmCharge > 0) {
-        await supabase.from('booking_charges').insert({
-          booking_id: bookingId,
-          charge_type: 'extra_km',
-          description: `Extra Mileage Charge (${extraKm.toLocaleString()} KM @ LKR ${extraKmRate}/KM)`,
-          quantity: extraKm,
-          unit_amount: extraKmRate,
-          amount: extraKmCharge,
-          status: 'pending',
-          created_by: userId || null,
-        })
-      }
+      // Persist extra KM charge (if not explicitly covered in user_deductions) + itemized return charges & sync deposit/invoice settlement
+      const rawUserDeductions = Array.isArray(rd.user_deductions)
+        ? (rd.user_deductions as UserDamageDeductionItem[])
+        : []
+      const hasExplicitExtraKm = rawUserDeductions.some((d) => d.charge_type === 'extra_mileage')
+      const returnItems: UserDamageDeductionItem[] = [
+        ...(extraKmCharge > 0 && !hasExplicitExtraKm
+          ? [
+              {
+                charge_type: 'extra_mileage' as const,
+                damage_description: `Extra Mileage Charge (${extraKm.toLocaleString()} KM @ LKR ${extraKmRate}/KM)`,
+                estimated_cost: extraKmCharge,
+              },
+            ]
+          : []),
+        ...rawUserDeductions,
+      ]
+
+      await recordReturnDeductionsAndSyncSettlement(supabase, {
+        bookingId,
+        vehicleId: bookingVehicles[0]?.vehicle_id || null,
+        items: returnItems,
+        userId: userId || null,
+      })
     }
 
     // Set actual_return_at

@@ -22,6 +22,7 @@ import { BookingLifecycleProgress } from '@/components/bookings/booking-lifecycl
 import { BookingStatusActions } from '@/components/bookings/booking-status-actions'
 import { ExtraChargesSection } from '@/components/bookings/extra-charges-section'
 import { BookingStatus } from '@/lib/bookings/booking-workflow'
+import { calculateSecurityDepositSettlement } from '@/lib/bookings/return-settlement-utils'
 
 interface PageProps {
   params: Promise<{ id: string }>
@@ -258,6 +259,7 @@ export default async function BookingDetailPage({ params }: PageProps) {
             pickupOdometer={50000}
             allowedKmTotal={bookingVehicles[0]?.allowed_km || 500}
             extraKmRate={bookingVehicles[0]?.extra_km_charge || 100}
+            securityDeposit={Number(booking.refundable_deposit || 0)}
           />
 
           <BookingHeaderActions
@@ -429,6 +431,45 @@ export default async function BookingDetailPage({ params }: PageProps) {
 
               <div className="text-slate-900 dark:text-white font-bold">Balance Due:</div>
               <div className="text-right font-mono font-bold text-rose-500 text-base">{booking.currency || 'LKR'} {formatNumberSafe(totalBalanceDue)}</div>
+
+              {(() => {
+                const activeCharges = (bookingCharges || []).filter((c: any) => c.status !== 'waived')
+                const settlement = calculateSecurityDepositSettlement(
+                  Number(booking.refundable_deposit || 0),
+                  activeCharges.map((c: any) => ({ amount: c.amount }))
+                )
+                if (settlement.totalCharges <= 0 && settlement.securityDeposit <= 0) return null
+                return (
+                  <div className="col-span-2 mt-2 p-3 rounded-xl bg-slate-50 dark:bg-slate-850 border border-slate-200 dark:border-slate-700 space-y-1">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                      Security Deposit &amp; Return Deductions Settlement
+                    </div>
+                    <div className="flex justify-between text-[11px]">
+                      <span className="text-slate-500">Return Charges / Damage Deductions:</span>
+                      <span className="font-mono font-bold text-rose-500">
+                        {booking.currency || 'LKR'} {formatNumberSafe(settlement.totalCharges)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between text-[11px]">
+                      <span className="text-slate-500">Deducted from Deposit:</span>
+                      <span className="font-mono font-bold text-amber-600 dark:text-amber-400">
+                        - {booking.currency || 'LKR'} {formatNumberSafe(settlement.deductedFromDeposit)}
+                      </span>
+                    </div>
+                    {settlement.additionalBalanceDue > 0 ? (
+                      <div className="flex justify-between text-xs font-bold text-rose-600 dark:text-rose-400 pt-1 border-t border-slate-200 dark:border-slate-700">
+                        <span>Additional Balance Due from Customer:</span>
+                        <span className="font-mono">{booking.currency || 'LKR'} {formatNumberSafe(settlement.additionalBalanceDue)}</span>
+                      </div>
+                    ) : (
+                      <div className="flex justify-between text-xs font-bold text-emerald-600 dark:text-emerald-400 pt-1 border-t border-slate-200 dark:border-slate-700">
+                        <span>Refundable Deposit Balance:</span>
+                        <span className="font-mono">{booking.currency || 'LKR'} {formatNumberSafe(settlement.refundableDepositBalance)}</span>
+                      </div>
+                    )}
+                  </div>
+                )
+              })()}
             </div>
           </div>
         </div>

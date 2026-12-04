@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Plus, Wrench, CheckCircle } from 'lucide-react'
+import { Plus, CheckCircle, X } from 'lucide-react'
 import { NewTaskModal } from '@/components/maintenance/new-task-modal'
 import { createMaintenanceTaskAction, completeMaintenanceTaskAction } from './maintenance-actions'
 
@@ -14,23 +14,35 @@ interface MaintenanceClientWrapperProps {
 export function MaintenanceClientWrapper({ vehicles, tasks }: MaintenanceClientWrapperProps) {
   const router = useRouter()
   const [isTaskModalOpen, setIsTaskModalOpen] = useState(false)
-  const [completingTaskId, setCompletingTaskId] = useState<string | null>(null)
+  const [completingTask, setCompletingTask] = useState<any | null>(null)
+  const [costInput, setCostInput] = useState('0')
+  const [createExpenseInput, setCreateExpenseInput] = useState(true)
+  const [responsiblePartyInput, setResponsiblePartyInput] = useState<'company' | 'owner' | 'customer'>('company')
+  const [completingBusy, setCompletingBusy] = useState(false)
 
-  const handleCompleteTask = async (taskId: string) => {
-    const costStr = prompt('Enter total repair / service cost (LKR):', '0')
-    if (costStr === null) return
-    const totalCost = Number(costStr)
+  const handleOpenCompleteModal = (task: any) => {
+    setCompletingTask(task)
+    setCostInput('0')
+    setCreateExpenseInput(true)
+    setResponsiblePartyInput('company')
+  }
 
-    const createExpense = confirm('Would you like to record this maintenance cost as an operating expense in Finance?')
-
+  const handleConfirmCompleteTask = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!completingTask || completingBusy) return
+    setCompletingBusy(true)
     try {
-      await completeMaintenanceTaskAction(taskId, {
-        labour_cost: totalCost,
-        create_expense: createExpense,
+      await completeMaintenanceTaskAction(completingTask.id, {
+        labour_cost: Number(costInput) || 0,
+        create_expense: createExpenseInput,
+        responsible_party: responsiblePartyInput,
       })
+      setCompletingTask(null)
       router.refresh()
     } catch (err: any) {
       alert(err.message)
+    } finally {
+      setCompletingBusy(false)
     }
   }
 
@@ -92,7 +104,7 @@ export function MaintenanceClientWrapper({ vehicles, tasks }: MaintenanceClientW
                     <td className="py-3 px-4 text-right">
                       {t.status !== 'completed' && (
                         <button
-                          onClick={() => handleCompleteTask(t.id)}
+                          onClick={() => handleOpenCompleteModal(t)}
                           className="px-3 py-1 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 rounded-lg text-xs font-bold transition-all inline-flex items-center gap-1 cursor-pointer"
                         >
                           <CheckCircle size={13} />
@@ -119,6 +131,87 @@ export function MaintenanceClientWrapper({ vehicles, tasks }: MaintenanceClientW
           router.refresh()
         }}
       />
+
+      {completingTask && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs">
+          <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">Complete Maintenance Task</h3>
+                <p className="text-[11px] text-slate-500">
+                  {completingTask.task_number} · {completingTask.vehicle?.registration_number || completingTask.title}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCompletingTask(null)}
+                className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <form onSubmit={handleConfirmCompleteTask} className="p-5 space-y-4 text-xs">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                  Total Repair / Service Cost (LKR)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={costInput}
+                  onChange={(e) => setCostInput(e.target.value)}
+                  className="w-full p-2.5 bg-slate-50 dark:bg-slate-850 border border-slate-200 dark:border-slate-700 rounded-xl font-mono font-bold text-slate-900 dark:text-white"
+                  required
+                />
+              </div>
+
+              <label className="flex items-center gap-2 cursor-pointer font-semibold text-slate-700 dark:text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={createExpenseInput}
+                  onChange={(e) => setCreateExpenseInput(e.target.checked)}
+                />
+                <span>Record cost as Operating Expense in Finance</span>
+              </label>
+
+              {createExpenseInput && (
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                    Responsible Party (Cost Allocation)
+                  </label>
+                  <select
+                    value={responsiblePartyInput}
+                    onChange={(e) => setResponsiblePartyInput(e.target.value as 'company' | 'owner' | 'customer')}
+                    className="w-full p-2.5 bg-slate-50 dark:bg-slate-850 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-900 dark:text-white"
+                  >
+                    <option value="company">Company Expense</option>
+                    <option value="owner">Vehicle Owner (Auto-Deduct in Monthly Payout)</option>
+                    <option value="customer">Customer Recoverable</option>
+                  </select>
+                </div>
+              )}
+
+              <div className="pt-2 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCompletingTask(null)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={completingBusy}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {completingBusy ? 'Completing...' : 'Complete & Save'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </>
   )
 }

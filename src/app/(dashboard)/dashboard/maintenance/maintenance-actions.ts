@@ -4,6 +4,8 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { revalidatePath } from 'next/cache'
 import { schedulePcloudMirror } from '@/lib/storage/pcloud-sync'
+import { recordReturnDeductionsAndSyncSettlement } from '@/lib/bookings/return-settlement-service'
+import type { UserDamageDeductionItem } from '@/lib/bookings/return-settlement-utils'
 
 export async function uploadInspectionPhotoAction(formData: FormData) {
   const supabase = await createClient()
@@ -77,6 +79,7 @@ export interface VehicleInspectionPayload {
   status?: string
   checklist_data?: Record<string, string>
   damage_notes?: string | null
+  user_deductions_json?: UserDamageDeductionItem[] | null
   photo_urls?: Array<{ url: string; name?: string }>
   general_notes?: string | null
 }
@@ -105,6 +108,7 @@ export interface MaintenanceCompletionInput {
   next_service_date?: string | null
   next_service_mileage?: number | null
   create_expense?: boolean
+  responsible_party?: 'company' | 'owner' | 'customer'
 }
 
 export async function createVehicleInspectionAction(inspectionData: VehicleInspectionPayload) {
@@ -153,6 +157,9 @@ export async function createVehicleInspectionAction(inspectionData: VehicleInspe
       status: inspectionData.status || 'completed',
       checklist_data: inspectionData.checklist_data || {},
       damage_notes: inspectionData.damage_notes || null,
+      user_deductions_json: Array.isArray(inspectionData.user_deductions_json)
+        ? inspectionData.user_deductions_json
+        : [],
       photo_urls: Array.isArray(inspectionData.photo_urls) ? inspectionData.photo_urls : [],
       general_notes: inspectionData.general_notes || null,
       created_by: user?.id || null,
@@ -162,6 +169,23 @@ export async function createVehicleInspectionAction(inspectionData: VehicleInspe
 
   if (error) {
     throw new Error(`Failed to record inspection: ${error.message}`)
+  }
+
+  // Sync customer return damage / fine / extra mileage / fuel charges to booking & Commercial Invoice
+  if (
+    inspectionData.booking_id &&
+    Array.isArray(inspectionData.user_deductions_json) &&
+    inspectionData.user_deductions_json.length > 0
+  ) {
+    await recordReturnDeductionsAndSyncSettlement(supabase, {
+      bookingId: inspectionData.booking_id,
+      vehicleId: inspectionData.vehicle_id,
+      inspectionId: inspection.id,
+      items: inspectionData.user_deductions_json,
+      userId: user?.id || null,
+    })
+    revalidatePath(`/dashboard/bookings/${inspectionData.booking_id}`)
+    revalidatePath('/dashboard/invoices')
   }
 
   // Update vehicle mileage if odometer_reading is provided & higher
@@ -257,6 +281,9 @@ export async function updateVehicleInspectionAction(inspectionId: string, inspec
       status: inspectionData.status || 'completed',
       checklist_data: inspectionData.checklist_data || {},
       damage_notes: inspectionData.damage_notes || null,
+      user_deductions_json: Array.isArray(inspectionData.user_deductions_json)
+        ? inspectionData.user_deductions_json
+        : [],
       photo_urls: Array.isArray(inspectionData.photo_urls) ? inspectionData.photo_urls : [],
       general_notes: inspectionData.general_notes || null,
       updated_at: new Date().toISOString(),
@@ -459,12 +486,15 @@ export async function completeMaintenanceTaskAction(taskId: string, completionDa
   // Optionally create expense record in Stage 6 Finance
   if (completionData.create_expense && totalCost > 0) {
     const expNum = `EXP-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`
+    const todayStr = new Date().toISOString().slice(0, 10)
     const { data: expense } = await supabase
       .from('expenses')
       .insert({
         expense_number: expNum,
-        expense_date: new Date().toISOString().slice(0, 10),
+        expense_date: todayStr,
+        billing_month: todayStr.slice(0, 7),
         category: 'maintenance',
+        responsible_party: completionData.responsible_party || 'company',
         description: `Maintenance repair: ${task.title} (${task.task_number})`,
         amount: totalCost,
         payment_method: 'cash',

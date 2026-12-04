@@ -20,6 +20,7 @@ import type {
   UpcomingTaskUrgency,
   UpcomingTasksResult,
 } from '@/lib/actions/upcoming-tasks-actions'
+import { SendWhatsAppAlertButton } from '@/components/fleet/send-whatsapp-alert-button'
 
 const SESSION_DISMISS_KEY = 'thennakoon_priority_tasks_dismissed_v1'
 const SNOOZE_DAY_KEY = 'thennakoon_priority_tasks_snoozed_ymd_v1'
@@ -53,7 +54,7 @@ export function UpcomingTasksPopup({ initialData }: { initialData: UpcomingTasks
   const [showAllUpcoming, setShowAllUpcoming] = useState(false)
 
   const urgentTasks = initialData.tasks.filter(
-    (t) => t.urgency === 'critical' || t.urgency === 'urgent'
+    (t) => t.urgency === 'critical' || t.urgency === 'urgent' || Boolean(t.whatsappAlert)
   )
 
   useEffect(() => {
@@ -232,14 +233,23 @@ export function UpcomingTasksPopup({ initialData }: { initialData: UpcomingTasks
                 </div>
               </div>
 
-              <Link
-                href={task.actionHref}
-                onClick={dismissForSession}
-                className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 transition-colors shrink-0"
-              >
-                <span>{task.actionLabel}</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </Link>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {task.whatsappAlert && (
+                  <SendWhatsAppAlertButton
+                    payload={task.whatsappAlert}
+                    variant="compact"
+                    label="Send WhatsApp Alert"
+                  />
+                )}
+                <Link
+                  href={task.actionHref}
+                  onClick={dismissForSession}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 transition-colors shrink-0"
+                >
+                  <span>{task.actionLabel}</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
+              </div>
             </div>
           ))}
 

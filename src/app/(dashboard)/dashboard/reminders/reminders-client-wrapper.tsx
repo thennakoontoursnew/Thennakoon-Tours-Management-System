@@ -16,6 +16,11 @@ import {
 } from 'lucide-react'
 import { NewReminderModal } from '@/components/reminders/new-reminder-modal'
 import { formatWhatsAppPhone } from '@/lib/utils/whatsapp'
+import type { FleetAlertCategory } from '@/lib/utils/whatsapp'
+import {
+  sendFleetWhatsAppAlertAction,
+  triggerFleetAlertsSweepAction,
+} from '@/lib/actions/whatsapp-actions'
 import {
   createManualReminderAction,
   markReminderCompleteAction,
@@ -73,6 +78,7 @@ export function RemindersClientWrapper({
   const [typeFilter, setTypeFilter] = useState(initialType)
   const [searchTerm, setSearchTerm] = useState('')
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [runningSweep, setRunningSweep] = useState(false)
   const [banner, setBanner] = useState<string | null>(null)
 
   const filteredReminders = useMemo(() => {
@@ -126,10 +132,75 @@ export function RemindersClientWrapper({
     }
   }
 
+  const handleRunDailyFleetCheck = async () => {
+    if (runningSweep) return
+    setRunningSweep(true)
+    try {
+      const res = await triggerFleetAlertsSweepAction()
+      setBanner(
+        `Daily fleet alert check completed (${res.checkedVehicles} vehicles): ${res.alertsDetected} alert(s) found, ${res.dispatchedCount} WhatsApp log(s) dispatched (${res.skippedDuplicateCount} already sent within 24h).`
+      )
+      router.refresh()
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Fleet alert check failed')
+    } finally {
+      setRunningSweep(false)
+    }
+  }
+
   const handleWhatsAppReminder = async (r: ReminderRecord) => {
     const meta = (r.metadata || {}) as Record<string, unknown>
     const phone = String(meta.contact_phone || '')
     const contactName = String(meta.contact_name || 'Valued Client')
+
+    if (r.reminder_type === 'vehicle_compliance' || r.reminder_type === 'maintenance_due') {
+      setBusyId(r.id)
+      try {
+        const rawCat = String(meta.alert_category || 'maintenance')
+        const alertCategory: FleetAlertCategory =
+          rawCat === 'insurance' ||
+          rawCat === 'revenue_license' ||
+          rawCat === 'emission_test' ||
+          rawCat === 'service' ||
+          rawCat === 'maintenance'
+            ? rawCat
+            : 'maintenance'
+
+        const res = await sendFleetWhatsAppAlertAction({
+          vehicleId: meta.vehicle_id ? String(meta.vehicle_id) : r.entity_type === 'vehicle' ? r.entity_id : null,
+          entityType: r.entity_type,
+          entityId: r.entity_id,
+          alertCategory,
+          vehicleRegNo: String(meta.vehicle_reg_no || r.title),
+          vehicleName: String(meta.vehicle_name || ''),
+          dueDate: meta.due_date ? String(meta.due_date) : r.due_at ? r.due_at.slice(0, 10) : null,
+          daysRemaining: typeof meta.days_remaining === 'number' ? meta.days_remaining : null,
+          currentMileage: typeof meta.current_mileage === 'number' ? meta.current_mileage : null,
+          serviceDueMileage: typeof meta.service_due_mileage === 'number' ? meta.service_due_mileage : null,
+          taskTitle: meta.task_title ? String(meta.task_title) : null,
+          responsibleParty: meta.responsible_party ? String(meta.responsible_party) : undefined,
+          recipientId: meta.recipient_id ? String(meta.recipient_id) : null,
+          recipientName: contactName,
+          recipientPhone: phone || null,
+        })
+        if (!res.success) {
+          alert(res.error || 'Failed to dispatch WhatsApp alert')
+          return
+        }
+        if (res.status !== 'sent' && res.waUrl) {
+          window.open(res.waUrl, '_blank', 'noopener,noreferrer')
+        }
+        setBanner(
+          `Fleet WhatsApp alert logged (${res.responsibleParty}: ${res.recipientName}${res.recipientPhone ? ` / +${res.recipientPhone}` : ''}).`
+        )
+        setTimeout(() => setBanner(null), 5000)
+        router.refresh()
+      } finally {
+        setBusyId(null)
+      }
+      return
+    }
+
     const defaultText = `Hello ${contactName},\n\nReminder from Thennakoon Tours (Pvt) Ltd regarding: ${r.title}.\n${r.message}\n\nThank you!`
 
     const normalized = formatWhatsAppPhone(phone)
@@ -230,13 +301,25 @@ export function RemindersClientWrapper({
           </select>
         </div>
 
-        <button
-          onClick={() => setIsModalOpen(true)}
-          className="px-4 py-2 rounded-xl text-xs font-bold bg-amber-400 hover:bg-amber-300 text-slate-950 transition-all flex items-center justify-center gap-1.5 shadow-xs cursor-pointer shrink-0"
-        >
-          <Plus size={16} />
-          <span>New Staff Reminder</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={handleRunDailyFleetCheck}
+            disabled={runningSweep}
+            className="px-3.5 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition-all flex items-center justify-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-50"
+          >
+            <MessageCircle size={15} />
+            <span>{runningSweep ? 'Checking Fleet...' : 'Run Daily Fleet WhatsApp Check'}</span>
+          </button>
+
+          <button
+            onClick={() => setIsModalOpen(true)}
+            className="px-4 py-2 rounded-xl text-xs font-bold bg-amber-400 hover:bg-amber-300 text-slate-950 transition-all flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
+          >
+            <Plus size={16} />
+            <span>New Staff Reminder</span>
+          </button>
+        </div>
       </div>
 
       {/* Reminders List / Cards Table */}
@@ -325,12 +408,17 @@ export function RemindersClientWrapper({
                         <div className="inline-flex items-center gap-1 flex-wrap justify-end">
                           <button
                             type="button"
+                            disabled={isBusy}
                             onClick={() => handleWhatsAppReminder(r)}
-                            className="px-2 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                            title="1-Click Send WhatsApp Reminder"
+                            className="px-2 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                            title="1-Click Send WhatsApp Alert"
                           >
                             <MessageCircle size={12} />
-                            <span>WhatsApp</span>
+                            <span>
+                              {r.reminder_type === 'vehicle_compliance' || r.reminder_type === 'maintenance_due'
+                                ? 'Send WhatsApp Alert'
+                                : 'WhatsApp'}
+                            </span>
                           </button>
 
                           <button

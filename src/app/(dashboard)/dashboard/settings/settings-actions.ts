@@ -24,6 +24,7 @@ export async function saveCompanySettings(formData: FormData) {
   const phonePrimary = formData.get('phone_primary')?.toString() || null
   const phoneSecondary = formData.get('phone_secondary')?.toString() || null
   const whatsappNumber = formData.get('whatsapp_number')?.toString() || null
+  const fleetManagerWhatsapp = formData.get('fleet_manager_whatsapp')?.toString() || null
   const email = formData.get('email')?.toString() || null
   const website = formData.get('website')?.toString() || null
   const currency = formData.get('currency')?.toString() || 'LKR'
@@ -74,6 +75,7 @@ export async function saveCompanySettings(formData: FormData) {
     phone_primary: phonePrimary,
     phone_secondary: phoneSecondary,
     whatsapp_number: whatsappNumber,
+    fleet_manager_whatsapp: fleetManagerWhatsapp,
     email,
     website,
     currency,

@@ -22,6 +22,7 @@ import {
   type UpcomingTaskUrgency,
   type UpcomingTasksResult,
 } from '@/lib/actions/upcoming-tasks-actions'
+import { SendWhatsAppAlertButton } from '@/components/fleet/send-whatsapp-alert-button'
 
 type FilterTab = 'all' | 'operations' | 'payment' | 'agreement' | 'lead' | 'maintenance'
 
@@ -269,7 +270,7 @@ export function UpcomingTasksBell() {
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2 mt-0.5">
                       {task.subtitle}
                     </p>
-                    <div className="mt-2">
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
                       <Link
                         href={task.actionHref}
                         onClick={() => setOpen(false)}
@@ -278,6 +279,13 @@ export function UpcomingTasksBell() {
                         <span>{task.actionLabel}</span>
                         <ArrowRight className="w-3 h-3" />
                       </Link>
+                      {task.whatsappAlert && (
+                        <SendWhatsAppAlertButton
+                          payload={task.whatsappAlert}
+                          variant="compact"
+                          label="WhatsApp Alert"
+                        />
+                      )}
                     </div>
                   </div>
                 </div>

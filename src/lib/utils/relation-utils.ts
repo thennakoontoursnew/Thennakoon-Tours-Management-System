@@ -134,6 +134,7 @@ export interface CommercialInvoiceFinancialsInput {
   additional_charges?: number
   tax_rate?: number
   refundable_deposit?: number
+  deposit_deductions_total?: number
   amount_paid?: number
 }
 
@@ -147,6 +148,10 @@ export interface CommercialInvoiceFinancialsOutput {
   taxAmount: number
   netAmount: number
   refundableDeposit: number
+  depositDeductionsTotal: number
+  deductedFromDeposit: number
+  depositRefundBalance: number
+  depositExcessDue: number
   amountPaid: number
   balanceDue: number
 }
@@ -167,12 +172,16 @@ export function calculateCommercialInvoiceFinancials(
   const additionalCharges = Math.max(0, toSafeNumber(input.additional_charges))
   const taxRate = Math.max(0, toSafeNumber(input.tax_rate))
   const refundableDeposit = Math.max(0, toSafeNumber(input.refundable_deposit))
+  const depositDeductionsTotal = Math.max(0, toSafeNumber(input.deposit_deductions_total))
+  const deductedFromDeposit = Math.min(refundableDeposit, depositDeductionsTotal)
+  const depositRefundBalance = Math.max(0, refundableDeposit - depositDeductionsTotal)
+  const depositExcessDue = Math.max(0, depositDeductionsTotal - refundableDeposit)
   const amountPaid = Math.max(0, toSafeNumber(input.amount_paid))
 
   const adjustedSubtotal = subtotal - discountAmount - deductions + additionalCharges
   const taxBase = Math.max(0, adjustedSubtotal)
   const taxAmount = (taxBase * taxRate) / 100
-  const netAmount = Math.max(0, adjustedSubtotal + taxAmount)
+  const netAmount = Math.max(0, adjustedSubtotal + taxAmount + depositExcessDue)
   const balanceDue = Math.max(0, netAmount - amountPaid)
 
   return {
@@ -185,6 +194,10 @@ export function calculateCommercialInvoiceFinancials(
     taxAmount,
     netAmount,
     refundableDeposit,
+    depositDeductionsTotal,
+    deductedFromDeposit,
+    depositRefundBalance,
+    depositExcessDue,
     amountPaid,
     balanceDue,
   }

@@ -105,13 +105,23 @@ export async function createExpenseAction(expenseData: Record<string, any>) {
   } = await supabase.auth.getUser()
 
   const expenseNum = `EXP-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`
+  const resolvedDate = expenseData.expense_date || new Date().toISOString().slice(0, 10)
+  const resolvedBillingMonth = expenseData.billing_month || String(resolvedDate).slice(0, 7)
+  const resolvedResponsibleParty = ['company', 'owner', 'customer'].includes(String(expenseData.responsible_party))
+    ? String(expenseData.responsible_party)
+    : 'company'
+  const settledIds: string[] = Array.isArray(expenseData.settled_deduction_expense_ids)
+    ? expenseData.settled_deduction_expense_ids.map(String).filter(Boolean)
+    : []
 
   const { data: expense, error } = await supabase
     .from('expenses')
     .insert({
       expense_number: expenseNum,
-      expense_date: expenseData.expense_date || new Date().toISOString().slice(0, 10),
+      expense_date: resolvedDate,
+      billing_month: resolvedBillingMonth,
       category: expenseData.category,
+      responsible_party: resolvedResponsibleParty,
       description: expenseData.description,
       amount: expenseData.amount,
       payment_method: expenseData.payment_method || 'cash',
@@ -133,6 +143,7 @@ export async function createExpenseAction(expenseData: Record<string, any>) {
       rental_period: expenseData.rental_period || null,
       add_payments_breakdown: expenseData.add_payments_breakdown || null,
       deduction_breakdown: expenseData.deduction_breakdown || null,
+      settled_deduction_expense_ids: settledIds,
       net_balance: expenseData.net_balance !== undefined && expenseData.net_balance !== null ? Number(expenseData.net_balance) : Number(expenseData.amount),
       remark: expenseData.remark || null,
       special_notice: expenseData.special_notice || null,
@@ -146,6 +157,17 @@ export async function createExpenseAction(expenseData: Record<string, any>) {
 
   if (error) {
     throw new Error(`Failed to record expense: ${error.message}`)
+  }
+
+  if (
+    expense &&
+    ['owner_statement', 'owner_payout'].includes(String(expenseData.category)) &&
+    settledIds.length > 0
+  ) {
+    await supabase
+      .from('expenses')
+      .update({ settled_in_voucher_id: expense.id })
+      .in('id', settledIds)
   }
 
   // Audit log
@@ -170,11 +192,22 @@ export async function updateExpenseAction(expenseId: string, expenseData: Record
     data: { user },
   } = await supabase.auth.getUser()
 
+  const resolvedDate = expenseData.expense_date || new Date().toISOString().slice(0, 10)
+  const resolvedBillingMonth = expenseData.billing_month || String(resolvedDate).slice(0, 7)
+  const resolvedResponsibleParty = ['company', 'owner', 'customer'].includes(String(expenseData.responsible_party))
+    ? String(expenseData.responsible_party)
+    : 'company'
+  const settledIds: string[] = Array.isArray(expenseData.settled_deduction_expense_ids)
+    ? expenseData.settled_deduction_expense_ids.map(String).filter(Boolean)
+    : []
+
   const { data: expense, error } = await supabase
     .from('expenses')
     .update({
-      expense_date: expenseData.expense_date || new Date().toISOString().slice(0, 10),
+      expense_date: resolvedDate,
+      billing_month: resolvedBillingMonth,
       category: expenseData.category,
+      responsible_party: resolvedResponsibleParty,
       description: expenseData.description,
       amount: expenseData.amount,
       payment_method: expenseData.payment_method || 'cash',
@@ -196,6 +229,7 @@ export async function updateExpenseAction(expenseId: string, expenseData: Record
       rental_period: expenseData.rental_period || null,
       add_payments_breakdown: expenseData.add_payments_breakdown || null,
       deduction_breakdown: expenseData.deduction_breakdown || null,
+      settled_deduction_expense_ids: settledIds,
       net_balance: expenseData.net_balance !== undefined && expenseData.net_balance !== null ? Number(expenseData.net_balance) : Number(expenseData.amount),
       remark: expenseData.remark || null,
       special_notice: expenseData.special_notice || null,
@@ -209,6 +243,20 @@ export async function updateExpenseAction(expenseId: string, expenseData: Record
 
   if (error) {
     throw new Error(`Failed to update expense: ${error.message}`)
+  }
+
+  if (['owner_statement', 'owner_payout'].includes(String(expenseData.category))) {
+    await supabase
+      .from('expenses')
+      .update({ settled_in_voucher_id: null })
+      .eq('settled_in_voucher_id', expenseId)
+
+    if (settledIds.length > 0) {
+      await supabase
+        .from('expenses')
+        .update({ settled_in_voucher_id: expenseId })
+        .in('id', settledIds)
+    }
   }
 
   // Audit log
@@ -324,7 +372,9 @@ export async function getVehiclesWithOwnerAction() {
   const supabase = await createClient()
   const { data, error } = await supabase
     .from('vehicles')
-    .select('id, vehicle_name, registration_number, vehicle_owner_id, owner:vehicle_owners(id, full_name, mobile, address, bank_name, bank_branch, bank_account_number, agreements:owner_agreements(agreement_start_date, agreement_end_date, status))')
+    .select(
+      'id, vehicle_name, registration_number, vehicle_owner_id, owner_monthly_rate_self, owner_daily_rate_self, agreed_payout_rate, owner:vehicle_owners(id, full_name, mobile, address, bank_name, bank_branch, bank_account_number, agreements:owner_agreements(agreement_start_date, agreement_end_date, status, fixed_monthly_amount, flat_rate_per_day, revenue_share_pct))'
+    )
     .order('registration_number', { ascending: true })
 
   if (error) {
@@ -332,6 +382,70 @@ export async function getVehiclesWithOwnerAction() {
     return []
   }
   return data || []
+}
+
+export interface UnsettledOwnerDeductionItem {
+  source_expense_id: string
+  expense_number: string
+  expense_date: string
+  category: string
+  description: string
+  amount: number
+}
+
+export async function getUnsettledOwnerDeductionsAction(params: {
+  vehicleId: string
+  periodStart?: string | null
+  periodEnd?: string | null
+  billingMonth?: string | null
+  currentVoucherId?: string | null
+}): Promise<{ items: UnsettledOwnerDeductionItem[]; totalDeductions: number }> {
+  if (!params.vehicleId) {
+    return { items: [], totalDeductions: 0 }
+  }
+
+  const supabase = await createClient()
+
+  let query = supabase
+    .from('expenses')
+    .select('id, expense_number, expense_date, billing_month, category, description, amount, settled_in_voucher_id')
+    .eq('vehicle_id', params.vehicleId)
+    .eq('responsible_party', 'owner')
+    .not('category', 'in', '("owner_statement","owner_payout")')
+    .order('expense_date', { ascending: true })
+
+  if (params.periodStart && params.periodEnd) {
+    query = query.gte('expense_date', params.periodStart).lte('expense_date', params.periodEnd)
+  } else if (params.billingMonth && /^\d{4}-\d{2}$/.test(params.billingMonth)) {
+    query = query.eq('billing_month', params.billingMonth)
+  }
+
+  const { data, error } = await query
+  if (error) {
+    console.error('Failed to fetch unsettled owner deductions:', error)
+    return { items: [], totalDeductions: 0 }
+  }
+
+  const filtered = (data || []).filter(
+    (row) =>
+      row.settled_in_voucher_id === null ||
+      (params.currentVoucherId && row.settled_in_voucher_id === params.currentVoucherId)
+  )
+
+  const items: UnsettledOwnerDeductionItem[] = filtered.map((row) => {
+    const catLabel = String(row.category || 'expense').replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+    return {
+      source_expense_id: row.id,
+      expense_number: String(row.expense_number || row.id.slice(0, 8)),
+      expense_date: String(row.expense_date || ''),
+      category: String(row.category || 'other'),
+      description: `[${catLabel} · ${String(row.expense_date || '').slice(0, 10)}] ${String(row.description || 'Owner Expense')}`,
+      amount: Math.max(0, Number(row.amount || 0)),
+    }
+  })
+
+  const totalDeductions = items.reduce((sum, it) => sum + it.amount, 0)
+  return { items, totalDeductions }
 }
 
 

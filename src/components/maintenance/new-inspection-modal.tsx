@@ -14,6 +14,8 @@ import {
   type OnboardingInspectionInput,
   type VehicleInspectionPayload,
 } from '@/app/(dashboard)/dashboard/maintenance/maintenance-actions'
+import { UserDeductionItemsEditor } from '@/components/bookings/user-deduction-items-editor'
+import type { UserDamageDeductionItem } from '@/lib/bookings/return-settlement-utils'
 
 export interface ModalVehicleOption {
   id: string
@@ -53,6 +55,7 @@ export interface ModalInitialInspection {
   overall_condition?: string
   checklist_data?: Record<string, string> | null
   damage_notes?: string | null
+  user_deductions_json?: UserDamageDeductionItem[] | null
   photo_urls?: InspectionPhotoItem[] | null
   general_notes?: string | null
 }
@@ -137,6 +140,11 @@ function NewInspectionModalInner({
       : {}),
   }))
   const [damageNotes, setDamageNotes] = useState(initialInspection?.damage_notes || '')
+  const [userDeductions, setUserDeductions] = useState<UserDamageDeductionItem[]>(
+    Array.isArray(initialInspection?.user_deductions_json)
+      ? initialInspection.user_deductions_json
+      : []
+  )
   const [generalNotes, setGeneralNotes] = useState(initialInspection?.general_notes || '')
   const [photos, setPhotos] = useState<InspectionPhotoItem[]>(
     Array.isArray(initialInspection?.photo_urls) ? initialInspection.photo_urls : []
@@ -193,6 +201,7 @@ function NewInspectionModalInner({
           overall_condition: overallCondition,
           checklist_data: checklistData,
           damage_notes: damageNotes.trim() || null,
+          user_deductions_json: userDeductions,
           photo_urls: photos,
           general_notes: generalNotes.trim() || null,
         })
@@ -244,6 +253,7 @@ function NewInspectionModalInner({
           overall_condition: overallCondition,
           checklist_data: checklistData,
           damage_notes: damageNotes.trim() || undefined,
+          user_deductions_json: userDeductions,
           photo_urls: photos,
           general_notes: generalNotes.trim() || undefined,
         })
@@ -696,6 +706,14 @@ function NewInspectionModalInner({
               className="w-full p-2.5 bg-slate-50 dark:bg-slate-850 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-white placeholder-slate-400"
             />
           </div>
+
+          {mode === 'existing' && (inspectionType === 'return' || inspectionType === 'damage' || Boolean(bookingId)) && (
+            <UserDeductionItemsEditor
+              items={userDeductions}
+              onChange={setUserDeductions}
+              title="Customer Return Deductions / Damage Charges (Optional)"
+            />
+          )}
 
           {/* Photos Upload Section */}
           <div className="space-y-2">

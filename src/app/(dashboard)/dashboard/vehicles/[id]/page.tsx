@@ -1,9 +1,17 @@
 import { createClient } from '@/lib/supabase/server'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
-import { ArrowLeft, Edit, Car, AlertTriangle, Plus, Calculator, FileText } from 'lucide-react'
+import { ArrowLeft, Edit, AlertTriangle, Plus } from 'lucide-react'
 import { getVehicleProfileData, calculateDocumentHealth } from '@/lib/fleet/fleet-service'
 import { VehicleProfileClientWrapper } from './vehicle-profile-client-wrapper'
+import { SendWhatsAppAlertButton } from '@/components/fleet/send-whatsapp-alert-button'
+import {
+  FLEET_ALERT_DATE_WINDOW_DAYS,
+  FLEET_ALERT_MILEAGE_WINDOW_KM,
+  resolveVehicleAlertTarget,
+  type OwnerAgreementResponsibilityRow,
+} from '@/lib/fleet/fleet-alerts-utils'
+import type { FleetAlertCategory } from '@/lib/utils/whatsapp'
 
 interface PageProps {
   params: Promise<{ id: string }>
@@ -50,7 +58,11 @@ export default async function VehicleDetailPage({ params }: PageProps) {
         .select('id, full_name, role, designation, nic, address, signature_url')
         .eq('is_active', true)
         .order('full_name', { ascending: true }),
-      supabase.from('company_settings').select('address').limit(1).maybeSingle(),
+      supabase
+        .from('company_settings')
+        .select('address, company_name, fleet_manager_whatsapp, whatsapp_number, phone_primary')
+        .limit(1)
+        .maybeSingle(),
     ])
     const staffProfiles = staffRows || []
     if (user?.id && !staffProfiles.some((p: any) => p.id === user.id)) {
@@ -72,17 +84,112 @@ export default async function VehicleDetailPage({ params }: PageProps) {
 
     const vehicle = profileData.vehicle
 
+    let latestOwnerAgreement: OwnerAgreementResponsibilityRow | null = null
+    if (vehicle.vehicle_owner_id) {
+      const { data: agr } = await supabase
+        .from('owner_agreements')
+        .select(
+          'vehicle_owner_id, maintenance_responsibility, insurance_responsibility, repair_responsibility, license_document_responsibility, status'
+        )
+        .eq('vehicle_owner_id', vehicle.vehicle_owner_id)
+        .eq('is_archived', false)
+        .in('status', ['active', 'signed'])
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle()
+      latestOwnerAgreement = (agr as OwnerAgreementResponsibilityRow | null) || null
+    }
+
     const insHealth = calculateDocumentHealth(vehicle.insurance_expiry)
     const revHealth = calculateDocumentHealth(vehicle.revenue_license_expiry)
     const emiHealth = calculateDocumentHealth(vehicle.emission_test_expiry)
 
+    const todayColombo = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Colombo',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date())
+
+    const currKm =
+      vehicle.current_mileage !== null && vehicle.current_mileage !== undefined
+        ? Number(vehicle.current_mileage)
+        : null
+    const dueKm =
+      vehicle.service_due_mileage !== null && vehicle.service_due_mileage !== undefined
+        ? Number(vehicle.service_due_mileage)
+        : null
+    const svcDateYmd = vehicle.next_service_date ? String(vehicle.next_service_date).slice(0, 10) : null
+    const svcDaysRemaining = svcDateYmd
+      ? Math.round((new Date(svcDateYmd).getTime() - new Date(todayColombo).getTime()) / 86_400_000)
+      : null
+    const svcKmRemaining = currKm !== null && dueKm !== null && dueKm > 0 ? dueKm - currKm : null
+    const isServiceDueSoon =
+      (svcDaysRemaining !== null && svcDaysRemaining <= FLEET_ALERT_DATE_WINDOW_DAYS) ||
+      (svcKmRemaining !== null && svcKmRemaining <= FLEET_ALERT_MILEAGE_WINDOW_KM)
+
     const hasComplianceAlert =
       insHealth.status === 'expired' ||
-      insHealth.status === 'expiring_soon' ||
+      (insHealth.daysRemaining !== undefined && insHealth.daysRemaining <= FLEET_ALERT_DATE_WINDOW_DAYS) ||
       revHealth.status === 'expired' ||
-      revHealth.status === 'expiring_soon' ||
+      (revHealth.daysRemaining !== undefined && revHealth.daysRemaining <= FLEET_ALERT_DATE_WINDOW_DAYS) ||
       emiHealth.status === 'expired' ||
-      emiHealth.status === 'expiring_soon'
+      (emiHealth.daysRemaining !== undefined && emiHealth.daysRemaining <= FLEET_ALERT_DATE_WINDOW_DAYS) ||
+      isServiceDueSoon
+
+    const ownerObj = vehicle.owner || null
+    const regNo = vehicle.registration_number || vehicle.vehicle_name || 'Vehicle'
+
+    const buildVehicleAlertPayload = (
+      category: FleetAlertCategory,
+      dueDate: string | null,
+      daysRemaining: number | null
+    ) => {
+      const target = resolveVehicleAlertTarget({
+        alertCategory: category,
+        ownershipType: vehicle.ownership_type,
+        ownerId: ownerObj?.id || vehicle.vehicle_owner_id,
+        ownerName: ownerObj?.full_name,
+        ownerWhatsapp: ownerObj?.whatsapp,
+        ownerMobile: ownerObj?.mobile,
+        ownerContactName: vehicle.owner_contact_name,
+        ownerContactPhone: vehicle.owner_contact_phone,
+        agreement: latestOwnerAgreement,
+        fleetManagerWhatsapp: csRow?.fleet_manager_whatsapp,
+        companyWhatsapp: csRow?.whatsapp_number || csRow?.phone_primary,
+        companyName: csRow?.company_name,
+      })
+
+      return {
+        vehicleId: vehicle.id as string,
+        entityType: 'vehicle',
+        entityId: vehicle.id as string,
+        alertCategory: category,
+        vehicleRegNo: regNo,
+        vehicleName: vehicle.vehicle_name || '',
+        dueDate,
+        daysRemaining,
+        currentMileage: category === 'service' ? currKm : null,
+        serviceDueMileage: category === 'service' ? dueKm : null,
+        responsibleParty: target.responsibleParty,
+        recipientType: target.recipientType,
+        recipientId: target.recipientId,
+        recipientName: target.recipientName,
+        recipientPhone: target.recipientPhone,
+      }
+    }
+
+    const insurancePayload = buildVehicleAlertPayload(
+      'insurance',
+      vehicle.insurance_expiry ? String(vehicle.insurance_expiry).slice(0, 10) : null,
+      insHealth.daysRemaining ?? null
+    )
+    const licensePayload = buildVehicleAlertPayload(
+      'revenue_license',
+      vehicle.revenue_license_expiry ? String(vehicle.revenue_license_expiry).slice(0, 10) : null,
+      revHealth.daysRemaining ?? null
+    )
+    const servicePayload = buildVehicleAlertPayload('service', svcDateYmd, svcDaysRemaining)
 
     return (
       <div className="space-y-6 max-w-6xl mx-auto pb-12">
@@ -145,16 +252,67 @@ export default async function VehicleDetailPage({ params }: PageProps) {
           </div>
         </div>
 
-        {/* Compliance Expiry Warning Banner */}
-        {hasComplianceAlert && (
-          <div className="p-4 bg-rose-50 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-500/20 rounded-2xl flex items-start gap-3 text-xs text-rose-700 dark:text-rose-300 shadow-xs">
-            <AlertTriangle className="text-rose-500 shrink-0 mt-0.5" size={20} />
-            <div>
-              <span className="font-bold block text-rose-900 dark:text-rose-200">Legal Compliance Expiry Warning</span>
-              One or more vehicle compliance documents require renewal. Insurance: {insHealth.label} &bull; Revenue License: {revHealth.label} &bull; Emission Test: {emiHealth.label}
+        {/* Compliance & Service Alert Strip + Quick WhatsApp Alert Dispatch */}
+        <div
+          className={`p-4 rounded-2xl border text-xs shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4 ${
+            hasComplianceAlert
+              ? 'bg-rose-50 dark:bg-rose-950/20 border-rose-200 dark:border-rose-500/20 text-rose-700 dark:text-rose-300'
+              : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800 text-slate-600 dark:text-slate-300'
+          }`}
+        >
+          <div className="flex items-start gap-3">
+            <AlertTriangle
+              className={`${hasComplianceAlert ? 'text-rose-500' : 'text-amber-500'} shrink-0 mt-0.5`}
+              size={20}
+            />
+            <div className="space-y-1">
+              <span
+                className={`font-bold block ${
+                  hasComplianceAlert ? 'text-rose-900 dark:text-rose-200' : 'text-slate-900 dark:text-white'
+                }`}
+              >
+                {hasComplianceAlert
+                  ? 'Compliance & Service Renewal Alert (14-Day / 1,000 KM Check)'
+                  : 'Compliance & Service Monitoring'}
+              </span>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span>Insurance: <strong>{insHealth.label}</strong> ({insurancePayload.responsibleParty})</span>
+                <span>&bull;</span>
+                <span>Revenue License: <strong>{revHealth.label}</strong> ({licensePayload.responsibleParty})</span>
+                <span>&bull;</span>
+                <span>Emission: <strong>{emiHealth.label}</strong></span>
+                <span>&bull;</span>
+                <span>
+                  Service:{' '}
+                  <strong>
+                    {svcKmRemaining !== null
+                      ? `${svcKmRemaining.toLocaleString()} km remaining`
+                      : svcDateYmd || 'Not set'}
+                  </strong>{' '}
+                  ({servicePayload.responsibleParty})
+                </span>
+              </div>
             </div>
           </div>
-        )}
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <SendWhatsAppAlertButton
+              payload={insurancePayload}
+              variant={hasComplianceAlert ? 'banner' : 'pill'}
+              label="WhatsApp Insurance Alert"
+            />
+            <SendWhatsAppAlertButton
+              payload={licensePayload}
+              variant={hasComplianceAlert ? 'banner' : 'pill'}
+              label="WhatsApp License Alert"
+            />
+            <SendWhatsAppAlertButton
+              payload={servicePayload}
+              variant={hasComplianceAlert ? 'banner' : 'pill'}
+              label="WhatsApp Service Alert"
+            />
+          </div>
+        </div>
 
         {/* Profile Client Wrapper Component */}
         <VehicleProfileClientWrapper

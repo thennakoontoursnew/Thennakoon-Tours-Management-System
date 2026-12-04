@@ -542,6 +542,21 @@ export function normalizeCommercialDocument({
     typeof doc.deduction_description === 'string' ? doc.deduction_description : undefined
   )
 
+  const depositDeductionsList = Array.isArray(doc.deposit_deductions_json)
+    ? (doc.deposit_deductions_json as Array<Record<string, unknown>>)
+        .map((d) => ({
+          charge_type: pickStr(d.charge_type) || 'damage',
+          damage_description: pickStr(d.damage_description) || 'Return Charge',
+          estimated_cost: Math.max(0, toSafeNumber(d.estimated_cost)),
+        }))
+        .filter((d) => d.estimated_cost > 0)
+    : []
+
+  const explicitDepositDeductionsTotal =
+    toSafeNumber(doc.deposit_deductions_total) > 0
+      ? toSafeNumber(doc.deposit_deductions_total)
+      : depositDeductionsList.reduce((sum, d) => sum + d.estimated_cost, 0)
+
   const financials = calculateCommercialInvoiceFinancials({
     subtotal: rawItems.length > 0 && computedItemSubtotal > 0 ? computedItemSubtotal : toSafeNumber(doc.subtotal),
     discount_amount: toSafeNumber(doc.discount_amount),
@@ -550,6 +565,7 @@ export function normalizeCommercialDocument({
     additional_charges: toSafeNumber(doc.additional_charges),
     tax_rate: toSafeNumber(doc.tax_rate),
     refundable_deposit: toSafeNumber(doc.refundable_deposit),
+    deposit_deductions_total: explicitDepositDeductionsTotal,
     amount_paid: toSafeNumber(doc.amount_paid),
   })
 
@@ -617,10 +633,41 @@ export function normalizeCommercialDocument({
 
   if (financials.refundableDeposit > 0) {
     summaryRows.push({
-      label: 'Refundable Deposit',
-      valueFormatted: `+ ${formatMoneyAmount(financials.refundableDeposit, currency)}`,
+      label: 'Security Deposit Held',
+      valueFormatted: formatMoneyAmount(financials.refundableDeposit, currency),
       tone: 'deposit',
     })
+  }
+
+  if (financials.depositDeductionsTotal > 0) {
+    for (const dd of depositDeductionsList) {
+      const prefix = dd.charge_type.replace('_', ' ').toUpperCase()
+      summaryRows.push({
+        label: `${prefix}: ${dd.damage_description}`,
+        valueFormatted: formatMoneyAmount(dd.estimated_cost, currency),
+        tone: 'discount',
+      })
+    }
+    if (financials.deductedFromDeposit > 0) {
+      summaryRows.push({
+        label: 'Deducted from Deposit',
+        valueFormatted: `- ${formatMoneyAmount(financials.deductedFromDeposit, currency)}`,
+        tone: 'discount',
+      })
+    }
+    if (financials.depositExcessDue > 0) {
+      summaryRows.push({
+        label: 'Excess Return Balance Due',
+        valueFormatted: `+ ${formatMoneyAmount(financials.depositExcessDue, currency)}`,
+        tone: 'addition',
+      })
+    } else {
+      summaryRows.push({
+        label: 'Refundable Deposit Bal.',
+        valueFormatted: formatMoneyAmount(financials.depositRefundBalance, currency),
+        tone: 'addition',
+      })
+    }
   }
 
   const rawSpecialNotes =

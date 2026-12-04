@@ -139,6 +139,8 @@ export const invoiceSchema = z.object({
   additional_charge_description: z.string().optional().nullable(),
   tax_rate: z.number().min(0).max(100).default(0),
   refundable_deposit: z.number().min(0).default(0),
+  deposit_deductions_total: z.number().min(0).optional(),
+  deposit_deductions_json: z.array(z.record(z.string(), z.unknown())).optional(),
   notes: z.string().optional().nullable(),
   special_notes: z.string().optional().nullable(),
   terms_and_conditions: z.string().optional().nullable(),

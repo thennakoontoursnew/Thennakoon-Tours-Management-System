@@ -92,6 +92,7 @@ export default async function ExpensesPage({ searchParams }: PageProps) {
             <option value="all">All Expense Categories</option>
             <option value="owner_statement">Owner Statement / Payout</option>
             <option value="owner_payout">Owner Payout</option>
+            <option value="owner_advance">Owner Cash Advance</option>
             <option value="fuel">Fuel</option>
             <option value="maintenance">Maintenance</option>
             <option value="repair">Repair</option>

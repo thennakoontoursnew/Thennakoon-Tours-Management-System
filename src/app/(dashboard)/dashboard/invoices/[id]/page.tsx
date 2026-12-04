@@ -34,6 +34,20 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
   }
 
   const deductionList = unwrapDeductionsRelation(invoice.deductions, Number(invoice.total_deductions), invoice.deduction_description)
+  const depositDeductions = Array.isArray(invoice.deposit_deductions_json)
+    ? (invoice.deposit_deductions_json as Array<{
+        charge_type?: string
+        damage_description?: string
+        estimated_cost?: number
+      }>)
+    : []
+  const depositTotal = toSafeNumber(invoice.refundable_deposit)
+  const returnChargesTotal =
+    toSafeNumber(invoice.deposit_deductions_total) ||
+    depositDeductions.reduce((sum, d) => sum + Math.max(0, toSafeNumber(d.estimated_cost)), 0)
+  const deductedFromDeposit = Math.min(depositTotal, returnChargesTotal)
+  const refundableDepositBalance = Math.max(0, depositTotal - returnChargesTotal)
+  const additionalBalanceDue = Math.max(0, returnChargesTotal - depositTotal)
 
   const { data: payments } = await supabase
     .from('payments')
@@ -181,6 +195,61 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
             <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex justify-between items-center font-bold">
               <span className="text-slate-900 dark:text-white">Total Deductions:</span>
               <span className="font-mono text-rose-500">{invoice.currency || 'LKR'} {toSafeNumber(invoice.total_deductions).toLocaleString('en-US', { minimumFractionDigits: 2 })}</span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Security Deposit & Return Damage Settlement */}
+      {(depositTotal > 0 || returnChargesTotal > 0) && (
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-3">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-amber-500 border-b border-slate-100 dark:border-slate-800 pb-2">
+            Security Deposit &amp; Return Damage / Fine Settlement
+          </h2>
+          <div className="space-y-2 text-xs">
+            <div className="flex justify-between items-center text-slate-700 dark:text-slate-300">
+              <span>Security Deposit Held:</span>
+              <span className="font-mono font-bold">
+                {invoice.currency || 'LKR'} {depositTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+              </span>
+            </div>
+            {depositDeductions.map((d, idx) => (
+              <div key={idx} className="flex justify-between items-center text-slate-700 dark:text-slate-300">
+                <span>
+                  <span className="px-1.5 py-0.5 rounded bg-rose-500/10 text-rose-500 text-[10px] font-bold uppercase mr-2">
+                    {(d.charge_type || 'damage').replace('_', ' ')}
+                  </span>
+                  {d.damage_description || 'Return Charge'}
+                </span>
+                <span className="font-mono font-bold text-rose-500">
+                  {invoice.currency || 'LKR'} {toSafeNumber(d.estimated_cost).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                </span>
+              </div>
+            ))}
+            <div className="flex justify-between items-center text-amber-600 dark:text-amber-400 font-semibold">
+              <span>Applied Against Security Deposit:</span>
+              <span className="font-mono">
+                - {invoice.currency || 'LKR'} {deductedFromDeposit.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+              </span>
+            </div>
+            <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex justify-between items-center font-bold">
+              {additionalBalanceDue > 0 ? (
+                <>
+                  <span className="text-rose-600 dark:text-rose-400">
+                    Additional Balance Due from Customer (Included in Grand Total):
+                  </span>
+                  <span className="font-mono text-rose-600 dark:text-rose-400 text-sm">
+                    {invoice.currency || 'LKR'} {additionalBalanceDue.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span className="text-emerald-600 dark:text-emerald-400">Refundable Deposit Balance (To Customer):</span>
+                  <span className="font-mono text-emerald-600 dark:text-emerald-400 text-sm">
+                    {invoice.currency || 'LKR'} {refundableDepositBalance.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                  </span>
+                </>
+              )}
             </div>
           </div>
         </div>

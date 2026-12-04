@@ -1,4 +1,10 @@
 import { getColomboTodayString } from '@/lib/utils/colombo-date-utils'
+import {
+  FLEET_ALERT_DATE_WINDOW_DAYS,
+  FLEET_ALERT_MILEAGE_WINDOW_KM,
+  resolveVehicleAlertTarget,
+  type OwnerAgreementResponsibilityRow,
+} from '@/lib/fleet/fleet-alerts-utils'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 export interface ReminderKPIs {
@@ -92,6 +98,7 @@ export async function syncSystemReminders(supabase: SupabaseClient) {
     userAgrRes,
     vehiclesRes,
     maintRes,
+    companyRes,
   ] = await Promise.all([
     supabase
       .from('reminders')
@@ -131,12 +138,10 @@ export async function syncSystemReminders(supabase: SupabaseClient) {
     supabase
       .from('owner_agreements')
       .select(
-        'id, agreement_number, agreement_end_date, status, owner:vehicle_owners(id, full_name, mobile, whatsapp)'
+        'id, agreement_number, vehicle_owner_id, agreement_end_date, status, maintenance_responsibility, insurance_responsibility, repair_responsibility, license_document_responsibility, owner:vehicle_owners(id, full_name, mobile, whatsapp)'
       )
       .eq('is_archived', false)
-      .in('status', ['active', 'signed'])
-      .not('agreement_end_date', 'is', null)
-      .lte('agreement_end_date', d15Future),
+      .in('status', ['active', 'signed']),
     supabase
       .from('rental_agreements')
       .select(
@@ -147,16 +152,30 @@ export async function syncSystemReminders(supabase: SupabaseClient) {
     supabase
       .from('vehicles')
       .select(
-        'id, vehicle_name, registration_number, current_mileage, service_due_mileage, next_service_date, insurance_expiry, revenue_license_expiry, emission_test_expiry, owner_contact_name, owner_contact_phone, owner:vehicle_owners(id, full_name, mobile, whatsapp)'
+        'id, vehicle_name, registration_number, ownership_type, vehicle_owner_id, current_mileage, service_due_mileage, next_service_date, insurance_expiry, revenue_license_expiry, emission_test_expiry, owner_contact_name, owner_contact_phone, owner:vehicle_owners(id, full_name, mobile, whatsapp)'
       )
       .eq('is_archived', false),
     supabase
       .from('maintenance_tasks')
       .select(
-        'id, task_number, title, scheduled_date, scheduled_mileage, status, vehicle:vehicles(id, vehicle_name, registration_number, current_mileage, owner_contact_phone)'
+        'id, task_number, title, scheduled_date, scheduled_mileage, status, vehicle:vehicles(id, vehicle_name, registration_number, ownership_type, vehicle_owner_id, current_mileage, owner_contact_name, owner_contact_phone, owner:vehicle_owners(id, full_name, mobile, whatsapp))'
       )
       .in('status', ['scheduled', 'pending', 'in_progress']),
+    supabase
+      .from('company_settings')
+      .select('company_name, fleet_manager_whatsapp, whatsapp_number, phone_primary')
+      .limit(1)
+      .maybeSingle(),
   ])
+
+  const cs = companyRes?.data || null
+  const agreementByOwner = new Map<string, OwnerAgreementResponsibilityRow>()
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  ;(ownerAgrRes.data || []).forEach((ag: any) => {
+    if (ag.vehicle_owner_id && !agreementByOwner.has(ag.vehicle_owner_id)) {
+      agreementByOwner.set(ag.vehicle_owner_id, ag as OwnerAgreementResponsibilityRow)
+    }
+  })
 
   const existingByKey = new Map<string, { status: string; snoozed_until: string | null }>()
   ;(existingRes.data || []).forEach((row) => {
@@ -214,14 +233,18 @@ export async function syncSystemReminders(supabase: SupabaseClient) {
     })
   })
 
-  // 2. Vehicle Compliance Expiries within 30 days (Insurance, Revenue License, Emission Test)
+  // 2. Vehicle Compliance Expiries within 30 days (Insurance, Revenue License, Emission Test) & Service (<= 14d / 1,000km)
   ;(vehiclesRes.data || []).forEach((v: any) => {
     const owner = Array.isArray(v.owner) ? v.owner[0] : v.owner
-    const contactName = owner?.full_name || v.owner_contact_name || 'Fleet Operations'
-    const contactPhone = owner?.whatsapp || owner?.mobile || v.owner_contact_phone || ''
-    const recipientType = owner?.id ? 'owner' : 'other'
+    const ag = v.vehicle_owner_id ? agreementByOwner.get(v.vehicle_owner_id) || null : null
+    const d14Future = addDaysIso(FLEET_ALERT_DATE_WINDOW_DAYS)
 
-    const checks = [
+    const checks: Array<{
+      field: string | null | undefined
+      key: 'insurance' | 'revenue_license' | 'emission_test'
+      label: string
+      short: string
+    }> = [
       {
         field: v.insurance_expiry,
         key: 'insurance',
@@ -245,8 +268,25 @@ export async function syncSystemReminders(supabase: SupabaseClient) {
     checks.forEach((chk) => {
       if (!chk.field || chk.field > d30Future) return
       const isExpired = chk.field < todayStr
-      const isUrgent = chk.field <= d7Future
+      const isUrgent = chk.field <= d14Future
       const reg = v.registration_number || v.vehicle_name || 'Vehicle'
+      const daysRemaining = Math.round(
+        (new Date(chk.field).getTime() - new Date(todayStr).getTime()) / (1000 * 60 * 60 * 24)
+      )
+      const target = resolveVehicleAlertTarget({
+        alertCategory: chk.key,
+        ownershipType: v.ownership_type,
+        ownerId: owner?.id || v.vehicle_owner_id,
+        ownerName: owner?.full_name,
+        ownerWhatsapp: owner?.whatsapp,
+        ownerMobile: owner?.mobile,
+        ownerContactName: v.owner_contact_name,
+        ownerContactPhone: v.owner_contact_phone,
+        agreement: ag,
+        fleetManagerWhatsapp: cs?.fleet_manager_whatsapp,
+        companyWhatsapp: cs?.whatsapp_number || cs?.phone_primary,
+        companyName: cs?.company_name,
+      })
 
       addCandidate({
         reminder_number: `REM-${chk.short}-${String(reg).replace(/[^a-zA-Z0-9]/g, '').slice(0, 10)}`,
@@ -254,7 +294,7 @@ export async function syncSystemReminders(supabase: SupabaseClient) {
         entity_type: 'vehicle',
         entity_id: v.id,
         title: `${chk.label} ${isExpired ? 'Expired' : 'Expiring'}: ${reg}`,
-        message: `${v.vehicle_name || 'Vehicle'} (${reg}) ${chk.label} ${isExpired ? 'expired on' : 'expires on'} ${chk.field}.`,
+        message: `${v.vehicle_name || 'Vehicle'} (${reg}) ${chk.label} ${isExpired ? 'expired on' : 'expires on'} ${chk.field} · Responsible: ${target.responsibleParty}.`,
         priority: isExpired ? 'critical' : isUrgent ? 'high' : 'normal',
         due_at: `${chk.field}T08:00:00.000Z`,
         status: isExpired ? 'overdue' : chk.field === todayStr ? 'due' : 'pending',
@@ -262,28 +302,50 @@ export async function syncSystemReminders(supabase: SupabaseClient) {
         dedupe_key: `vehicle_${chk.key}_expiry:${v.id}`,
         snoozed_until: null,
         metadata: {
-          contact_name: contactName,
-          contact_phone: contactPhone,
-          recipient_type: recipientType,
-          recipient_id: owner?.id || null,
+          alert_category: chk.key,
+          vehicle_id: v.id,
+          vehicle_name: v.vehicle_name || '',
           vehicle_reg_no: reg,
           due_date: chk.field,
+          days_remaining: daysRemaining,
+          responsible_party: target.responsibleParty,
+          contact_name: target.recipientName,
+          contact_phone: target.recipientPhone,
+          recipient_type: target.recipientType,
+          recipient_id: target.recipientId,
           href: `/dashboard/vehicles/${v.id}`,
         },
       })
     })
 
-    // Scheduled Service Due by Date (<= 15 days) or Mileage (<= 500 Km)
+    // Scheduled Service Due by Date (<= 14 days) or Mileage (<= 1,000 Km)
     const currKm = Number(v.current_mileage || 0)
     const dueKm = Number(v.service_due_mileage || 0)
-    const dateDueSoon = Boolean(v.next_service_date && v.next_service_date <= d15Future)
-    const mileageDueSoon = Boolean(dueKm > 0 && currKm >= dueKm - 500)
+    const dateDueSoon = Boolean(v.next_service_date && v.next_service_date <= d14Future)
+    const mileageDueSoon = Boolean(dueKm > 0 && currKm >= dueKm - FLEET_ALERT_MILEAGE_WINDOW_KM)
 
     if (dateDueSoon || mileageDueSoon) {
       const reg = v.registration_number || v.vehicle_name || 'Vehicle'
       const dueDate = v.next_service_date || todayStr
+      const daysRemaining = v.next_service_date
+        ? Math.round((new Date(dueDate).getTime() - new Date(todayStr).getTime()) / (1000 * 60 * 60 * 24))
+        : null
       const isOverdue =
         (v.next_service_date && v.next_service_date < todayStr) || (dueKm > 0 && currKm >= dueKm)
+      const svcTarget = resolveVehicleAlertTarget({
+        alertCategory: 'service',
+        ownershipType: v.ownership_type,
+        ownerId: owner?.id || v.vehicle_owner_id,
+        ownerName: owner?.full_name,
+        ownerWhatsapp: owner?.whatsapp,
+        ownerMobile: owner?.mobile,
+        ownerContactName: v.owner_contact_name,
+        ownerContactPhone: v.owner_contact_phone,
+        agreement: ag,
+        fleetManagerWhatsapp: cs?.fleet_manager_whatsapp,
+        companyWhatsapp: cs?.whatsapp_number || cs?.phone_primary,
+        companyName: cs?.company_name,
+      })
 
       addCandidate({
         reminder_number: `REM-SRV-${String(reg).replace(/[^a-zA-Z0-9]/g, '').slice(0, 10)}`,
@@ -293,7 +355,7 @@ export async function syncSystemReminders(supabase: SupabaseClient) {
         title: `Vehicle Service Due: ${reg}`,
         message: `${v.vehicle_name || 'Vehicle'} (${reg}) is due for scheduled maintenance (${
           dueKm > 0 ? `Current ${currKm.toLocaleString()} Km / Target ${dueKm.toLocaleString()} Km` : `Date: ${dueDate}`
-        }).`,
+        }) · Responsible: ${svcTarget.responsibleParty}.`,
         priority: isOverdue ? 'high' : 'normal',
         due_at: `${dueDate}T08:30:00.000Z`,
         status: isOverdue ? 'overdue' : dueDate === todayStr ? 'due' : 'pending',
@@ -301,30 +363,53 @@ export async function syncSystemReminders(supabase: SupabaseClient) {
         dedupe_key: `vehicle_service_due:${v.id}`,
         snoozed_until: null,
         metadata: {
-          contact_name: contactName,
-          contact_phone: contactPhone,
-          recipient_type: recipientType,
-          recipient_id: owner?.id || null,
+          alert_category: 'service',
+          vehicle_id: v.id,
+          vehicle_name: v.vehicle_name || '',
           vehicle_reg_no: reg,
           due_date: dueDate,
-          href: `/dashboard/maintenance`,
+          days_remaining: daysRemaining,
+          current_mileage: currKm,
+          service_due_mileage: dueKm,
+          responsible_party: svcTarget.responsibleParty,
+          contact_name: svcTarget.recipientName,
+          contact_phone: svcTarget.recipientPhone,
+          recipient_type: svcTarget.recipientType,
+          recipient_id: svcTarget.recipientId,
+          href: `/dashboard/vehicles/${v.id}`,
         },
       })
     }
   })
 
-  // 3. Maintenance Tasks Due (by Date <= 15d or Mileage <= 500 Km)
+  // 3. Maintenance Tasks Due (by Date <= 14d or Mileage <= 1,000 Km)
   ;(maintRes.data || []).forEach((task: any) => {
     const veh = Array.isArray(task.vehicle) ? task.vehicle[0] : task.vehicle
     const currKm = Number(veh?.current_mileage || 0)
     const schedKm = Number(task.scheduled_mileage || 0)
     const dateDue = Boolean(task.scheduled_date && task.scheduled_date <= d15Future)
-    const kmDue = Boolean(schedKm > 0 && currKm >= schedKm - 500)
+    const kmDue = Boolean(schedKm > 0 && currKm >= schedKm - FLEET_ALERT_MILEAGE_WINDOW_KM)
     if (!dateDue && !kmDue) return
 
     const dueDate = task.scheduled_date || todayStr
     const isOverdue = (task.scheduled_date && task.scheduled_date < todayStr) || (schedKm > 0 && currKm >= schedKm)
     const reg = veh?.registration_number || veh?.vehicle_name || 'Vehicle'
+    const owner = veh?.owner ? (Array.isArray(veh.owner) ? veh.owner[0] : veh.owner) : null
+    const ag = veh?.vehicle_owner_id ? agreementByOwner.get(veh.vehicle_owner_id) || null : null
+    const mTarget = resolveVehicleAlertTarget({
+      alertCategory: 'maintenance',
+      ownershipType: veh?.ownership_type,
+      ownerId: owner?.id || veh?.vehicle_owner_id,
+      ownerName: owner?.full_name,
+      ownerWhatsapp: owner?.whatsapp,
+      ownerMobile: owner?.mobile,
+      ownerContactName: veh?.owner_contact_name,
+      ownerContactPhone: veh?.owner_contact_phone,
+      agreement: ag,
+      fleetManagerWhatsapp: cs?.fleet_manager_whatsapp,
+      companyWhatsapp: cs?.whatsapp_number || cs?.phone_primary,
+      companyName: cs?.company_name,
+    })
 
     addCandidate({
       reminder_number: `REM-MT-${task.task_number || task.id.slice(0, 8)}`,
@@ -334,7 +419,7 @@ export async function syncSystemReminders(supabase: SupabaseClient) {
       title: `Maintenance Due (${reg}): ${task.title}`,
       message: `Scheduled maintenance task ${task.task_number} for ${veh?.vehicle_name || reg} (${
         kmDue ? `${currKm.toLocaleString()} / ${schedKm.toLocaleString()} Km` : `Due: ${dueDate}`
-      }).`,
+      }) · Responsible: ${mTarget.responsibleParty}.`,
       priority: isOverdue ? 'high' : 'normal',
       due_at: `${dueDate}T09:00:00.000Z`,
       status: isOverdue ? 'overdue' : dueDate === todayStr ? 'due' : 'pending',
@@ -342,10 +427,19 @@ export async function syncSystemReminders(supabase: SupabaseClient) {
       dedupe_key: `maintenance_task_due:${task.id}`,
       snoozed_until: null,
       metadata: {
-        contact_name: 'Fleet Workshop',
-        contact_phone: veh?.owner_contact_phone || '',
+        alert_category: 'maintenance',
+        vehicle_id: veh?.id || null,
+        vehicle_name: veh?.vehicle_name || '',
         vehicle_reg_no: reg,
+        task_title: task.title,
         due_date: dueDate,
+        current_mileage: currKm,
+        service_due_mileage: schedKm,
+        responsible_party: mTarget.responsibleParty,
+        contact_name: mTarget.recipientName,
+        contact_phone: mTarget.recipientPhone,
+        recipient_type: mTarget.recipientType,
+        recipient_id: mTarget.recipientId,
         href: `/dashboard/maintenance`,
       },
     })

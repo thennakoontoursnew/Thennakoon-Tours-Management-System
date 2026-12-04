@@ -3,6 +3,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { transitionBookingStatus, BookingStatus } from '@/lib/bookings/booking-workflow'
+import { syncBookingReturnSettlementToInvoice } from '@/lib/bookings/return-settlement-service'
 
 export async function executeBookingTransitionAction(
   bookingId: string,
@@ -29,6 +30,7 @@ export async function executeBookingTransitionAction(
   if (result.success) {
     revalidatePath(`/dashboard/bookings/${bookingId}`)
     revalidatePath('/dashboard/bookings')
+    revalidatePath('/dashboard/invoices')
     revalidatePath('/dashboard')
   }
 
@@ -57,6 +59,34 @@ export async function addBookingExtraChargeAction(bookingId: string, chargeData:
     throw new Error(`Failed to add extra charge: ${error.message}`)
   }
 
+  if (chargeData.charge_type === 'damage') {
+    const { data: bv } = await supabase
+      .from('booking_vehicles')
+      .select('vehicle_id')
+      .eq('booking_id', bookingId)
+      .limit(1)
+      .maybeSingle()
+
+    if (bv?.vehicle_id) {
+      await supabase.from('vehicle_damage_records').insert({
+        damage_number: `DMG-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`,
+        vehicle_id: bv.vehicle_id,
+        booking_id: bookingId,
+        damage_type: 'booking_return_damage',
+        location: 'Booking Extra Charge',
+        severity: Number(chargeData.amount || 0) >= 25000 ? 'major' : 'moderate',
+        description: String(chargeData.description || 'Vehicle damage charge'),
+        estimated_cost: Number(chargeData.amount || 0),
+        responsibility: 'customer',
+        status: 'reported',
+        reported_at: new Date().toISOString(),
+        created_by: user?.id || null,
+      })
+    }
+  }
+
+  await syncBookingReturnSettlementToInvoice(supabase, bookingId, user?.id || null)
+
   // Write Document Activity Log
   await supabase.from('document_activity_logs').insert({
     document_type: 'booking',
@@ -67,5 +97,6 @@ export async function addBookingExtraChargeAction(bookingId: string, chargeData:
   })
 
   revalidatePath(`/dashboard/bookings/${bookingId}`)
+  revalidatePath('/dashboard/invoices')
   return { success: true }
 }

@@ -11,6 +11,7 @@ interface CompanySettings {
   phone_primary: string | null
   phone_secondary: string | null
   whatsapp_number: string | null
+  fleet_manager_whatsapp?: string | null
   email: string | null
   website: string | null
   currency: string | null
@@ -222,6 +223,13 @@ export function CompanySettingsForm({ initialValues, invoiceCounter }: CompanySe
             label="WhatsApp Number"
             name="whatsapp_number"
             defaultValue={initialValues?.whatsapp_number}
+            placeholder="+94 777 474 938"
+            type="tel"
+          />
+          <FormField
+            label="Fleet Manager WhatsApp (Alerts)"
+            name="fleet_manager_whatsapp"
+            defaultValue={initialValues?.fleet_manager_whatsapp}
             placeholder="+94 777 474 938"
             type="tel"
           />

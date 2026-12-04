@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { Plus, Printer, Loader2, Check, Pencil } from 'lucide-react'
+import { Plus, Printer, Loader2, Check, Pencil, CloudUpload } from 'lucide-react'
 import { NewExpenseModal } from '@/components/finance/new-expense-modal'
 import {
   createExpenseAction,
@@ -168,6 +168,7 @@ export function ExpensesClientWrapper({
                   <th className="py-3 px-4">Expense / Voucher No</th>
                   <th className="py-3 px-4">Date</th>
                   <th className="py-3 px-4">Category</th>
+                  <th className="py-3 px-4">Responsible</th>
                   <th className="py-3 px-4">Description / Bill</th>
                   <th className="py-3 px-4">Payee / Supplier</th>
                   <th className="py-3 px-4">Amount</th>
@@ -197,6 +198,26 @@ export function ExpensesClientWrapper({
                       <td className="py-3 px-4 font-mono font-bold text-slate-900 dark:text-white">{displayNo}</td>
                       <td className="py-3 px-4 font-mono">{e.expense_date ? String(e.expense_date).slice(0, 10) : 'N/A'}</td>
                       <td className="py-3 px-4 font-bold capitalize text-rose-500">{catStr}</td>
+                      <td className="py-3 px-4">
+                        <div className="flex flex-col gap-1 items-start">
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                              String(e.responsible_party) === 'owner'
+                                ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                : String(e.responsible_party) === 'customer'
+                                  ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400'
+                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            {String(e.responsible_party || 'company')}
+                          </span>
+                          {Boolean(e.settled_in_voucher_id) && (
+                            <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 uppercase">
+                              Deducted in Payout
+                            </span>
+                          )}
+                        </div>
+                      </td>
                       <td className="py-3 px-4 font-medium">{String(e.bill_name || e.description || '—')}</td>
                       <td className="py-3 px-4">{String(e.customer_name || e.supplier_name || 'N/A')}</td>
                       <td className="py-3 px-4 font-mono font-bold text-rose-500">LKR {amt.toLocaleString()}</td>
@@ -237,6 +258,21 @@ export function ExpensesClientWrapper({
                           >
                             <Pencil size={13} />
                             <span className="text-[11px]">Edit</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handlePrintVoucher(e)}
+                            disabled={isGenerating}
+                            title="Generate PDF Voucher & Archive to pCloud /Vouchers"
+                            className="px-2 py-1.5 rounded-lg font-bold bg-blue-500/10 hover:bg-blue-500/20 text-blue-600 dark:text-blue-400 transition-colors inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          >
+                            {isGenerating ? (
+                              <Loader2 size={13} className="animate-spin" />
+                            ) : (
+                              <CloudUpload size={13} />
+                            )}
+                            <span className="text-[11px]">Quick PDF</span>
                           </button>
 
                           <Link

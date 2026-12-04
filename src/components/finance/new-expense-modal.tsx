@@ -1,14 +1,20 @@
 'use client'
 
-import { useState, useEffect } from 'react'
-import { Plus, X, Trash2, FileText, ChevronDown, ChevronUp, AlertCircle } from 'lucide-react'
+import { useState, useEffect, useCallback } from 'react'
+import { Plus, X, Trash2, FileText, ChevronDown, ChevronUp, AlertCircle, RefreshCw } from 'lucide-react'
 
-import { getNextVoucherNumberAction, getCurrentUserProfilePreparedByAction, getVehiclesWithOwnerAction } from '@/app/(dashboard)/dashboard/invoices/finance-actions'
+import {
+  getNextVoucherNumberAction,
+  getCurrentUserProfilePreparedByAction,
+  getVehiclesWithOwnerAction,
+  getUnsettledOwnerDeductionsAction,
+} from '@/app/(dashboard)/dashboard/invoices/finance-actions'
 import { toast } from '@/components/ui/app-toast'
 
 export interface ExpenseBreakdownRow {
   description: string
   amount: number
+  source_expense_id?: string | null
 }
 
 export interface NewExpenseModalProps {
@@ -25,11 +31,13 @@ export function NewExpenseModal({ isOpen, onClose, onSubmit, initialData }: NewE
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [expenseDate, setExpenseDate] = useState(new Date().toISOString().slice(0, 10))
   const [category, setCategory] = useState('fuel')
+  const [responsibleParty, setResponsibleParty] = useState<'company' | 'owner' | 'customer'>('company')
   const [description, setDescription] = useState('')
   const [amount, setAmount] = useState('')
   const [paymentMethod, setPaymentMethod] = useState('cash')
   const [supplierName, setSupplierName] = useState('')
   const [referenceNumber, setReferenceNumber] = useState('')
+  const [pullingDeductions, setPullingDeductions] = useState(false)
 
   // Vehicle & Owner Auto-Populate State
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -75,6 +83,11 @@ export function NewExpenseModal({ isOpen, onClose, onSubmit, initialData }: NewE
       if (initialData) {
         setExpenseDate(initialData.expense_date || new Date().toISOString().slice(0, 10))
         setCategory(initialData.category || 'fuel')
+        setResponsibleParty(
+          ['company', 'owner', 'customer'].includes(String(initialData.responsible_party))
+            ? (initialData.responsible_party as 'company' | 'owner' | 'customer')
+            : 'company'
+        )
         setDescription(initialData.description || '')
         setAmount(initialData.amount ? String(initialData.amount) : '')
         setPaymentMethod(initialData.payment_method || 'cash')
@@ -135,6 +148,7 @@ export function NewExpenseModal({ isOpen, onClose, onSubmit, initialData }: NewE
         const defaultExpDate = new Date().toISOString().slice(0, 10)
         setExpenseDate(defaultExpDate)
         setCategory('fuel')
+        setResponsibleParty('company')
         setDescription('')
         setAmount('')
         setPaymentMethod('cash')
@@ -237,11 +251,48 @@ function formatRangeFromIso(startIso: string, endIso: string): string {
   return ''
 }
 
+  const pullUnsettledOwnerDeductions = useCallback(
+    async (targetVehId: string, pStart?: string, pEnd?: string, bDate?: string) => {
+      if (!targetVehId) return
+      setPullingDeductions(true)
+      try {
+        const res = await getUnsettledOwnerDeductionsAction({
+          vehicleId: targetVehId,
+          periodStart: pStart || rentalStartDate || null,
+          periodEnd: pEnd || rentalEndDate || null,
+          billingMonth: (bDate || expenseDate || '').slice(0, 7) || null,
+          currentVoucherId: initialData?.id ? String(initialData.id) : null,
+        })
+        if (res.items.length > 0) {
+          setDeductions((prev) => {
+            const existingIds = new Set(prev.map((p) => p.source_expense_id).filter(Boolean))
+            const added = res.items
+              .filter((it) => !existingIds.has(it.source_expense_id))
+              .map((it) => ({
+                description: it.description,
+                amount: it.amount,
+                source_expense_id: it.source_expense_id,
+              }))
+            return added.length > 0 ? [...prev, ...added] : prev
+          })
+          toast.success(`Pulled ${res.items.length} unsettled owner-responsible expense(s).`)
+        }
+      } catch {
+        // Ignore silent fetch issue
+      } finally {
+        setPullingDeductions(false)
+      }
+    },
+    [rentalStartDate, rentalEndDate, expenseDate, initialData?.id]
+  )
+
   const handleVehicleChange = (vId: string) => {
     setVehicleId(vId)
     if (!vId) return
     const found = vehicles.find((v) => v.id === vId)
     if (found) {
+      let resolvedStartIso = ''
+      let resolvedEndIso = ''
       if (found.owner) {
         const o = found.owner
         if (o.full_name) setCustomerName(o.full_name)
@@ -278,17 +329,42 @@ function formatRangeFromIso(startIso: string, endIso: string): string {
           endIso = fallbackIso.endIso
         }
 
+        resolvedStartIso = startIso
+        resolvedEndIso = endIso
         setRentalStartDate(startIso)
         setRentalEndDate(endIso)
         setRentalPeriod(formatRangeFromIso(startIso, endIso))
+
+        // Suggest Gross Monthly Rental Share line item if Owner Statement and additions blank
+        const suggestedGross =
+          Number(activeAg?.fixed_monthly_amount || 0) ||
+          Number(found.owner_monthly_rate_self || 0) ||
+          Number(found.agreed_payout_rate || 0)
+        if (
+          (category === 'owner_statement' || category === 'owner_payout') &&
+          additions.length === 0 &&
+          suggestedGross > 0
+        ) {
+          setAdditions([
+            {
+              description: `Gross Monthly Rental Share (${found.registration_number || found.vehicle_name || 'Vehicle'})`,
+              amount: suggestedGross,
+            },
+          ])
+        }
       } else {
         const fallbackIso = parseRangeToIso('', expenseDate)
+        resolvedStartIso = fallbackIso.startIso
+        resolvedEndIso = fallbackIso.endIso
         setRentalStartDate(fallbackIso.startIso)
         setRentalEndDate(fallbackIso.endIso)
         setRentalPeriod(formatRangeFromIso(fallbackIso.startIso, fallbackIso.endIso))
       }
 
       setIsVoucherMode(true)
+      if (category === 'owner_statement' || category === 'owner_payout') {
+        void pullUnsettledOwnerDeductions(vId, resolvedStartIso, resolvedEndIso, expenseDate)
+      }
     }
   }
 
@@ -346,7 +422,11 @@ function formatRangeFromIso(startIso: string, endIso: string): string {
     const cleanDeductions = deductions.map((it) => ({
       description: String(it.description || '').trim(),
       amount: Number.isFinite(Number(it.amount)) ? Number(it.amount) : 0,
+      ...(it.source_expense_id ? { source_expense_id: it.source_expense_id } : {}),
     }))
+    const settledDeductionIds = cleanDeductions
+      .map((d) => d.source_expense_id)
+      .filter((id): id is string => Boolean(id))
 
     const numAmount =
       isVoucherMode && (cleanAdditions.length > 0 || cleanDeductions.length > 0)
@@ -364,7 +444,9 @@ function formatRangeFromIso(startIso: string, endIso: string): string {
     try {
       await onSubmit({
         expense_date: expenseDate,
+        billing_month: expenseDate.slice(0, 7),
         category,
+        responsible_party: responsibleParty,
         description: description.trim(),
         amount: numAmount,
         payment_method: paymentMethod,
@@ -383,6 +465,7 @@ function formatRangeFromIso(startIso: string, endIso: string): string {
         rental_period: rentalPeriod.trim() || undefined,
         add_payments_breakdown: isVoucherMode && cleanAdditions.length > 0 ? cleanAdditions : undefined,
         deduction_breakdown: isVoucherMode && cleanDeductions.length > 0 ? cleanDeductions : undefined,
+        settled_deduction_expense_ids: settledDeductionIds,
         net_balance: isVoucherMode ? numAmount : undefined,
         remark: isVoucherMode ? (remark.trim() || undefined) : undefined,
         special_notice: isVoucherMode ? (specialNotice.trim() || undefined) : undefined,
@@ -445,14 +528,25 @@ function formatRangeFromIso(startIso: string, endIso: string): string {
                 onChange={(e) => {
                   const val = e.target.value
                   setCategory(val)
-                  if (val === 'owner_statement') {
+                  if (val === 'owner_advance') {
+                    setResponsibleParty('owner')
+                  }
+                  if (val === 'owner_statement' || val === 'owner_payout') {
                     setIsVoucherMode(true)
+                    setResponsibleParty('company')
                     if (!billName) setBillName('Owner Statement & Monthly Settlement')
-                    if (!rentalPeriod || !rentalStartDate || !rentalEndDate) {
-                      const { startIso, endIso } = parseRangeToIso(rentalPeriod, expenseDate)
-                      setRentalStartDate(startIso)
-                      setRentalEndDate(endIso)
-                      setRentalPeriod(formatRangeFromIso(startIso, endIso))
+                    let sIso = rentalStartDate
+                    let eIso = rentalEndDate
+                    if (!rentalPeriod || !sIso || !eIso) {
+                      const range = parseRangeToIso(rentalPeriod, expenseDate)
+                      sIso = range.startIso
+                      eIso = range.endIso
+                      setRentalStartDate(sIso)
+                      setRentalEndDate(eIso)
+                      setRentalPeriod(formatRangeFromIso(sIso, eIso))
+                    }
+                    if (vehicleId) {
+                      void pullUnsettledOwnerDeductions(vehicleId, sIso, eIso, expenseDate)
                     }
                   }
                 }}
@@ -461,20 +555,37 @@ function formatRangeFromIso(startIso: string, endIso: string): string {
                 <option value="fuel">Fuel / Petrol / Diesel</option>
                 <option value="maintenance">Routine Vehicle Service</option>
                 <option value="repair">Emergency Vehicle Repair</option>
+                <option value="insurance">Insurance / Licensing</option>
+                <option value="owner_advance">Owner Cash Advance (Deduct from Payout)</option>
+                <option value="owner_statement">Owner Statement / Monthly Payout (Voucher)</option>
+                <option value="owner_payout">Owner Payout Disbursement</option>
                 <option value="driver_allowance">Driver Allowance / Food</option>
                 <option value="accommodation">Accommodation / Hotel</option>
                 <option value="toll_parking">Highway Toll / Parking</option>
                 <option value="office">Office Supplies / Admin</option>
                 <option value="marketing">Marketing / Advertising</option>
                 <option value="utilities">Utilities / Telecom</option>
-                <option value="insurance">Insurance / Licensing</option>
-                <option value="owner_statement">Owner Statement (Voucher)</option>
                 <option value="other">Other Expense</option>
               </select>
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                Responsible Party <span className="text-rose-500">*</span>
+              </label>
+              <select
+                value={responsibleParty}
+                onChange={(e) => setResponsibleParty(e.target.value as 'company' | 'owner' | 'customer')}
+                className="w-full p-2.5 bg-slate-50 dark:bg-slate-850 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-white font-semibold"
+              >
+                <option value="company">Company Expense</option>
+                <option value="owner">Vehicle Owner (Auto-Deduct on Payout)</option>
+                <option value="customer">Customer Recoverable</option>
+              </select>
+            </div>
+
             <div>
               <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                 Amount (LKR) <span className="text-rose-500">*</span>
@@ -486,7 +597,7 @@ function formatRangeFromIso(startIso: string, endIso: string): string {
                 onChange={(e) => setAmount(e.target.value)}
                 placeholder="e.g. 15000"
                 className="w-full p-2.5 bg-slate-50 dark:bg-slate-850 border border-slate-200 dark:border-slate-700 rounded-xl font-mono font-bold text-sm text-slate-900 dark:text-white"
-                required
+                required={!isVoucherMode || (additions.length === 0 && deductions.length === 0)}
               />
             </div>
 
@@ -755,15 +866,30 @@ function formatRangeFromIso(startIso: string, endIso: string): string {
 
               {/* Deductions (- Line Items) */}
               <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold text-rose-600 dark:text-rose-400">Deductions (-)</span>
-                  <button
-                    type="button"
-                    onClick={handleAddDeduction}
-                    className="text-[10px] font-bold px-2 py-1 bg-rose-500/10 text-rose-600 rounded-lg hover:bg-rose-500/20 cursor-pointer"
-                  >
-                    + Add Deduction
-                  </button>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-rose-600 dark:text-rose-400">
+                    Deductions (− Maintenance, Repairs, Renewals &amp; Advances)
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {vehicleId && (
+                      <button
+                        type="button"
+                        disabled={pullingDeductions}
+                        onClick={() => void pullUnsettledOwnerDeductions(vehicleId)}
+                        className="text-[10px] font-bold px-2.5 py-1 bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 rounded-lg hover:bg-amber-500/25 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      >
+                        <RefreshCw size={11} className={pullingDeductions ? 'animate-spin' : ''} />
+                        <span>{pullingDeductions ? 'Pulling...' : 'Pull Unsettled Owner Expenses'}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleAddDeduction}
+                      className="text-[10px] font-bold px-2 py-1 bg-rose-500/10 text-rose-600 rounded-lg hover:bg-rose-500/20 cursor-pointer"
+                    >
+                      + Add Deduction
+                    </button>
+                  </div>
                 </div>
                 {deductions.map((item, idx) => (
                   <div key={idx} className="flex items-center gap-2">
@@ -774,6 +900,11 @@ function formatRangeFromIso(startIso: string, endIso: string): string {
                       onChange={(e) => handleUpdateDeduction(idx, 'description', e.target.value)}
                       className="flex-1 p-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs"
                     />
+                    {item.source_expense_id && (
+                      <span className="px-1.5 py-1 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400 text-[9px] font-bold uppercase whitespace-nowrap">
+                        Auto-Pulled
+                      </span>
+                    )}
                     <input
                       type="number"
                       step="0.01"
@@ -791,6 +922,28 @@ function formatRangeFromIso(startIso: string, endIso: string): string {
                     </button>
                   </div>
                 ))}
+              </div>
+
+              {/* Net Owner Payout Live Calculation Bar */}
+              <div className="p-3.5 rounded-xl bg-slate-900 text-white grid grid-cols-3 gap-3 text-center">
+                <div>
+                  <span className="text-[10px] uppercase text-slate-400 font-bold block">Gross Earnings (+)</span>
+                  <span className="font-mono font-bold text-emerald-400 text-sm">
+                    LKR {totalAdditions.toLocaleString()}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[10px] uppercase text-slate-400 font-bold block">Deductions (−)</span>
+                  <span className="font-mono font-bold text-rose-400 text-sm">
+                    - LKR {totalDeductions.toLocaleString()}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[10px] uppercase text-amber-400 font-bold block">Net Owner Payout</span>
+                  <span className="font-mono font-black text-amber-400 text-sm">
+                    LKR {calculatedNet.toLocaleString()}
+                  </span>
+                </div>
               </div>
 
               {/* Remarks & Signatures */}

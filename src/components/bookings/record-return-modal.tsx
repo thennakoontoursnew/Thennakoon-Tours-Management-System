@@ -1,7 +1,9 @@
 'use client'
 
 import { useState, useMemo } from 'react'
-import { Car, X, Calculator, AlertTriangle } from 'lucide-react'
+import { Car, X, Calculator } from 'lucide-react'
+import { UserDeductionItemsEditor } from '@/components/bookings/user-deduction-items-editor'
+import type { UserDamageDeductionItem } from '@/lib/bookings/return-settlement-utils'
 
 interface RecordReturnModalProps {
   isOpen: boolean
@@ -10,6 +12,7 @@ interface RecordReturnModalProps {
   initialPickupOdometer?: number
   allowedKmTotal?: number
   configuredExtraKmRate?: number
+  securityDeposit?: number
 }
 
 export function RecordReturnModal({
@@ -19,6 +22,7 @@ export function RecordReturnModal({
   initialPickupOdometer = 50000,
   allowedKmTotal = 500,
   configuredExtraKmRate = 100,
+  securityDeposit = 0,
 }: RecordReturnModalProps) {
   const [loading, setLoading] = useState(false)
   const [pickupOdo, setPickupOdo] = useState(initialPickupOdometer)
@@ -34,6 +38,7 @@ export function RecordReturnModal({
   const [glass, setGlass] = useState<'pass' | 'attention_required' | 'damage_found'>('pass')
   const [damageFound, setDamageFound] = useState(false)
   const [damageDesc, setDamageDesc] = useState('')
+  const [userDeductions, setUserDeductions] = useState<UserDamageDeductionItem[]>([])
   const [notes, setNotes] = useState('')
 
   // Calculations
@@ -68,9 +73,18 @@ export function RecordReturnModal({
         tyres_condition: tyres,
         lights_condition: lights,
         glass_condition: glass,
-        damage_found: damageFound,
-        damage_description: damageDesc,
-        overall_status: damageFound ? 'damage_found' : 'pass',
+        damage_found: damageFound || userDeductions.some((d) => d.charge_type === 'damage'),
+        damage_description:
+          damageDesc ||
+          userDeductions
+            .filter((d) => d.damage_description.trim())
+            .map((d) => `${d.charge_type.toUpperCase()}: ${d.damage_description} (LKR ${Number(d.estimated_cost || 0).toLocaleString()})`)
+            .join('; '),
+        overall_status:
+          damageFound || userDeductions.some((d) => d.charge_type === 'damage')
+            ? 'damage_found'
+            : 'pass',
+        user_deductions: userDeductions,
         notes,
       })
       onClose()
@@ -243,10 +257,19 @@ export function RecordReturnModal({
                 onChange={(e) => setDamageDesc(e.target.value)}
                 placeholder="Describe damage location, severity, and photo references..."
                 className="w-full p-2.5 bg-rose-500/5 border border-rose-500/30 rounded-xl text-xs text-slate-900 dark:text-white placeholder-slate-400"
-                required
+                required={userDeductions.length === 0}
               />
             )}
           </div>
+
+          {/* Itemized User Deductions & Security Deposit Settlement */}
+          <UserDeductionItemsEditor
+            items={userDeductions}
+            onChange={setUserDeductions}
+            securityDeposit={securityDeposit}
+            extraKmSuggestion={extraKmCharge}
+            title="Itemized User Deductions / Damage Charges & Deposit Settlement"
+          />
 
           <div>
             <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
