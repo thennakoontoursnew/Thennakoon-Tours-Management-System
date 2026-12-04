@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { saveCompanySettings, uploadCompanySealAction, removeCompanySealAction } from './settings-actions'
 import { Loader2, Save, CheckCircle, Hash, Upload, AlertCircle, Stamp } from 'lucide-react'
 import { COMPANY_CONFIG } from '@/lib/company-config'
@@ -82,6 +83,7 @@ function FormField({
 }
 
 export function CompanySettingsForm({ initialValues, invoiceCounter }: CompanySettingsFormProps) {
+  const router = useRouter()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
@@ -129,8 +131,8 @@ export function CompanySettingsForm({ initialValues, invoiceCounter }: CompanySe
         setSealPreview(null)
         setSealStatus({ type: 'success', text: 'Company seal uploaded & saved!' })
       }
-    } catch (err: any) {
-      setSealStatus({ type: 'error', text: err.message || 'Failed to upload company seal.' })
+    } catch (err: unknown) {
+      setSealStatus({ type: 'error', text: err instanceof Error ? err.message : 'Failed to upload company seal.' })
     } finally {
       setSealUploading(false)
     }
@@ -167,14 +169,22 @@ export function CompanySettingsForm({ initialValues, invoiceCounter }: CompanySe
     const formData = new FormData(e.currentTarget)
     try {
       const result = await saveCompanySettings(formData)
-      if (result.success) {
+      if (result?.success) {
         setSaved(true)
+        router.refresh()
         setTimeout(() => setSaved(false), 3000)
       } else {
-        setError(result.error || 'Failed to save settings.')
+        setError(result?.error || 'Failed to save settings.')
       }
-    } catch (err: any) {
-      setError(err.message || 'An unexpected error occurred.')
+    } catch (err: unknown) {
+      const rawMsg = err instanceof Error ? err.message : 'An unexpected error occurred.'
+      if (/Server Components render|Failed to find Server Action/i.test(rawMsg)) {
+        setError(
+          'A newer version of Settings was deployed. Please refresh the page (Ctrl+F5) and click Save Settings again.'
+        )
+      } else {
+        setError(rawMsg)
+      }
     } finally {
       setLoading(false)
     }
@@ -363,6 +373,7 @@ export function CompanySettingsForm({ initialValues, invoiceCounter }: CompanySe
             {/* Signature Preview Box */}
             <div className="w-full sm:w-64 h-32 bg-slate-50 dark:bg-slate-950 border-2 border-dashed border-slate-200 dark:border-slate-800 rounded-xl flex items-center justify-center p-3 relative overflow-hidden group">
               {signatureUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src={signatureUrl}
                   alt="Digital Signature"

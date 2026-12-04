@@ -3,6 +3,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { revalidatePath } from 'next/cache'
+import { z } from 'zod'
 import {
   getPcloudConfigStatus,
   savePcloudSessionToken,
@@ -11,125 +12,241 @@ import {
   type PcloudConnectionTestResult,
 } from '@/lib/storage/pcloud-sync'
 
+const optionalTrimmedText = z
+  .union([z.string(), z.null(), z.undefined()])
+  .transform((val) => {
+    if (typeof val !== 'string') return null
+    const trimmed = val.trim()
+    return trimmed.length > 0 ? trimmed : null
+  })
+
+const companySettingsFormSchema = z.object({
+  company_name: z
+    .union([z.string(), z.null(), z.undefined()])
+    .transform((val) => (typeof val === 'string' && val.trim() ? val.trim() : 'Thennakoon Tours')),
+  address: optionalTrimmedText,
+  phone_primary: optionalTrimmedText,
+  phone_secondary: optionalTrimmedText,
+  whatsapp_number: optionalTrimmedText,
+  fleet_manager_whatsapp: optionalTrimmedText,
+  email: optionalTrimmedText,
+  website: optionalTrimmedText,
+  currency: z
+    .union([z.string(), z.null(), z.undefined()])
+    .transform((val) => (typeof val === 'string' && val.trim() ? val.trim() : 'LKR')),
+  timezone: z
+    .union([z.string(), z.null(), z.undefined()])
+    .transform((val) => (typeof val === 'string' && val.trim() ? val.trim() : 'Asia/Colombo')),
+  quotation_prefix: z
+    .union([z.string(), z.null(), z.undefined()])
+    .transform((val) => (typeof val === 'string' && val.trim() ? val.trim() : 'QT')),
+  invoice_prefix: z
+    .union([z.string(), z.null(), z.undefined()])
+    .transform((val) => (typeof val === 'string' && val.trim() ? val.trim() : 'TT-IN-')),
+  receipt_prefix: z
+    .union([z.string(), z.null(), z.undefined()])
+    .transform((val) => (typeof val === 'string' && val.trim() ? val.trim() : 'RCPT')),
+  default_invoice_terms: optionalTrimmedText,
+  default_special_notes: optionalTrimmedText,
+  signature_url: optionalTrimmedText,
+  company_seal_url: optionalTrimmedText,
+  sms_gateway_enabled: z.boolean().default(false),
+  sms_gateway_provider: z
+    .union([z.string(), z.null(), z.undefined()])
+    .transform((val) => (typeof val === 'string' && val.trim() ? val.trim() : 'custom_http')),
+  sms_sender_id: z
+    .union([z.string(), z.null(), z.undefined()])
+    .transform((val) => (typeof val === 'string' && val.trim() ? val.trim() : 'Thennakoon')),
+  sms_api_url: optionalTrimmedText,
+  sms_api_key: optionalTrimmedText,
+})
+
+function readFormField(formData: FormData, key: string): string | null {
+  const value = formData.get(key)
+  return typeof value === 'string' ? value : null
+}
+
 // =============================================
 // SAVE COMPANY SETTINGS (FORM DATA HANDLER)
 // =============================================
-export async function saveCompanySettings(formData: FormData) {
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return { error: 'Unauthorized' }
+export async function saveCompanySettings(
+  formData: FormData
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const supabase = await createClient()
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser()
 
-  const companyName = formData.get('company_name')?.toString() || 'Thennakoon Tours'
-  const address = formData.get('address')?.toString() || null
-  const phonePrimary = formData.get('phone_primary')?.toString() || null
-  const phoneSecondary = formData.get('phone_secondary')?.toString() || null
-  const whatsappNumber = formData.get('whatsapp_number')?.toString() || null
-  const fleetManagerWhatsapp = formData.get('fleet_manager_whatsapp')?.toString() || null
-  const email = formData.get('email')?.toString() || null
-  const website = formData.get('website')?.toString() || null
-  const currency = formData.get('currency')?.toString() || 'LKR'
-  const timezone = formData.get('timezone')?.toString() || 'Asia/Colombo'
-  const quotationPrefix = formData.get('quotation_prefix')?.toString() || 'QT'
-  const invoicePrefix = formData.get('invoice_prefix')?.toString() || 'TT-IN-'
-  const receiptPrefix = formData.get('receipt_prefix')?.toString() || 'RCPT'
-  const defaultInvoiceTerms = formData.get('default_invoice_terms')?.toString() || null
-  const defaultSpecialNotes = formData.get('default_special_notes')?.toString() || null
-  const signatureUrl = formData.get('signature_url')?.toString() || null
-  const companySealUrl = formData.get('company_seal_url')?.toString() || null
-  const smsGatewayEnabled = formData.get('sms_gateway_enabled')?.toString() === 'on'
-  const smsGatewayProvider = formData.get('sms_gateway_provider')?.toString() || 'custom_http'
-  const smsSenderId = formData.get('sms_sender_id')?.toString() || 'Thennakoon'
-  const smsApiUrl = formData.get('sms_api_url')?.toString()?.trim() || null
-  const smsApiKey = formData.get('sms_api_key')?.toString()?.trim() || null
-
-  const rawExchangeRates = formData.get('default_exchange_rates')?.toString()
-  let defaultExchangeRates: Record<string, number> = {
-    LKR: 1,
-    USD: 300,
-    EUR: 325,
-    GBP: 380,
-    AUD: 195,
-  }
-  if (rawExchangeRates) {
-    try {
-      defaultExchangeRates = JSON.parse(rawExchangeRates)
-    } catch (_) {}
-  } else {
-    const usd = Number(formData.get('rate_usd')) || 300
-    const eur = Number(formData.get('rate_eur')) || 325
-    const gbp = Number(formData.get('rate_gbp')) || 380
-    const aud = Number(formData.get('rate_aud')) || 195
-    defaultExchangeRates = { LKR: 1, USD: usd, EUR: eur, GBP: gbp, AUD: aud }
-  }
-
-  // Query existing row to preserve single-record primary key ID
-  const { data: existing } = await supabase
-    .from('company_settings')
-    .select('id')
-    .limit(1)
-    .maybeSingle()
-
-  const payload: Record<string, unknown> = {
-    company_name: companyName,
-    address,
-    phone_primary: phonePrimary,
-    phone_secondary: phoneSecondary,
-    whatsapp_number: whatsappNumber,
-    fleet_manager_whatsapp: fleetManagerWhatsapp,
-    email,
-    website,
-    currency,
-    timezone,
-    quotation_prefix: quotationPrefix,
-    invoice_prefix: invoicePrefix,
-    receipt_prefix: receiptPrefix,
-    default_invoice_terms: defaultInvoiceTerms,
-    default_special_notes: defaultSpecialNotes,
-    signature_url: signatureUrl,
-    company_seal_url: companySealUrl,
-    supported_currencies: ['LKR', 'USD', 'EUR', 'GBP', 'AUD'],
-    default_exchange_rates: defaultExchangeRates,
-    sms_gateway_enabled: smsGatewayEnabled,
-    sms_gateway_provider: smsGatewayProvider,
-    sms_sender_id: smsSenderId,
-    sms_api_url: smsApiUrl,
-    sms_api_key: smsApiKey,
-    updated_at: new Date().toISOString(),
-  }
-
-  if (existing?.id) {
-    payload.id = existing.id
-  }
-
-  // Primary attempt via user client
-  let { error } = await supabase
-    .from('company_settings')
-    .upsert(payload, { onConflict: 'id' })
-
-  // Fallback attempt via admin client if RLS or permission issue arises
-  if (error) {
-    console.warn('[saveCompanySettings] User client failed, retrying via admin client:', error.message)
-    try {
-      const adminClient = createAdminClient()
-      const { error: adminErr } = await adminClient
-        .from('company_settings')
-        .upsert(payload, { onConflict: 'id' })
-      error = adminErr
-    } catch (adminEx: any) {
-      console.error('[saveCompanySettings] Admin client fallback exception:', adminEx)
+    if (authError || !user) {
+      return { success: false, error: 'Unauthorized: please sign in again.' }
     }
+
+    const parsed = companySettingsFormSchema.safeParse({
+      company_name: readFormField(formData, 'company_name'),
+      address: readFormField(formData, 'address'),
+      phone_primary: readFormField(formData, 'phone_primary'),
+      phone_secondary: readFormField(formData, 'phone_secondary'),
+      whatsapp_number: readFormField(formData, 'whatsapp_number'),
+      fleet_manager_whatsapp: readFormField(formData, 'fleet_manager_whatsapp'),
+      email: readFormField(formData, 'email'),
+      website: readFormField(formData, 'website'),
+      currency: readFormField(formData, 'currency'),
+      timezone: readFormField(formData, 'timezone'),
+      quotation_prefix: readFormField(formData, 'quotation_prefix'),
+      invoice_prefix: readFormField(formData, 'invoice_prefix'),
+      receipt_prefix: readFormField(formData, 'receipt_prefix'),
+      default_invoice_terms: readFormField(formData, 'default_invoice_terms'),
+      default_special_notes: readFormField(formData, 'default_special_notes'),
+      signature_url: readFormField(formData, 'signature_url'),
+      company_seal_url: readFormField(formData, 'company_seal_url'),
+      sms_gateway_enabled: readFormField(formData, 'sms_gateway_enabled') === 'on',
+      sms_gateway_provider: readFormField(formData, 'sms_gateway_provider'),
+      sms_sender_id: readFormField(formData, 'sms_sender_id'),
+      sms_api_url: readFormField(formData, 'sms_api_url'),
+      sms_api_key: readFormField(formData, 'sms_api_key'),
+    })
+
+    if (!parsed.success) {
+      return {
+        success: false,
+        error: parsed.error.issues[0]?.message || 'Invalid company settings form input.',
+      }
+    }
+
+    const rawExchangeRates = readFormField(formData, 'default_exchange_rates')
+    let defaultExchangeRates: Record<string, number> = {
+      LKR: 1,
+      USD: 300,
+      EUR: 325,
+      GBP: 380,
+      AUD: 195,
+    }
+    if (rawExchangeRates) {
+      try {
+        const jsonRates = JSON.parse(rawExchangeRates) as Record<string, unknown>
+        if (jsonRates && typeof jsonRates === 'object') {
+          defaultExchangeRates = {
+            LKR: Number(jsonRates.LKR) || 1,
+            USD: Number(jsonRates.USD) || 300,
+            EUR: Number(jsonRates.EUR) || 325,
+            GBP: Number(jsonRates.GBP) || 380,
+            AUD: Number(jsonRates.AUD) || 195,
+          }
+        }
+      } catch {
+        // Ignore malformed optional exchange rates JSON and use field fallbacks
+      }
+    } else {
+      const usd = Number(readFormField(formData, 'rate_usd')) || 300
+      const eur = Number(readFormField(formData, 'rate_eur')) || 325
+      const gbp = Number(readFormField(formData, 'rate_gbp')) || 380
+      const aud = Number(readFormField(formData, 'rate_aud')) || 195
+      defaultExchangeRates = { LKR: 1, USD: usd, EUR: eur, GBP: gbp, AUD: aud }
+    }
+
+    // Query existing row to preserve single-record primary key ID
+    const { data: existing, error: selectErr } = await supabase
+      .from('company_settings')
+      .select('id')
+      .limit(1)
+      .maybeSingle()
+
+    let existingId = existing?.id || null
+    if (selectErr && process.env.SUPABASE_SERVICE_ROLE_KEY) {
+      try {
+        const adminClient = createAdminClient()
+        const { data: adminExisting } = await adminClient
+          .from('company_settings')
+          .select('id')
+          .limit(1)
+          .maybeSingle()
+        existingId = adminExisting?.id || null
+      } catch {
+        // Non-fatal fallback
+      }
+    }
+
+    const payload: Record<string, unknown> = {
+      ...parsed.data,
+      supported_currencies: ['LKR', 'USD', 'EUR', 'GBP', 'AUD'],
+      default_exchange_rates: defaultExchangeRates,
+      updated_at: new Date().toISOString(),
+    }
+
+    const writeSettings = async (
+      client: typeof supabase,
+      writePayload: Record<string, unknown>
+    ) => {
+      if (existingId) {
+        return await client
+          .from('company_settings')
+          .update(writePayload)
+          .eq('id', existingId)
+      }
+      return await client.from('company_settings').insert(writePayload)
+    }
+
+    // Primary attempt via user client
+    let { error } = await writeSettings(supabase, payload)
+
+    // Fallback attempt via admin client if RLS or permission issue arises
+    if (error && process.env.SUPABASE_SERVICE_ROLE_KEY) {
+      console.warn('[saveCompanySettings] User client failed, retrying via admin client:', error.message)
+      try {
+        const adminClient = createAdminClient()
+        const adminRes = await writeSettings(adminClient, payload)
+        error = adminRes.error
+      } catch (adminEx: unknown) {
+        const adminMsg =
+          adminEx instanceof Error ? adminEx.message : 'Admin client fallback exception'
+        console.error('[saveCompanySettings] Admin client fallback exception:', adminMsg)
+      }
+    }
+
+    // Defensive fallback if PostgREST schema cache temporarily misses newly added column
+    if (
+      error &&
+      /fleet_manager_whatsapp|schema cache|PGRST204/i.test(error.message || '')
+    ) {
+      const payloadWithoutOptional = { ...payload }
+      delete payloadWithoutOptional.fleet_manager_whatsapp
+      const dbClient = process.env.SUPABASE_SERVICE_ROLE_KEY ? createAdminClient() : supabase
+      const retryRes = await writeSettings(dbClient, payloadWithoutOptional)
+      error = retryRes.error
+    }
+
+    if (error) {
+      return { success: false, error: error.message }
+    }
+
+    try {
+      revalidatePath('/dashboard/settings')
+      revalidatePath('/dashboard')
+    } catch (revalErr) {
+      console.warn('[saveCompanySettings] Non-fatal revalidatePath error:', revalErr)
+    }
+
+    return { success: true }
+  } catch (err: unknown) {
+    const message =
+      err instanceof Error ? err.message : 'An unexpected server error occurred while saving settings.'
+    console.error('[saveCompanySettings] Unexpected exception:', err)
+    return { success: false, error: message }
   }
+}
 
-  if (error) return { error: error.message }
-
-  revalidatePath('/dashboard/settings')
-  return { success: true }
+export async function updateCompanySettingsAction(
+  formData: FormData
+): Promise<{ success: boolean; error?: string }> {
+  return await saveCompanySettings(formData)
 }
 
 // =============================================
 // UPDATE SYSTEM SETTINGS
 // =============================================
-export async function updateSystemSettingsAction(settingKey: string, settingValue: any) {
+export async function updateSystemSettingsAction(settingKey: string, settingValue: unknown) {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Unauthorized' }
@@ -205,7 +322,7 @@ export async function uploadCompanyLetterheadAction(formData: FormData): Promise
   // Ensure storage bucket exists
   try {
     await adminClient.storage.createBucket('company-assets', { public: true })
-  } catch (_) {}
+  } catch {}
 
   const arrayBuffer = await file.arrayBuffer()
   const buffer = Buffer.from(arrayBuffer)
@@ -337,7 +454,7 @@ export async function uploadCompanySealAction(formData: FormData): Promise<{ suc
 
   try {
     await adminClient.storage.createBucket('company-assets', { public: true })
-  } catch (_) {}
+  } catch {}
 
   const arrayBuffer = await file.arrayBuffer()
   const buffer = Buffer.from(arrayBuffer)
