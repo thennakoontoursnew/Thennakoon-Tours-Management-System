@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Plus, CheckCircle, X } from 'lucide-react'
 import { NewTaskModal } from '@/components/maintenance/new-task-modal'
+import { toast } from '@/components/ui/app-toast'
 import { createMaintenanceTaskAction, completeMaintenanceTaskAction } from './maintenance-actions'
 
 interface MaintenanceClientWrapperProps {
@@ -32,15 +33,20 @@ export function MaintenanceClientWrapper({ vehicles, tasks }: MaintenanceClientW
     if (!completingTask || completingBusy) return
     setCompletingBusy(true)
     try {
-      await completeMaintenanceTaskAction(completingTask.id, {
+      const res = await completeMaintenanceTaskAction(completingTask.id, {
         labour_cost: Number(costInput) || 0,
         create_expense: createExpenseInput,
         responsible_party: responsiblePartyInput,
       })
+      if (!res?.success) {
+        toast.error(res?.error || 'Failed to complete maintenance task.')
+        return
+      }
+      toast.success('Maintenance task completed.')
       setCompletingTask(null)
       router.refresh()
-    } catch (err: any) {
-      alert(err.message)
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Failed to complete maintenance task.')
     } finally {
       setCompletingBusy(false)
     }
@@ -127,8 +133,14 @@ export function MaintenanceClientWrapper({ vehicles, tasks }: MaintenanceClientW
         vehicles={vehicles}
         onClose={() => setIsTaskModalOpen(false)}
         onSubmit={async (taskData) => {
-          await createMaintenanceTaskAction(taskData)
+          const res = await createMaintenanceTaskAction(taskData as any)
+          if (!res?.success) {
+            toast.error(res?.error || 'Failed to schedule maintenance task.')
+            return res
+          }
+          toast.success('Maintenance task scheduled.')
           router.refresh()
+          return res
         }}
       />
 

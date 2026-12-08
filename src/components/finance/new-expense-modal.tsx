@@ -21,7 +21,7 @@ export interface NewExpenseModalProps {
   isOpen: boolean
   onClose: () => void
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  onSubmit: (expenseData: any) => Promise<void>
+  onSubmit: (expenseData: any) => Promise<{ success?: boolean; error?: string } | void>
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   initialData?: any | null
 }
@@ -442,7 +442,7 @@ function formatRangeFromIso(startIso: string, endIso: string): string {
 
     setLoading(true)
     try {
-      await onSubmit({
+      const res = await onSubmit({
         expense_date: expenseDate,
         billing_month: expenseDate.slice(0, 7),
         category,
@@ -472,6 +472,12 @@ function formatRangeFromIso(startIso: string, endIso: string): string {
         prepared_by: preparedBy.trim() || undefined,
         approved_by: isAuthorized ? (approvedBy.trim() || 'K. Thennakoon (Managing Director)') : 'Pending Approval',
       })
+      if (res && res.success === false) {
+        const msg = res.error || 'Failed to record expense.'
+        setErrorMsg(msg)
+        toast.error(msg)
+        return
+      }
       onClose()
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to record expense.'

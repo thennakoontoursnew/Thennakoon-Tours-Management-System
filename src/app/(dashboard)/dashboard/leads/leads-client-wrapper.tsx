@@ -3,9 +3,10 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { Plus, Phone, MessageSquare, ChevronRight, UserPlus, FileText, CheckCircle2, XCircle } from 'lucide-react'
+import { Plus, Phone, MessageSquare, UserPlus, FileText, CheckCircle2 } from 'lucide-react'
 import { NewLeadModal } from '@/components/crm/new-lead-modal'
 import { normalizePhone } from '@/lib/crm/crm-service'
+import { toast } from '@/components/ui/app-toast'
 import { createLeadAction, updateLeadStatusAction, convertLeadToCustomerAction } from './lead-actions'
 
 interface LeadsClientWrapperProps {
@@ -17,24 +18,42 @@ export function LeadsClientWrapper({ leads }: LeadsClientWrapperProps) {
   const [isModalOpen, setIsModalOpen] = useState(false)
 
   const handleStatusChange = async (leadId: string, newStatus: string) => {
-    if (newStatus === 'lost') {
-      const reason = prompt('Please enter the reason for marking this lead as LOST (e.g. Price, Vehicle Unavailable, Competitor):', 'Price')
-      if (!reason) return
-      await updateLeadStatusAction(leadId, 'lost', reason)
-    } else {
-      await updateLeadStatusAction(leadId, newStatus)
+    try {
+      let res
+      if (newStatus === 'lost') {
+        const reason = prompt('Please enter the reason for marking this lead as LOST (e.g. Price, Vehicle Unavailable, Competitor):', 'Price')
+        if (!reason) return
+        res = await updateLeadStatusAction(leadId, 'lost', reason)
+      } else {
+        res = await updateLeadStatusAction(leadId, newStatus)
+      }
+
+      if (!res?.success) {
+        toast.error(res?.error || 'Failed to update lead status.')
+        return
+      }
+
+      toast.success(`Lead status updated to ${newStatus.replace('_', ' ').toUpperCase()}.`)
+      router.refresh()
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Failed to update lead status.')
     }
-    router.refresh()
   }
 
   const handleConvert = async (leadId: string) => {
     try {
       const res = await convertLeadToCustomerAction(leadId)
-      if (res.customer_id) {
-        router.push(`/dashboard/customers/${res.customer_id}`)
+      if (!res?.success) {
+        toast.error(res?.error || 'Failed to convert lead to customer.')
+        return
       }
-    } catch (err: any) {
-      alert(err.message)
+      if (res.customer_id) {
+        toast.success('Lead converted into a customer profile.')
+        router.push(`/dashboard/customers/${res.customer_id}`)
+        router.refresh()
+      }
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Failed to convert lead to customer.')
     }
   }
 
@@ -194,8 +213,18 @@ export function LeadsClientWrapper({ leads }: LeadsClientWrapperProps) {
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         onSubmit={async (leadData) => {
-          await createLeadAction(leadData)
+          const res = await createLeadAction(leadData)
+          if (!res?.success) {
+            toast.error(res?.error || 'Failed to create lead record.')
+            return res
+          }
+          toast.success(
+            res.lead?.lead_number
+              ? `Lead ${res.lead.lead_number} created.`
+              : 'Lead enquiry created.'
+          )
           router.refresh()
+          return res
         }}
       />
     </>

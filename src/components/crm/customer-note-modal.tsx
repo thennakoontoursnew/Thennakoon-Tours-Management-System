@@ -1,13 +1,17 @@
 'use client'
 
 import { useState } from 'react'
-import { FileText, X } from 'lucide-react'
+import { FileText, X, AlertTriangle } from 'lucide-react'
 
 interface CustomerNoteModalProps {
   isOpen: boolean
   customerId: string
   onClose: () => void
-  onSubmit: (noteData: { note: string; note_type: string; is_important: boolean }) => Promise<void>
+  onSubmit: (noteData: {
+    note: string
+    note_type: string
+    is_important: boolean
+  }) => Promise<{ success?: boolean; error?: string } | void>
 }
 
 export function CustomerNoteModal({
@@ -17,26 +21,43 @@ export function CustomerNoteModal({
   onSubmit,
 }: CustomerNoteModalProps) {
   const [loading, setLoading] = useState(false)
+  const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [note, setNote] = useState('')
   const [noteType, setNoteType] = useState('general')
   const [isImportant, setIsImportant] = useState(false)
 
   if (!isOpen) return null
 
+  const handleClose = () => {
+    if (loading) return
+    setErrorMsg(null)
+    onClose()
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!note.trim()) return
+    setErrorMsg(null)
+    if (!note.trim()) {
+      setErrorMsg('Please enter note content before saving.')
+      return
+    }
     setLoading(true)
     try {
-      await onSubmit({
-        note,
+      const res = await onSubmit({
+        note: note.trim(),
         note_type: noteType,
         is_important: isImportant,
       })
+      if (res && res.success === false) {
+        setErrorMsg(res.error || 'Failed to save customer note.')
+        return
+      }
       setNote('')
+      setNoteType('general')
+      setIsImportant(false)
       onClose()
-    } catch (err) {
-      console.error(err)
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to save customer note.')
     } finally {
       setLoading(false)
     }
@@ -55,12 +76,18 @@ export function CustomerNoteModal({
               <p className="text-[11px] text-slate-400">Internal operational log — never visible to customer</p>
             </div>
           </div>
-          <button onClick={onClose} className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer">
+          <button type="button" onClick={handleClose} className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer">
             <X size={18} />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-4 text-xs">
+          {errorMsg && (
+            <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/60 text-rose-700 dark:text-rose-300 flex items-start gap-2">
+              <AlertTriangle size={15} className="shrink-0 mt-0.5" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
           <div>
             <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">Note Category / Type</label>
             <select

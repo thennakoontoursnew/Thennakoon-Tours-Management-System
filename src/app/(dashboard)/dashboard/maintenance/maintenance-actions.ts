@@ -219,12 +219,12 @@ export async function createVehicleInspectionAction(inspectionData: VehicleInspe
   }
 
   // Audit Log
-  await supabase.from('document_activity_logs').insert({
-    document_type: 'vehicle',
-    document_id: inspectionData.vehicle_id,
-    action: 'INSPECTION_COMPLETED',
-    change_summary: `Completed ${inspectionData.inspection_type} inspection (${inspNum}): Condition ${inspectionData.overall_condition}`,
-    user_id: user?.id || null,
+  await supabase.rpc('log_audit_action_internal', {
+    p_action: 'INSPECTION_COMPLETED',
+    p_entity_type: 'vehicle',
+    p_entity_id: inspectionData.vehicle_id,
+    p_description: `Completed ${inspectionData.inspection_type} inspection (${inspNum}): Condition ${inspectionData.overall_condition}`,
+    p_metadata: { inspection_id: inspection.id, inspection_number: inspNum, overall_condition: inspectionData.overall_condition },
   })
 
   revalidatePath('/dashboard/fleet')
@@ -383,139 +383,183 @@ export async function reconcilePendingOnboardingVehiclesAction() {
 }
 
 export async function createMaintenanceTaskAction(taskData: MaintenanceTaskInput) {
-  const supabase = await createClient()
+  try {
+    const supabase = await createClient()
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+    const {
+      data: { user },
+      error: authErr,
+    } = await supabase.auth.getUser()
 
-  const taskNum = `MNT-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`
+    if (authErr || !user) {
+      return { success: false, error: 'Your session expired. Please sign in again.' }
+    }
 
-  const { data: task, error } = await supabase
-    .from('maintenance_tasks')
-    .insert({
-      task_number: taskNum,
-      vehicle_id: taskData.vehicle_id,
-      inspection_id: taskData.inspection_id || null,
-      damage_id: taskData.damage_id || null,
-      booking_id: taskData.booking_id || null,
-      task_type: taskData.task_type || 'routine_service',
-      title: taskData.title,
-      description: taskData.description || null,
-      priority: taskData.priority || 'normal',
-      status: 'scheduled',
-      scheduled_date: taskData.scheduled_date || new Date().toISOString().slice(0, 10),
-      scheduled_mileage: taskData.scheduled_mileage || null,
-      provider_name: taskData.provider_name || null,
-      created_by: user?.id || null,
-    })
-    .select()
-    .single()
+    if (!taskData.vehicle_id || !taskData.title?.trim()) {
+      return { success: false, error: 'Vehicle and maintenance task title are required.' }
+    }
 
-  if (error) {
-    throw new Error(`Failed to schedule maintenance task: ${error.message}`)
-  }
+    const taskNum = `MNT-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`
 
-  // Lock vehicle to maintenance status
-  await supabase.from('vehicles').update({ status: 'maintenance' }).eq('id', taskData.vehicle_id)
-
-  // Audit Log
-  await supabase.from('document_activity_logs').insert({
-    document_type: 'vehicle',
-    document_id: taskData.vehicle_id,
-    action: 'MAINTENANCE_SCHEDULED',
-    change_summary: `Scheduled maintenance task ${taskNum}: ${taskData.title}`,
-    user_id: user?.id || null,
-  })
-
-  revalidatePath('/dashboard/maintenance')
-  revalidatePath(`/dashboard/vehicles/${taskData.vehicle_id}`)
-  return { success: true, task_id: task.id }
-}
-
-export async function completeMaintenanceTaskAction(taskId: string, completionData: MaintenanceCompletionInput) {
-  const supabase = await createClient()
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
-
-  const { data: task } = await supabase.from('maintenance_tasks').select('*, vehicle:vehicles(id)').eq('id', taskId).single()
-  if (!task) throw new Error('Task not found.')
-
-  const labour = Number(completionData.labour_cost || 0)
-  const parts = Number(completionData.parts_cost || 0)
-  const other = Number(completionData.other_cost || 0)
-  const totalCost = labour + parts + other
-
-  // Update task to completed
-  await supabase
-    .from('maintenance_tasks')
-    .update({
-      status: 'completed',
-      completion_date: new Date().toISOString().slice(0, 10),
-      completed_mileage: completionData.completed_mileage || null,
-      labour_cost: labour,
-      parts_cost: parts,
-      other_cost: other,
-      total_cost: totalCost,
-      invoice_reference: completionData.invoice_reference || null,
-      notes: completionData.notes || null,
-      next_service_date: completionData.next_service_date || null,
-      next_service_mileage: completionData.next_service_mileage || null,
-    })
-    .eq('id', taskId)
-
-  // Update vehicle mileage if completed_mileage provided
-  if (completionData.completed_mileage) {
-    await supabase.from('vehicles').update({ current_mileage: completionData.completed_mileage }).eq('id', task.vehicle_id)
-  }
-
-  // Restore vehicle status to available if no other active maintenance tasks
-  const { data: activeTasks } = await supabase
-    .from('maintenance_tasks')
-    .select('id')
-    .eq('vehicle_id', task.vehicle_id)
-    .in('status', ['scheduled', 'in_progress'])
-    .neq('id', taskId)
-
-  if (!activeTasks || activeTasks.length === 0) {
-    await supabase.from('vehicles').update({ status: 'available' }).eq('id', task.vehicle_id)
-  }
-
-  // Optionally create expense record in Stage 6 Finance
-  if (completionData.create_expense && totalCost > 0) {
-    const expNum = `EXP-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`
-    const todayStr = new Date().toISOString().slice(0, 10)
-    const { data: expense } = await supabase
-      .from('expenses')
+    const { data: task, error } = await supabase
+      .from('maintenance_tasks')
       .insert({
-        expense_number: expNum,
-        expense_date: todayStr,
-        billing_month: todayStr.slice(0, 7),
-        category: 'maintenance',
-        responsible_party: completionData.responsible_party || 'company',
-        description: `Maintenance repair: ${task.title} (${task.task_number})`,
-        amount: totalCost,
-        payment_method: 'cash',
-        supplier_name: task.provider_name || 'Service Garage',
-        reference_number: completionData.invoice_reference || null,
-        vehicle_id: task.vehicle_id,
-        status: 'approved',
-        created_by: user?.id || null,
+        task_number: taskNum,
+        vehicle_id: taskData.vehicle_id,
+        inspection_id: taskData.inspection_id || null,
+        damage_id: taskData.damage_id || null,
+        booking_id: taskData.booking_id || null,
+        task_type: taskData.task_type || 'routine_service',
+        title: taskData.title.trim(),
+        description: taskData.description?.trim() || null,
+        priority: taskData.priority || 'normal',
+        status: 'scheduled',
+        scheduled_date: taskData.scheduled_date || new Date().toISOString().slice(0, 10),
+        scheduled_mileage: taskData.scheduled_mileage || null,
+        provider_name: taskData.provider_name?.trim() || null,
+        created_by: user.id,
       })
       .select()
       .single()
 
-    if (expense) {
-      await supabase.from('maintenance_tasks').update({ expense_id: expense.id }).eq('id', taskId)
+    if (error || !task) {
+      return {
+        success: false,
+        error: `Failed to schedule maintenance task: ${error?.message || 'Unknown error'}`,
+      }
+    }
+
+    await supabase.from('vehicles').update({ status: 'maintenance' }).eq('id', taskData.vehicle_id)
+
+    await supabase.rpc('log_audit_action_internal', {
+      p_action: 'MAINTENANCE_SCHEDULED',
+      p_entity_type: 'vehicle',
+      p_entity_id: taskData.vehicle_id,
+      p_description: `Scheduled maintenance task ${taskNum}: ${task.title}`,
+      p_metadata: { task_id: task.id, task_number: taskNum },
+    })
+
+    revalidatePath('/dashboard/maintenance')
+    revalidatePath(`/dashboard/vehicles/${taskData.vehicle_id}`)
+    return { success: true, task_id: task.id }
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : 'Failed to schedule maintenance task.',
     }
   }
+}
 
-  revalidatePath('/dashboard/maintenance')
-  revalidatePath('/dashboard/expenses')
-  revalidatePath(`/dashboard/vehicles/${task.vehicle_id}`)
-  return { success: true }
+export async function completeMaintenanceTaskAction(taskId: string, completionData: MaintenanceCompletionInput) {
+  try {
+    const supabase = await createClient()
+
+    const {
+      data: { user },
+      error: authErr,
+    } = await supabase.auth.getUser()
+
+    if (authErr || !user) {
+      return { success: false, error: 'Your session expired. Please sign in again.' }
+    }
+
+    const { data: task, error: fetchErr } = await supabase
+      .from('maintenance_tasks')
+      .select('*, vehicle:vehicles(id)')
+      .eq('id', taskId)
+      .single()
+
+    if (fetchErr || !task) {
+      return { success: false, error: 'Maintenance task not found.' }
+    }
+
+    const labour = Number(completionData.labour_cost || 0)
+    const parts = Number(completionData.parts_cost || 0)
+    const other = Number(completionData.other_cost || 0)
+    const totalCost = labour + parts + other
+
+    const { error: updErr } = await supabase
+      .from('maintenance_tasks')
+      .update({
+        status: 'completed',
+        completion_date: new Date().toISOString().slice(0, 10),
+        completed_mileage: completionData.completed_mileage || null,
+        labour_cost: labour,
+        parts_cost: parts,
+        other_cost: other,
+        total_cost: totalCost,
+        invoice_reference: completionData.invoice_reference || null,
+        notes: completionData.notes || null,
+        next_service_date: completionData.next_service_date || null,
+        next_service_mileage: completionData.next_service_mileage || null,
+      })
+      .eq('id', taskId)
+
+    if (updErr) {
+      return { success: false, error: `Failed to complete task: ${updErr.message}` }
+    }
+
+    if (completionData.completed_mileage) {
+      await supabase.from('vehicles').update({ current_mileage: completionData.completed_mileage }).eq('id', task.vehicle_id)
+    }
+
+    const { data: activeTasks } = await supabase
+      .from('maintenance_tasks')
+      .select('id')
+      .eq('vehicle_id', task.vehicle_id)
+      .in('status', ['scheduled', 'in_progress'])
+      .neq('id', taskId)
+
+    if (!activeTasks || activeTasks.length === 0) {
+      await supabase.from('vehicles').update({ status: 'available' }).eq('id', task.vehicle_id)
+    }
+
+    if (completionData.create_expense && totalCost > 0) {
+      const expNum = `EXP-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`
+      const todayStr = new Date().toISOString().slice(0, 10)
+      const { data: expense } = await supabase
+        .from('expenses')
+        .insert({
+          expense_number: expNum,
+          expense_date: todayStr,
+          billing_month: todayStr.slice(0, 7),
+          category: 'maintenance',
+          responsible_party: completionData.responsible_party || 'company',
+          description: `Maintenance repair: ${task.title} (${task.task_number})`,
+          amount: totalCost,
+          payment_method: 'cash',
+          supplier_name: task.provider_name || 'Service Garage',
+          reference_number: completionData.invoice_reference || null,
+          vehicle_id: task.vehicle_id,
+          status: 'approved',
+          created_by: user.id,
+        })
+        .select()
+        .single()
+
+      if (expense) {
+        await supabase.from('maintenance_tasks').update({ expense_id: expense.id }).eq('id', taskId)
+      }
+    }
+
+    await supabase.rpc('log_audit_action_internal', {
+      p_action: 'MAINTENANCE_COMPLETED',
+      p_entity_type: 'vehicle',
+      p_entity_id: task.vehicle_id,
+      p_description: `Completed maintenance task ${task.task_number}: ${task.title} (LKR ${totalCost.toLocaleString()})`,
+      p_metadata: { task_id: taskId, total_cost: totalCost },
+    })
+
+    revalidatePath('/dashboard/maintenance')
+    revalidatePath('/dashboard/expenses')
+    revalidatePath(`/dashboard/vehicles/${task.vehicle_id}`)
+    return { success: true }
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : 'Failed to complete maintenance task.',
+    }
+  }
 }
 
 export interface OnboardingInspectionInput {
@@ -759,12 +803,12 @@ export async function recordVehicleOnboardingInspectionAction(onboardingData: On
   }
 
   // 5. Audit Logging
-  await supabase.from('document_activity_logs').insert({
-    document_type: 'vehicle',
-    document_id: newVehicle.id,
-    action: 'ONBOARDING_INSPECTION_COMPLETED',
-    change_summary: `Onboarding inspection (${inspNum}) completed for ${newVehicle.registration_number}: Result=${onboardingData.overall_condition.toUpperCase()}, Status=${finalStatus}`,
-    user_id: user?.id || null,
+  await supabase.rpc('log_audit_action_internal', {
+    p_action: 'ONBOARDING_INSPECTION_COMPLETED',
+    p_entity_type: 'vehicle',
+    p_entity_id: newVehicle.id,
+    p_description: `Onboarding inspection (${inspNum}) completed for ${newVehicle.registration_number}: Result=${onboardingData.overall_condition.toUpperCase()}, Status=${finalStatus}`,
+    p_metadata: { inspection_id: inspection.id, inspection_number: inspNum, status: finalStatus },
   })
 
   revalidatePath('/dashboard/fleet')
@@ -898,12 +942,12 @@ export async function resolveOnboardingManagementDecisionAction(input: Managemen
   }
 
   // Audit Log
-  await supabase.from('document_activity_logs').insert({
-    document_type: 'vehicle',
-    document_id: vehicleId,
-    action: 'MANAGEMENT_ONBOARDING_DECISION',
-    change_summary: `Management decision [${decision.toUpperCase()}] for ${vehicle.registration_number}: Status=${finalStatus}, Holding=${finalHoldingType}, Agreed Rate=LKR ${agreedPayoutRate || 0}`,
-    user_id: user?.id || null,
+  await supabase.rpc('log_audit_action_internal', {
+    p_action: 'MANAGEMENT_ONBOARDING_DECISION',
+    p_entity_type: 'vehicle',
+    p_entity_id: vehicleId,
+    p_description: `Management decision [${decision.toUpperCase()}] for ${vehicle.registration_number}: Status=${finalStatus}, Holding=${finalHoldingType}, Agreed Rate=LKR ${agreedPayoutRate || 0}`,
+    p_metadata: { decision, status: finalStatus, holding_type: finalHoldingType },
   })
 
   revalidatePath('/dashboard/fleet')

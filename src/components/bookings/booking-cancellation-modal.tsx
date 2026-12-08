@@ -7,7 +7,7 @@ interface BookingCancellationModalProps {
   isOpen: boolean
   isNoShow?: boolean
   onClose: () => void
-  onSubmit: (reason: string, notes: string) => Promise<void>
+  onSubmit: (reason: string, notes: string) => Promise<{ success?: boolean; error?: string } | void>
 }
 
 export function BookingCancellationModal({
@@ -17,6 +17,7 @@ export function BookingCancellationModal({
   onSubmit,
 }: BookingCancellationModalProps) {
   const [loading, setLoading] = useState(false)
+  const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [reason, setReason] = useState('Customer Request')
   const [customReason, setCustomReason] = useState('')
   const [notes, setNotes] = useState('')
@@ -35,20 +36,33 @@ export function BookingCancellationModal({
         'Other',
       ]
 
+  const handleClose = () => {
+    if (loading) return
+    setErrorMsg(null)
+    onClose()
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    setErrorMsg(null)
     const finalReason = reason === 'Other' ? customReason : reason
     if (!finalReason.trim()) {
-      alert('Please specify a reason.')
+      setErrorMsg('Please specify a reason.')
       return
     }
 
     setLoading(true)
     try {
-      await onSubmit(finalReason, notes)
+      const res = await onSubmit(finalReason.trim(), notes.trim())
+      if (res && res.success === false) {
+        setErrorMsg(res.error || 'Failed to update booking status.')
+        return
+      }
+      setCustomReason('')
+      setNotes('')
       onClose()
-    } catch (err) {
-      console.error(err)
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to update booking status.')
     } finally {
       setLoading(false)
     }
@@ -72,13 +86,19 @@ export function BookingCancellationModal({
               </p>
             </div>
           </div>
-          <button onClick={onClose} className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer">
+          <button type="button" onClick={handleClose} className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer">
             <X size={18} />
           </button>
         </div>
 
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="p-6 space-y-4 text-xs">
+          {errorMsg && (
+            <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/60 text-rose-700 dark:text-rose-300 flex items-start gap-2">
+              <AlertTriangle size={15} className="shrink-0 mt-0.5" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
           <div>
             <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
               Reason for {isNoShow ? 'No Show' : 'Cancellation'}

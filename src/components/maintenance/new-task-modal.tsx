@@ -1,17 +1,18 @@
 'use client'
 
 import { useState } from 'react'
-import { Wrench, X } from 'lucide-react'
+import { Wrench, X, AlertTriangle } from 'lucide-react'
 
 interface NewTaskModalProps {
   isOpen: boolean
-  vehicles: any[]
+  vehicles: { id: string; vehicle_name: string; registration_number: string; vehicle_code?: string }[]
   onClose: () => void
-  onSubmit: (taskData: any) => Promise<void>
+  onSubmit: (taskData: Record<string, unknown>) => Promise<{ success?: boolean; error?: string } | void>
 }
 
 export function NewTaskModal({ isOpen, vehicles, onClose, onSubmit }: NewTaskModalProps) {
   const [loading, setLoading] = useState(false)
+  const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [vehicleId, setVehicleId] = useState(vehicles[0]?.id || '')
   const [taskType, setTaskType] = useState('routine_service')
   const [title, setTitle] = useState('')
@@ -23,25 +24,43 @@ export function NewTaskModal({ isOpen, vehicles, onClose, onSubmit }: NewTaskMod
 
   if (!isOpen) return null
 
+  const handleClose = () => {
+    if (loading) return
+    setErrorMsg(null)
+    onClose()
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!vehicleId || !title.trim()) return
+    setErrorMsg(null)
+    if (!vehicleId || !title.trim()) {
+      setErrorMsg('Please select a vehicle and enter a task title.')
+      return
+    }
 
     setLoading(true)
     try {
-      await onSubmit({
+      const res = await onSubmit({
         vehicle_id: vehicleId,
         task_type: taskType,
-        title,
-        description: description || undefined,
+        title: title.trim(),
+        description: description.trim() || undefined,
         priority,
         scheduled_date: scheduledDate,
         scheduled_mileage: scheduledMileage ? Number(scheduledMileage) : undefined,
-        provider_name: providerName || undefined,
+        provider_name: providerName.trim() || undefined,
       })
+      if (res && res.success === false) {
+        setErrorMsg(res.error || 'Failed to schedule maintenance task.')
+        return
+      }
+      setTitle('')
+      setDescription('')
+      setScheduledMileage('')
+      setProviderName('')
       onClose()
-    } catch (err: any) {
-      alert(err.message)
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to schedule maintenance task.')
     } finally {
       setLoading(false)
     }
@@ -60,12 +79,18 @@ export function NewTaskModal({ isOpen, vehicles, onClose, onSubmit }: NewTaskMod
               <p className="text-[11px] text-slate-400">Lock vehicle to maintenance status for service or repairs</p>
             </div>
           </div>
-          <button onClick={onClose} className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer">
+          <button type="button" onClick={handleClose} className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer">
             <X size={18} />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-4 text-xs">
+          {errorMsg && (
+            <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/60 text-rose-700 dark:text-rose-300 flex items-start gap-2">
+              <AlertTriangle size={15} className="shrink-0 mt-0.5" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
           <div>
             <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">Select Vehicle <span className="text-rose-500">*</span></label>
             <select

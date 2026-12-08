@@ -1,7 +1,9 @@
 'use client'
 
 import { useState } from 'react'
-import { Plus } from 'lucide-react'
+import { useRouter } from 'next/navigation'
+import { Plus, AlertTriangle } from 'lucide-react'
+import { toast } from '@/components/ui/app-toast'
 import { addBookingExtraChargeAction } from '@/app/(dashboard)/dashboard/bookings/[id]/booking-actions'
 
 interface BookingCharge {
@@ -17,12 +19,14 @@ interface BookingCharge {
 interface ExtraChargesSectionProps {
   bookingId: string
   charges: BookingCharge[]
-  onAddCharge?: (newCharge: Record<string, unknown>) => Promise<void>
+  onAddCharge?: (newCharge: Record<string, unknown>) => Promise<{ success?: boolean; error?: string } | void>
 }
 
 export function ExtraChargesSection({ bookingId, charges, onAddCharge }: ExtraChargesSectionProps) {
+  const router = useRouter()
   const [isAdding, setIsAdding] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [chargeType, setChargeType] = useState('fuel_shortage')
   const [description, setDescription] = useState('')
   const [quantity, setQuantity] = useState(1)
@@ -33,8 +37,9 @@ export function ExtraChargesSection({ bookingId, charges, onAddCharge }: ExtraCh
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault()
+    setErrorMsg(null)
     if (!description.trim()) {
-      alert('Description is required.')
+      setErrorMsg('Description is required.')
       return
     }
 
@@ -42,21 +47,30 @@ export function ExtraChargesSection({ bookingId, charges, onAddCharge }: ExtraCh
     try {
       const chargePayload = {
         charge_type: chargeType,
-        description,
+        description: description.trim(),
         quantity,
         unit_amount: unitAmount,
         amount: quantity * unitAmount,
         status: 'pending',
       }
-      if (onAddCharge) {
-        await onAddCharge(chargePayload)
-      } else {
-        await addBookingExtraChargeAction(bookingId, chargePayload)
+      const res = onAddCharge
+        ? await onAddCharge(chargePayload)
+        : await addBookingExtraChargeAction(bookingId, chargePayload)
+
+      if (res && res.success === false) {
+        setErrorMsg(res.error || 'Failed to add extra charge.')
+        toast.error(res.error || 'Failed to add extra charge.')
+        return
       }
+
+      toast.success('Extra booking charge recorded.')
       setDescription('')
       setIsAdding(false)
-    } catch (err) {
-      console.error(err)
+      router.refresh()
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to add extra charge.'
+      setErrorMsg(msg)
+      toast.error(msg)
     } finally {
       setLoading(false)
     }
@@ -89,6 +103,12 @@ export function ExtraChargesSection({ bookingId, charges, onAddCharge }: ExtraCh
       {/* Add Charge Form Inline */}
       {isAdding && (
         <form onSubmit={handleAdd} className="p-4 rounded-xl bg-slate-50 dark:bg-slate-850 border border-slate-200 dark:border-slate-700 space-y-3 text-xs">
+          {errorMsg && (
+            <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/60 text-rose-700 dark:text-rose-300 flex items-start gap-2">
+              <AlertTriangle size={14} className="shrink-0 mt-0.5" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Charge Type</label>

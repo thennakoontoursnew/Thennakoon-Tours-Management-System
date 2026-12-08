@@ -6,11 +6,12 @@ import { CheckCircle2, X, AlertTriangle } from 'lucide-react'
 interface VehicleReadyModalProps {
   isOpen: boolean
   onClose: () => void
-  onSubmit: (handoverData: any) => Promise<void>
+  onSubmit: (handoverData: Record<string, unknown>) => Promise<{ success?: boolean; error?: string } | void>
 }
 
 export function VehicleReadyModal({ isOpen, onClose, onSubmit }: VehicleReadyModalProps) {
   const [loading, setLoading] = useState(false)
+  const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [formData, setFormData] = useState({
     cleanliness_checked: true,
     documents_checked: true,
@@ -26,14 +27,25 @@ export function VehicleReadyModal({ isOpen, onClose, onSubmit }: VehicleReadyMod
 
   if (!isOpen) return null
 
+  const handleClose = () => {
+    if (loading) return
+    setErrorMsg(null)
+    onClose()
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    setErrorMsg(null)
     setLoading(true)
     try {
-      await onSubmit(formData)
+      const res = await onSubmit(formData)
+      if (res && res.success === false) {
+        setErrorMsg(res.error || 'Failed to mark vehicle ready.')
+        return
+      }
       onClose()
-    } catch (err) {
-      console.error(err)
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to mark vehicle ready.')
     } finally {
       setLoading(false)
     }
@@ -53,13 +65,19 @@ export function VehicleReadyModal({ isOpen, onClose, onSubmit }: VehicleReadyMod
               <p className="text-[11px] text-slate-400">Pre-handover verification for booking</p>
             </div>
           </div>
-          <button onClick={onClose} className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer">
+          <button type="button" onClick={handleClose} className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer">
             <X size={18} />
           </button>
         </div>
 
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="p-6 space-y-4 text-xs">
+          {errorMsg && (
+            <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/60 text-rose-700 dark:text-rose-300 flex items-start gap-2">
+              <AlertTriangle size={15} className="shrink-0 mt-0.5" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <label className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-100 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-850 cursor-pointer">
               <input

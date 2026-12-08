@@ -179,11 +179,14 @@ export function InvoiceQuickModalsHost({
             reference_number,
             notes
           )
+          if (!res?.success) {
+            throw new Error(res?.error || 'Failed to record invoice payment.')
+          }
           return {
-            paymentId: res.payment_id,
-            paymentNumber: res.payment_number,
-            receiptId: res.receipt_id,
-            receiptNumber: res.receipt_number,
+            paymentId: res.payment_id ?? undefined,
+            paymentNumber: res.payment_number ?? undefined,
+            receiptId: res.receipt_id ?? undefined,
+            receiptNumber: res.receipt_number ?? undefined,
           }
         }}
       />

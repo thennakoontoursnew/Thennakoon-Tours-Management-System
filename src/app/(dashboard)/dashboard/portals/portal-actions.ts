@@ -157,12 +157,12 @@ export async function createCustomerPortalLeadAction(input: {
 
   if (lead?.id) {
     try {
-      await supabase.from('document_activity_logs').insert({
-        document_type: 'lead',
-        document_id: lead.id,
-        action: 'PORTAL_LEAD_CREATED',
-        change_summary: `Customer Portal ${labelType} ${lead.lead_number} submitted by ${lead.prospect_name}`,
-        user_id: user?.id || null,
+      await supabase.rpc('log_audit_action_internal', {
+        p_action: 'PORTAL_LEAD_CREATED',
+        p_entity_type: 'crm_lead',
+        p_entity_id: lead.id,
+        p_description: `Customer Portal ${labelType} ${lead.lead_number} submitted by ${lead.prospect_name}`,
+        p_metadata: { lead_number: lead.lead_number, enquiry_type: labelType },
       })
     } catch (_) {}
   }

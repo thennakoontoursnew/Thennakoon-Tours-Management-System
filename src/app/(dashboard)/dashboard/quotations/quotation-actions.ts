@@ -62,20 +62,25 @@ export async function createQuotation(values: QuotationInput) {
     const grandTotal = taxableAmount + taxAmount + Number(headerData.refundable_deposit || 0)
 
     const year = new Date().getFullYear()
-    const { data: maxQt } = await supabase
+    const prefix = `QT-${year}-`
+    const { data: qtRows } = await supabase
       .from('quotations')
       .select('quotation_number')
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle()
+      .ilike('quotation_number', `${prefix}%`)
+      .order('quotation_number', { ascending: false })
+      .limit(10)
 
     let nextSeq = 1
-    if (maxQt?.quotation_number) {
-      const parts = maxQt.quotation_number.split('-')
-      const lastSeq = parseInt(parts[parts.length - 1], 10)
-      if (!isNaN(lastSeq)) nextSeq = lastSeq + 1
+    for (const row of qtRows || []) {
+      const m = String(row.quotation_number || '').match(/^QT-\d{4}-(\d+)$/i)
+      if (m) {
+        const parsedSeq = parseInt(m[1], 10)
+        if (Number.isFinite(parsedSeq) && parsedSeq >= nextSeq) {
+          nextSeq = parsedSeq + 1
+        }
+      }
     }
-    const quotationNumber = `QT-${year}-${String(nextSeq).padStart(6, '0')}`
+    const quotationNumber = `${prefix}${String(nextSeq).padStart(6, '0')}`
 
     const sanitizedHeader = sanitizePayload(headerData)
     const payload = {
@@ -102,11 +107,24 @@ export async function createQuotation(values: QuotationInput) {
       terms_and_conditions_snapshot: normalizeNewlines(headerData.terms_and_conditions_snapshot),
     }
 
-    const { data: quotation, error: insertError } = await supabase
+    let { data: quotation, error: insertError } = await supabase
       .from('quotations')
       .insert(payload)
       .select()
       .single()
+
+    if (insertError && insertError.code === '23505') {
+      const retry = await supabase
+        .from('quotations')
+        .insert({
+          ...payload,
+          quotation_number: `${prefix}${String(Date.now()).slice(-6)}`,
+        })
+        .select()
+        .single()
+      quotation = retry.data
+      insertError = retry.error
+    }
 
     if (insertError || !quotation) {
       return { success: false, error: insertError?.message || 'Failed to create quotation record.' }

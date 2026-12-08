@@ -12,34 +12,42 @@ interface QuickCustomerInput {
   address?: string | null
 }
 
+async function generateNextCustomerCode(supabase: any): Promise<string> {
+  const { data: rows } = await supabase
+    .from('customers')
+    .select('customer_code')
+    .ilike('customer_code', 'CUS-%')
+    .order('customer_code', { ascending: false })
+    .limit(10)
+
+  let maxNum = 1000
+  for (const row of rows || []) {
+    const match = String(row.customer_code || '').match(/^CUS-(\d+)$/i)
+    if (match) {
+      const parsed = parseInt(match[1], 10)
+      if (Number.isFinite(parsed) && parsed > maxNum) {
+        maxNum = parsed
+      }
+    }
+  }
+  return `CUS-${String(maxNum + 1).padStart(6, '0')}`
+}
+
 export async function createQuickCustomer(input: QuickCustomerInput) {
   try {
     const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
+    const {
+      data: { user },
+    } = await supabase.auth.getUser()
     if (!user) return { success: false, error: 'Not authenticated.' }
 
     if (!input.full_name?.trim()) return { success: false, error: 'Customer name is required.' }
     if (!input.mobile?.trim()) return { success: false, error: 'Mobile phone number is required.' }
 
-    // Generate Customer Code (e.g., CUS-001004)
-    const { data: maxCust } = await supabase
-      .from('customers')
-      .select('customer_code')
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle()
-
-    let nextNum = 1001
-    if (maxCust?.customer_code) {
-      const match = maxCust.customer_code.match(/\d+/)
-      if (match) nextNum = parseInt(match[0], 10) + 1
-    }
-    const customerCode = `CUS-${String(nextNum).padStart(6, '0')}`
-
+    const customerCode = await generateNextCustomerCode(supabase)
     const addressVal = input.address?.trim() || null
 
-    const payload = {
-      customer_code: customerCode,
+    const basePayload = {
       full_name: input.full_name.trim(),
       mobile: input.mobile.trim(),
       nic: input.nic?.trim() || null,
@@ -52,21 +60,45 @@ export async function createQuickCustomer(input: QuickCustomerInput) {
       is_archived: false,
     }
 
-    const { data: newCust, error } = await supabase
+    let { data: newCust, error } = await supabase
       .from('customers')
-      .insert(payload)
+      .insert({ ...basePayload, customer_code: customerCode })
       .select()
       .single()
+
+    if (error && error.code === '23505') {
+      const retry = await supabase
+        .from('customers')
+        .insert({
+          ...basePayload,
+          customer_code: `CUS-${String(Date.now()).slice(-6)}`,
+        })
+        .select()
+        .single()
+      newCust = retry.data
+      error = retry.error
+    }
 
     if (error || !newCust) {
       return { success: false, error: error?.message || 'Failed to create customer record.' }
     }
 
+    await supabase.rpc('log_audit_action_internal', {
+      p_action: 'CUSTOMER_CREATED',
+      p_entity_type: 'customer',
+      p_entity_id: newCust.id,
+      p_description: `Quick-created customer ${newCust.customer_code} (${newCust.full_name})`,
+      p_metadata: { customer_code: newCust.customer_code },
+    })
+
     revalidatePath('/dashboard/customers')
     revalidatePath('/dashboard/quotations/new')
 
     return { success: true, customer: newCust }
-  } catch (err: any) {
-    return { success: false, error: err.message || 'Unexpected error creating customer.' }
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : 'Unexpected error creating customer.',
+    }
   }
 }

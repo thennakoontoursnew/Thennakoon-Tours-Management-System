@@ -60,7 +60,11 @@ export function ExpensesClientWrapper({
   const handleApproveVoucher = async (expenseId: string) => {
     setApprovingId(expenseId)
     try {
-      await approveExpenseVoucherAction(expenseId)
+      const res = await approveExpenseVoucherAction(expenseId)
+      if (!res?.success) {
+        toast.error(res?.error || 'Failed to approve voucher.')
+        return
+      }
       toast.success('Expense voucher approved.')
       router.refresh()
     } catch (err: unknown) {
@@ -305,14 +309,17 @@ export function ExpensesClientWrapper({
         }}
         onSubmit={async (expenseData) => {
           if (editingExpense && editingExpense.id) {
-            await updateExpenseAction(String(editingExpense.id), expenseData)
+            const res = await updateExpenseAction(String(editingExpense.id), expenseData)
+            if (!res?.success) return res
             toast.success('Expense / voucher updated successfully.')
           } else {
-            await createExpenseAction(expenseData)
+            const res = await createExpenseAction(expenseData)
+            if (!res?.success) return res
             toast.success('Expense / voucher recorded successfully.')
           }
           setEditingExpense(null)
           router.refresh()
+          return { success: true }
         }}
       />
     </>

@@ -10,303 +10,388 @@ export async function recordInvoicePaymentAction(
   paymentMethod: string,
   referenceNumber?: string,
   notes?: string
-) {
-  const supabase = await createClient()
-  const { data: invoice } = await supabase
-    .from('invoices')
-    .select('id, invoice_number, customer_id, booking_id, currency, exchange_rate')
-    .eq('id', invoiceId)
-    .single()
+): Promise<{
+  success: boolean
+  error?: string
+  payment_id?: string
+  payment_number?: string
+  receipt_id?: string
+  receipt_number?: string
+}> {
+  try {
+    const supabase = await createClient()
+    const { data: invoice } = await supabase
+      .from('invoices')
+      .select('id, invoice_number, customer_id, booking_id, currency, exchange_rate')
+      .eq('id', invoiceId)
+      .single()
 
-  if (!invoice) {
-    throw new Error('Invoice record not found.')
-  }
+    if (!invoice) {
+      return { success: false, error: 'Invoice record not found.' }
+    }
 
-  const validMethods = ['cash', 'bank_transfer', 'card', 'online', 'cheque', 'other'] as const
-  const method = validMethods.includes(paymentMethod as (typeof validMethods)[number])
-    ? (paymentMethod as (typeof validMethods)[number])
-    : 'other'
+    const validMethods = ['cash', 'bank_transfer', 'card', 'online', 'cheque', 'other'] as const
+    const method = validMethods.includes(paymentMethod as (typeof validMethods)[number])
+      ? (paymentMethod as (typeof validMethods)[number])
+      : 'other'
 
-  const result = await recordPaymentAction({
-    invoice_id: invoiceId,
-    booking_id: invoice.booking_id || null,
-    customer_id: invoice.customer_id,
-    payment_for: 'invoice',
-    allocation_label: `Invoice ${invoice.invoice_number}`,
-    payment_date: new Date().toISOString().slice(0, 10),
-    amount,
-    currency: invoice.currency || 'LKR',
-    exchange_rate: Number(invoice.exchange_rate || 1.0) || 1.0,
-    payment_method: method,
-    reference_number: referenceNumber || null,
-    notes: notes || null,
-    status: 'completed',
-  })
+    const result = await recordPaymentAction({
+      invoice_id: invoiceId,
+      booking_id: invoice.booking_id || null,
+      customer_id: invoice.customer_id,
+      payment_for: 'invoice',
+      allocation_label: `Invoice ${invoice.invoice_number}`,
+      payment_date: new Date().toISOString().slice(0, 10),
+      amount,
+      currency: invoice.currency || 'LKR',
+      exchange_rate: Number(invoice.exchange_rate || 1.0) || 1.0,
+      payment_method: method,
+      reference_number: referenceNumber || null,
+      notes: notes || null,
+      status: 'completed',
+    })
 
-  if (!result.success) {
-    throw new Error(result.error || 'Failed to record invoice payment.')
-  }
+    if (!result.success) {
+      return { success: false, error: result.error || 'Failed to record invoice payment.' }
+    }
 
-  return {
-    success: true,
-    payment_id: result.paymentId,
-    payment_number: result.paymentNumber,
-    receipt_id: result.receiptId,
-    receipt_number: result.receiptNumber,
+    return {
+      success: true,
+      payment_id: result.paymentId ?? undefined,
+      payment_number: result.paymentNumber ?? undefined,
+      receipt_id: result.receiptId ?? undefined,
+      receipt_number: result.receiptNumber ?? undefined,
+    }
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : 'Failed to record invoice payment.',
+    }
   }
 }
 
 export async function updateDraftInvoiceNumberAction(invoiceId: string, newInvoiceNumber: string) {
-  const supabase = await createClient()
+  try {
+    const supabase = await createClient()
+    const {
+      data: { user },
+      error: authErr,
+    } = await supabase.auth.getUser()
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+    if (authErr || !user) {
+      return { success: false, error: 'Your session expired. Please sign in again.' }
+    }
 
-  const trimmedNum = newInvoiceNumber.trim().toUpperCase()
+    const trimmedNum = newInvoiceNumber.trim().toUpperCase()
+    if (!trimmedNum) {
+      return { success: false, error: 'Invoice number cannot be empty.' }
+    }
 
-  // Fetch invoice to verify draft status
-  const { data: inv } = await supabase.from('invoices').select('status, invoice_number').eq('id', invoiceId).single()
-  if (!inv) throw new Error('Invoice not found.')
+    const { data: inv } = await supabase.from('invoices').select('status, invoice_number').eq('id', invoiceId).single()
+    if (!inv) return { success: false, error: 'Invoice not found.' }
 
-  if (inv.status !== 'draft') {
-    throw new Error('Only DRAFT invoices allow manual invoice number editing.')
+    if (inv.status !== 'draft') {
+      return { success: false, error: 'Only DRAFT invoices allow manual invoice number editing.' }
+    }
+
+    const { data: existing } = await supabase
+      .from('invoices')
+      .select('id')
+      .eq('invoice_number', trimmedNum)
+      .neq('id', invoiceId)
+      .maybeSingle()
+
+    if (existing) {
+      return {
+        success: false,
+        error: `Invoice number [${trimmedNum}] is already in use by another invoice. Duplicate invoice numbers are not allowed.`,
+      }
+    }
+
+    const { error: updErr } = await supabase
+      .from('invoices')
+      .update({ invoice_number: trimmedNum })
+      .eq('id', invoiceId)
+
+    if (updErr) {
+      return { success: false, error: `Failed to update draft invoice number: ${updErr.message}` }
+    }
+
+    await supabase.from('document_activity_logs').insert({
+      document_type: 'invoice',
+      document_id: invoiceId,
+      action: 'INVOICE_NUMBER_EDITED',
+      change_summary: `Updated draft invoice number from ${inv.invoice_number} to ${trimmedNum}`,
+      user_id: user.id,
+    })
+
+    revalidatePath(`/dashboard/invoices/${invoiceId}`)
+    revalidatePath('/dashboard/invoices')
+    return { success: true }
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : 'Failed to update draft invoice number.',
+    }
   }
-
-  // Check collision
-  const { data: existing } = await supabase.from('invoices').select('id').eq('invoice_number', trimmedNum).neq('id', invoiceId).maybeSingle()
-  if (existing) {
-    throw new Error(`Invoice number [${trimmedNum}] is already in use by another invoice. Duplicate invoice numbers are not allowed.`)
-  }
-
-  // Update
-  await supabase.from('invoices').update({ invoice_number: trimmedNum }).eq('id', invoiceId)
-
-  // Audit log
-  await supabase.from('document_activity_logs').insert({
-    document_type: 'invoice',
-    document_id: invoiceId,
-    action: 'INVOICE_NUMBER_EDITED',
-    change_summary: `Updated draft invoice number from ${inv.invoice_number} to ${trimmedNum}`,
-    user_id: user?.id || null,
-  })
-
-  revalidatePath(`/dashboard/invoices/${invoiceId}`)
-  revalidatePath('/dashboard/invoices')
-  return { success: true }
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function createExpenseAction(expenseData: Record<string, any>) {
-  const supabase = await createClient()
+  try {
+    const supabase = await createClient()
+    const {
+      data: { user },
+      error: authErr,
+    } = await supabase.auth.getUser()
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+    if (authErr || !user) {
+      return { success: false, error: 'Your session expired. Please sign in again.' }
+    }
 
-  const expenseNum = `EXP-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`
-  const resolvedDate = expenseData.expense_date || new Date().toISOString().slice(0, 10)
-  const resolvedBillingMonth = expenseData.billing_month || String(resolvedDate).slice(0, 7)
-  const resolvedResponsibleParty = ['company', 'owner', 'customer'].includes(String(expenseData.responsible_party))
-    ? String(expenseData.responsible_party)
-    : 'company'
-  const settledIds: string[] = Array.isArray(expenseData.settled_deduction_expense_ids)
-    ? expenseData.settled_deduction_expense_ids.map(String).filter(Boolean)
-    : []
+    const numericAmount = Number(expenseData.amount)
+    if (!expenseData.description?.trim() || !Number.isFinite(numericAmount)) {
+      return { success: false, error: 'Description and valid numeric amount are required.' }
+    }
 
-  const { data: expense, error } = await supabase
-    .from('expenses')
-    .insert({
-      expense_number: expenseNum,
-      expense_date: resolvedDate,
-      billing_month: resolvedBillingMonth,
-      category: expenseData.category,
-      responsible_party: resolvedResponsibleParty,
-      description: expenseData.description,
-      amount: expenseData.amount,
-      payment_method: expenseData.payment_method || 'cash',
-      supplier_name: expenseData.supplier_name || null,
-      reference_number: expenseData.reference_number || null,
-      vehicle_id: expenseData.vehicle_id || null,
-      driver_id: expenseData.driver_id || null,
-      booking_id: expenseData.booking_id || null,
-      receipt_url: expenseData.receipt_url || null,
-      voucher_number: expenseData.voucher_number || expenseNum,
-      bill_name: expenseData.bill_name || null,
-      customer_name: expenseData.customer_name || null,
-      customer_phone: expenseData.customer_phone || null,
-      owner_address: expenseData.owner_address || null,
-      account_name: expenseData.account_name || null,
-      account_number: expenseData.account_number || null,
-      bank_name: expenseData.bank_name || null,
-      branch_name: expenseData.branch_name || null,
-      rental_period: expenseData.rental_period || null,
-      add_payments_breakdown: expenseData.add_payments_breakdown || null,
-      deduction_breakdown: expenseData.deduction_breakdown || null,
-      settled_deduction_expense_ids: settledIds,
-      net_balance: expenseData.net_balance !== undefined && expenseData.net_balance !== null ? Number(expenseData.net_balance) : Number(expenseData.amount),
-      remark: expenseData.remark || null,
-      special_notice: expenseData.special_notice || null,
-      prepared_by: expenseData.prepared_by || null,
-      approved_by: expenseData.approved_by || null,
-      status: expenseData.approved_by ? 'approved' : 'pending',
-      created_by: user?.id || null,
-    })
-    .select()
-    .single()
+    const expenseNum = `EXP-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`
+    const resolvedDate = expenseData.expense_date || new Date().toISOString().slice(0, 10)
+    const resolvedBillingMonth = expenseData.billing_month || String(resolvedDate).slice(0, 7)
+    const resolvedResponsibleParty = ['company', 'owner', 'customer'].includes(String(expenseData.responsible_party))
+      ? String(expenseData.responsible_party)
+      : 'company'
+    const settledIds: string[] = Array.isArray(expenseData.settled_deduction_expense_ids)
+      ? expenseData.settled_deduction_expense_ids.map(String).filter(Boolean)
+      : []
 
-  if (error) {
-    throw new Error(`Failed to record expense: ${error.message}`)
-  }
-
-  if (
-    expense &&
-    ['owner_statement', 'owner_payout'].includes(String(expenseData.category)) &&
-    settledIds.length > 0
-  ) {
-    await supabase
+    const { data: expense, error } = await supabase
       .from('expenses')
-      .update({ settled_in_voucher_id: expense.id })
-      .in('id', settledIds)
+      .insert({
+        expense_number: expenseNum,
+        expense_date: resolvedDate,
+        billing_month: resolvedBillingMonth,
+        category: expenseData.category || 'other',
+        responsible_party: resolvedResponsibleParty,
+        description: String(expenseData.description).trim(),
+        amount: numericAmount,
+        payment_method: expenseData.payment_method || 'cash',
+        supplier_name: expenseData.supplier_name || null,
+        reference_number: expenseData.reference_number || null,
+        vehicle_id: expenseData.vehicle_id || null,
+        driver_id: expenseData.driver_id || null,
+        booking_id: expenseData.booking_id || null,
+        receipt_url: expenseData.receipt_url || null,
+        voucher_number: expenseData.voucher_number || expenseNum,
+        bill_name: expenseData.bill_name || null,
+        customer_name: expenseData.customer_name || null,
+        customer_phone: expenseData.customer_phone || null,
+        owner_address: expenseData.owner_address || null,
+        account_name: expenseData.account_name || null,
+        account_number: expenseData.account_number || null,
+        bank_name: expenseData.bank_name || null,
+        branch_name: expenseData.branch_name || null,
+        rental_period: expenseData.rental_period || null,
+        add_payments_breakdown: expenseData.add_payments_breakdown || null,
+        deduction_breakdown: expenseData.deduction_breakdown || null,
+        settled_deduction_expense_ids: settledIds,
+        net_balance:
+          expenseData.net_balance !== undefined && expenseData.net_balance !== null
+            ? Number(expenseData.net_balance)
+            : numericAmount,
+        remark: expenseData.remark || null,
+        special_notice: expenseData.special_notice || null,
+        prepared_by: expenseData.prepared_by || null,
+        approved_by: expenseData.approved_by || null,
+        status: expenseData.approved_by && expenseData.approved_by !== 'Pending Approval' ? 'approved' : 'pending',
+        created_by: user.id,
+      })
+      .select()
+      .single()
+
+    if (error || !expense) {
+      return { success: false, error: `Failed to record expense: ${error?.message || 'Unknown error'}` }
+    }
+
+    if (
+      ['owner_statement', 'owner_payout'].includes(String(expenseData.category)) &&
+      settledIds.length > 0
+    ) {
+      await supabase
+        .from('expenses')
+        .update({ settled_in_voucher_id: expense.id })
+        .in('id', settledIds)
+    }
+
+    await supabase.rpc('log_audit_action_internal', {
+      p_action: 'EXPENSE_CREATED',
+      p_entity_type: 'expense',
+      p_entity_id: expense.id,
+      p_description: `Recorded expense ${expenseNum} (LKR ${numericAmount.toLocaleString()}) - ${expenseData.category}`,
+      p_metadata: { expense_number: expenseNum, amount: numericAmount, category: expenseData.category },
+    })
+
+    revalidatePath('/dashboard/expenses')
+    revalidatePath('/dashboard/reports/earnings')
+    return { success: true, data: expense }
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : 'Failed to record expense.',
+    }
   }
-
-  // Audit log
-  await supabase.from('document_activity_logs').insert({
-    document_type: 'expense',
-    document_id: expense.id,
-    action: 'EXPENSE_CREATED',
-    change_summary: `Recorded expense ${expenseNum} (LKR ${expenseData.amount.toLocaleString()}) - ${expenseData.category}`,
-    user_id: user?.id || null,
-  })
-
-  revalidatePath('/dashboard/expenses')
-  revalidatePath('/dashboard/reports/earnings')
-  return { success: true, data: expense }
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function updateExpenseAction(expenseId: string, expenseData: Record<string, any>) {
-  const supabase = await createClient()
+  try {
+    const supabase = await createClient()
+    const {
+      data: { user },
+      error: authErr,
+    } = await supabase.auth.getUser()
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+    if (authErr || !user) {
+      return { success: false, error: 'Your session expired. Please sign in again.' }
+    }
 
-  const resolvedDate = expenseData.expense_date || new Date().toISOString().slice(0, 10)
-  const resolvedBillingMonth = expenseData.billing_month || String(resolvedDate).slice(0, 7)
-  const resolvedResponsibleParty = ['company', 'owner', 'customer'].includes(String(expenseData.responsible_party))
-    ? String(expenseData.responsible_party)
-    : 'company'
-  const settledIds: string[] = Array.isArray(expenseData.settled_deduction_expense_ids)
-    ? expenseData.settled_deduction_expense_ids.map(String).filter(Boolean)
-    : []
+    const numericAmount = Number(expenseData.amount)
+    if (!expenseData.description?.trim() || !Number.isFinite(numericAmount)) {
+      return { success: false, error: 'Description and valid numeric amount are required.' }
+    }
 
-  const { data: expense, error } = await supabase
-    .from('expenses')
-    .update({
-      expense_date: resolvedDate,
-      billing_month: resolvedBillingMonth,
-      category: expenseData.category,
-      responsible_party: resolvedResponsibleParty,
-      description: expenseData.description,
-      amount: expenseData.amount,
-      payment_method: expenseData.payment_method || 'cash',
-      supplier_name: expenseData.supplier_name || null,
-      reference_number: expenseData.reference_number || null,
-      vehicle_id: expenseData.vehicle_id || null,
-      driver_id: expenseData.driver_id || null,
-      booking_id: expenseData.booking_id || null,
-      receipt_url: expenseData.receipt_url || null,
-      voucher_number: expenseData.voucher_number || undefined,
-      bill_name: expenseData.bill_name || null,
-      customer_name: expenseData.customer_name || null,
-      customer_phone: expenseData.customer_phone || null,
-      owner_address: expenseData.owner_address || null,
-      account_name: expenseData.account_name || null,
-      account_number: expenseData.account_number || null,
-      bank_name: expenseData.bank_name || null,
-      branch_name: expenseData.branch_name || null,
-      rental_period: expenseData.rental_period || null,
-      add_payments_breakdown: expenseData.add_payments_breakdown || null,
-      deduction_breakdown: expenseData.deduction_breakdown || null,
-      settled_deduction_expense_ids: settledIds,
-      net_balance: expenseData.net_balance !== undefined && expenseData.net_balance !== null ? Number(expenseData.net_balance) : Number(expenseData.amount),
-      remark: expenseData.remark || null,
-      special_notice: expenseData.special_notice || null,
-      prepared_by: expenseData.prepared_by || null,
-      approved_by: expenseData.approved_by || null,
-      status: expenseData.approved_by ? 'approved' : 'pending',
-    })
-    .eq('id', expenseId)
-    .select()
-    .single()
+    const resolvedDate = expenseData.expense_date || new Date().toISOString().slice(0, 10)
+    const resolvedBillingMonth = expenseData.billing_month || String(resolvedDate).slice(0, 7)
+    const resolvedResponsibleParty = ['company', 'owner', 'customer'].includes(String(expenseData.responsible_party))
+      ? String(expenseData.responsible_party)
+      : 'company'
+    const settledIds: string[] = Array.isArray(expenseData.settled_deduction_expense_ids)
+      ? expenseData.settled_deduction_expense_ids.map(String).filter(Boolean)
+      : []
 
-  if (error) {
-    throw new Error(`Failed to update expense: ${error.message}`)
-  }
-
-  if (['owner_statement', 'owner_payout'].includes(String(expenseData.category))) {
-    await supabase
+    const { data: expense, error } = await supabase
       .from('expenses')
-      .update({ settled_in_voucher_id: null })
-      .eq('settled_in_voucher_id', expenseId)
+      .update({
+        expense_date: resolvedDate,
+        billing_month: resolvedBillingMonth,
+        category: expenseData.category || 'other',
+        responsible_party: resolvedResponsibleParty,
+        description: String(expenseData.description).trim(),
+        amount: numericAmount,
+        payment_method: expenseData.payment_method || 'cash',
+        supplier_name: expenseData.supplier_name || null,
+        reference_number: expenseData.reference_number || null,
+        vehicle_id: expenseData.vehicle_id || null,
+        driver_id: expenseData.driver_id || null,
+        booking_id: expenseData.booking_id || null,
+        receipt_url: expenseData.receipt_url || null,
+        voucher_number: expenseData.voucher_number || undefined,
+        bill_name: expenseData.bill_name || null,
+        customer_name: expenseData.customer_name || null,
+        customer_phone: expenseData.customer_phone || null,
+        owner_address: expenseData.owner_address || null,
+        account_name: expenseData.account_name || null,
+        account_number: expenseData.account_number || null,
+        bank_name: expenseData.bank_name || null,
+        branch_name: expenseData.branch_name || null,
+        rental_period: expenseData.rental_period || null,
+        add_payments_breakdown: expenseData.add_payments_breakdown || null,
+        deduction_breakdown: expenseData.deduction_breakdown || null,
+        settled_deduction_expense_ids: settledIds,
+        net_balance:
+          expenseData.net_balance !== undefined && expenseData.net_balance !== null
+            ? Number(expenseData.net_balance)
+            : numericAmount,
+        remark: expenseData.remark || null,
+        special_notice: expenseData.special_notice || null,
+        prepared_by: expenseData.prepared_by || null,
+        approved_by: expenseData.approved_by || null,
+        status: expenseData.approved_by && expenseData.approved_by !== 'Pending Approval' ? 'approved' : 'pending',
+      })
+      .eq('id', expenseId)
+      .select()
+      .single()
 
-    if (settledIds.length > 0) {
+    if (error || !expense) {
+      return { success: false, error: `Failed to update expense: ${error?.message || 'Unknown error'}` }
+    }
+
+    if (['owner_statement', 'owner_payout'].includes(String(expenseData.category))) {
       await supabase
         .from('expenses')
-        .update({ settled_in_voucher_id: expenseId })
-        .in('id', settledIds)
+        .update({ settled_in_voucher_id: null })
+        .eq('settled_in_voucher_id', expenseId)
+
+      if (settledIds.length > 0) {
+        await supabase
+          .from('expenses')
+          .update({ settled_in_voucher_id: expenseId })
+          .in('id', settledIds)
+      }
+    }
+
+    await supabase.rpc('log_audit_action_internal', {
+      p_action: 'EXPENSE_UPDATED',
+      p_entity_type: 'expense',
+      p_entity_id: expenseId,
+      p_description: `Updated expense ${expenseData.voucher_number || expenseId} (LKR ${numericAmount.toLocaleString()}) - ${expenseData.category}`,
+      p_metadata: { amount: numericAmount, category: expenseData.category },
+    })
+
+    revalidatePath('/dashboard/expenses')
+    revalidatePath('/dashboard/reports/earnings')
+    return { success: true, data: expense }
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : 'Failed to update expense.',
     }
   }
-
-  // Audit log
-  await supabase.from('document_activity_logs').insert({
-    document_type: 'expense',
-    document_id: expenseId,
-    action: 'EXPENSE_UPDATED',
-    change_summary: `Updated expense ${expenseData.voucher_number || expenseId} (LKR ${expenseData.amount.toLocaleString()}) - ${expenseData.category}`,
-    user_id: user?.id || null,
-  })
-
-  revalidatePath('/dashboard/expenses')
-  revalidatePath('/dashboard/reports/earnings')
-  return { success: true, data: expense }
 }
 
 export async function approveExpenseVoucherAction(expenseId: string) {
-  const supabase = await createClient()
+  try {
+    const supabase = await createClient()
+    const profileInfo = await getCurrentUserProfilePreparedByAction()
+    const authorizer = profileInfo.formatted
 
-  const profileInfo = await getCurrentUserProfilePreparedByAction()
-  const authorizer = profileInfo.formatted
+    const {
+      data: { user },
+      error: authErr,
+    } = await supabase.auth.getUser()
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+    if (authErr || !user) {
+      return { success: false, error: 'Your session expired. Please sign in again.' }
+    }
 
-  const { error } = await supabase
-    .from('expenses')
-    .update({
-      approved_by: authorizer,
-      status: 'approved',
+    const { error } = await supabase
+      .from('expenses')
+      .update({
+        approved_by: authorizer,
+        status: 'approved',
+      })
+      .eq('id', expenseId)
+
+    if (error) {
+      return { success: false, error: `Failed to approve expense voucher: ${error.message}` }
+    }
+
+    await supabase.rpc('log_audit_action_internal', {
+      p_action: 'EXPENSE_APPROVED',
+      p_entity_type: 'expense',
+      p_entity_id: expenseId,
+      p_description: `Approved expense voucher by ${authorizer}`,
+      p_metadata: { approved_by: authorizer },
     })
-    .eq('id', expenseId)
 
-  if (error) {
-    throw new Error(`Failed to approve expense voucher: ${error.message}`)
+    revalidatePath('/dashboard/expenses')
+    revalidatePath('/dashboard/reports/earnings')
+    return { success: true, authorizer }
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : 'Failed to approve expense voucher.',
+    }
   }
-
-  // Audit log
-  await supabase.from('document_activity_logs').insert({
-    document_type: 'expense',
-    document_id: expenseId,
-    action: 'EXPENSE_APPROVED',
-    change_summary: `Approved expense voucher by ${authorizer}`,
-    user_id: user?.id || null,
-  })
-
-  revalidatePath('/dashboard/expenses')
-  revalidatePath('/dashboard/reports/earnings')
-  return { success: true, authorizer }
 }
 
 export async function getCompanySettingsAction() {

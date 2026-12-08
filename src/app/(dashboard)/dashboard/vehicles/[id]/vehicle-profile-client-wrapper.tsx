@@ -6,6 +6,7 @@ import { VehicleProfileTabs } from '@/components/fleet/vehicle-profile-tabs'
 import { VehicleOdometerModal } from '@/components/fleet/vehicle-odometer-modal'
 import { VehicleDocumentModal } from '@/components/fleet/vehicle-document-modal'
 import { NewOwnerAgreementModal } from '@/components/agreements/new-owner-agreement-modal'
+import { toast } from '@/components/ui/app-toast'
 import { logOdometerAction, addVehicleDocumentAction } from './fleet-actions'
 
 interface VehicleProfileClientWrapperProps {
@@ -57,8 +58,14 @@ export function VehicleProfileClientWrapper({
         isOwner={isOwner}
         onClose={() => setModalType(null)}
         onSubmit={async (newOdometer, sourceType, notes, isOwnerOverride) => {
-          await logOdometerAction(vehicle.id, newOdometer, sourceType, notes, isOwnerOverride)
+          const res = await logOdometerAction(vehicle.id, newOdometer, sourceType, notes, isOwnerOverride)
+          if (!res?.success) {
+            toast.error(res?.error || 'Failed to log odometer reading.')
+            return res
+          }
+          toast.success('Odometer reading logged.')
           router.refresh()
+          return res
         }}
       />
 
@@ -67,8 +74,22 @@ export function VehicleProfileClientWrapper({
         vehicleId={vehicle.id}
         onClose={() => setModalType(null)}
         onSubmit={async (docData) => {
-          await addVehicleDocumentAction(docData)
+          const res = await addVehicleDocumentAction({
+            vehicle_id: docData.vehicle_id || vehicle.id,
+            document_type: docData.document_type,
+            document_number: docData.document_number,
+            issue_date: docData.issue_date,
+            expiry_date: docData.expiry_date,
+            provider: docData.provider,
+            notes: docData.notes,
+          })
+          if (!res?.success) {
+            toast.error(res?.error || 'Failed to save vehicle document.')
+            return res
+          }
+          toast.success('Vehicle document saved.')
           router.refresh()
+          return res
         }}
       />
 

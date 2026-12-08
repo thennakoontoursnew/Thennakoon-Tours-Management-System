@@ -17,6 +17,7 @@ import {
 import { NewReminderModal } from '@/components/reminders/new-reminder-modal'
 import { formatWhatsAppPhone } from '@/lib/utils/whatsapp'
 import type { FleetAlertCategory } from '@/lib/utils/whatsapp'
+import { toast } from '@/components/ui/app-toast'
 import {
   sendFleetWhatsAppAlertAction,
   triggerFleetAlertsSweepAction,
@@ -97,10 +98,15 @@ export function RemindersClientWrapper({
   const handleComplete = async (id: string) => {
     setBusyId(id)
     try {
-      await markReminderCompleteAction(id)
+      const res = await markReminderCompleteAction(id)
+      if (!res?.success) {
+        toast.error(res?.error || 'Action failed.')
+        return
+      }
+      toast.success('Reminder marked completed.')
       router.refresh()
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : 'Action failed')
+      toast.error(err instanceof Error ? err.message : 'Action failed')
     } finally {
       setBusyId(null)
     }
@@ -109,12 +115,17 @@ export function RemindersClientWrapper({
   const handleSnooze = async (id: string, days: number) => {
     setBusyId(id)
     try {
-      await snoozeReminderAction(id, days)
+      const res = await snoozeReminderAction(id, days)
+      if (!res?.success) {
+        toast.error(res?.error || 'Snooze failed.')
+        return
+      }
       setBanner(`Reminder snoozed for ${days} day${days > 1 ? 's' : ''}.`)
+      toast.success(`Reminder snoozed for ${days} day${days > 1 ? 's' : ''}.`)
       setTimeout(() => setBanner(null), 3500)
       router.refresh()
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : 'Snooze failed')
+      toast.error(err instanceof Error ? err.message : 'Snooze failed')
     } finally {
       setBusyId(null)
     }
@@ -123,10 +134,15 @@ export function RemindersClientWrapper({
   const handleDismiss = async (id: string) => {
     setBusyId(id)
     try {
-      await dismissReminderAction(id)
+      const res = await dismissReminderAction(id)
+      if (!res?.success) {
+        toast.error(res?.error || 'Dismiss failed.')
+        return
+      }
+      toast.success('Reminder dismissed.')
       router.refresh()
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : 'Dismiss failed')
+      toast.error(err instanceof Error ? err.message : 'Dismiss failed')
     } finally {
       setBusyId(null)
     }
@@ -485,8 +501,14 @@ export function RemindersClientWrapper({
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         onSubmit={async (reminderData) => {
-          await createManualReminderAction(reminderData)
+          const res = await createManualReminderAction(reminderData)
+          if (!res?.success) {
+            toast.error(res?.error || 'Failed to create reminder.')
+            return res
+          }
+          toast.success('Staff reminder created.')
           router.refresh()
+          return res
         }}
       />
     </>

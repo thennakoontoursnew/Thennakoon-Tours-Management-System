@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { Bell, X } from 'lucide-react'
+import { Bell, X, AlertTriangle } from 'lucide-react'
 
 interface NewReminderModalProps {
   isOpen: boolean
@@ -13,11 +13,12 @@ interface NewReminderModalProps {
     priority: string
     due_at: string
     metadata?: Record<string, unknown>
-  }) => Promise<void>
+  }) => Promise<{ success?: boolean; error?: string } | void>
 }
 
 export function NewReminderModal({ isOpen, onClose, onSubmit }: NewReminderModalProps) {
   const [loading, setLoading] = useState(false)
+  const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [title, setTitle] = useState('')
   const [message, setMessage] = useState('')
   const [reminderType, setReminderType] = useState('general')
@@ -28,13 +29,23 @@ export function NewReminderModal({ isOpen, onClose, onSubmit }: NewReminderModal
 
   if (!isOpen) return null
 
+  const handleClose = () => {
+    if (loading) return
+    setErrorMsg(null)
+    onClose()
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!title.trim()) return
+    setErrorMsg(null)
+    if (!title.trim()) {
+      setErrorMsg('Reminder title is required.')
+      return
+    }
 
     setLoading(true)
     try {
-      await onSubmit({
+      const res = await onSubmit({
         title: title.trim(),
         message: message.trim() || title.trim(),
         reminder_type: reminderType,
@@ -45,13 +56,17 @@ export function NewReminderModal({ isOpen, onClose, onSubmit }: NewReminderModal
           ...(contactPhone.trim() ? { contact_phone: contactPhone.trim() } : {}),
         },
       })
+      if (res && res.success === false) {
+        setErrorMsg(res.error || 'Failed to create reminder.')
+        return
+      }
       setTitle('')
       setMessage('')
       setContactName('')
       setContactPhone('')
       onClose()
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : 'Failed to create reminder')
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to create reminder')
     } finally {
       setLoading(false)
     }
@@ -70,12 +85,18 @@ export function NewReminderModal({ isOpen, onClose, onSubmit }: NewReminderModal
               <p className="text-[11px] text-slate-400">Set staff task alerts, payment follow-ups, or customer calls</p>
             </div>
           </div>
-          <button onClick={onClose} className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer">
+          <button type="button" onClick={handleClose} className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer">
             <X size={18} />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-4 text-xs">
+          {errorMsg && (
+            <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/60 text-rose-700 dark:text-rose-300 flex items-start gap-2">
+              <AlertTriangle size={15} className="shrink-0 mt-0.5" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
           <div>
             <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
               Reminder Title <span className="text-rose-500">*</span>

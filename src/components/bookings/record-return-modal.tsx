@@ -1,14 +1,14 @@
 'use client'
 
 import { useState, useMemo } from 'react'
-import { Car, X, Calculator } from 'lucide-react'
+import { Car, X, Calculator, AlertTriangle } from 'lucide-react'
 import { UserDeductionItemsEditor } from '@/components/bookings/user-deduction-items-editor'
 import type { UserDamageDeductionItem } from '@/lib/bookings/return-settlement-utils'
 
 interface RecordReturnModalProps {
   isOpen: boolean
   onClose: () => void
-  onSubmit: (returnData: any) => Promise<void>
+  onSubmit: (returnData: Record<string, unknown>) => Promise<{ success?: boolean; error?: string } | void>
   initialPickupOdometer?: number
   allowedKmTotal?: number
   configuredExtraKmRate?: number
@@ -25,6 +25,7 @@ export function RecordReturnModal({
   securityDeposit = 0,
 }: RecordReturnModalProps) {
   const [loading, setLoading] = useState(false)
+  const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [pickupOdo, setPickupOdo] = useState(initialPickupOdometer)
   const [returnOdo, setReturnOdo] = useState(initialPickupOdometer + 650)
   const [allowedKm, setAllowedKm] = useState(allowedKmTotal)
@@ -48,17 +49,24 @@ export function RecordReturnModal({
 
   if (!isOpen) return null
 
+  const handleClose = () => {
+    if (loading) return
+    setErrorMsg(null)
+    onClose()
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    setErrorMsg(null)
 
     if (returnOdo < pickupOdo) {
-      alert(`Return odometer (${returnOdo.toLocaleString()} KM) cannot be less than pickup odometer (${pickupOdo.toLocaleString()} KM).`)
+      setErrorMsg(`Return odometer (${returnOdo.toLocaleString()} KM) cannot be less than pickup odometer (${pickupOdo.toLocaleString()} KM).`)
       return
     }
 
     setLoading(true)
     try {
-      await onSubmit({
+      const res = await onSubmit({
         pickup_odometer: pickupOdo,
         return_odometer: returnOdo,
         actual_km_driven: actualKm,
@@ -87,9 +95,13 @@ export function RecordReturnModal({
         user_deductions: userDeductions,
         notes,
       })
+      if (res && res.success === false) {
+        setErrorMsg(res.error || 'Failed to record vehicle return.')
+        return
+      }
       onClose()
-    } catch (err) {
-      console.error(err)
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to record vehicle return.')
     } finally {
       setLoading(false)
     }
@@ -109,13 +121,19 @@ export function RecordReturnModal({
               <p className="text-[11px] text-slate-400">Mileage calculation & return verification</p>
             </div>
           </div>
-          <button onClick={onClose} className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer">
+          <button type="button" onClick={handleClose} className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer">
             <X size={18} />
           </button>
         </div>
 
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="p-6 space-y-4 text-xs overflow-y-auto flex-1">
+          {errorMsg && (
+            <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/60 text-rose-700 dark:text-rose-300 flex items-start gap-2">
+              <AlertTriangle size={15} className="shrink-0 mt-0.5" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
           {/* Mileage & Extra KM Section */}
           <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/60 dark:border-slate-800 space-y-3">
             <div className="flex items-center gap-2 text-slate-900 dark:text-white font-bold">

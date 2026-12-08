@@ -74,12 +74,12 @@ export async function createVehicleOwnerAction(data: any) {
   if (error) return { error: error.message }
 
   try {
-    await supabase.from('audit_logs').insert({
-      user_id: user.id,
-      action: 'CREATE',
-      table_name: 'vehicle_owners',
-      record_id: owner.id,
-      new_values: owner,
+    await supabase.rpc('log_audit_action_internal', {
+      p_action: 'OWNER_CREATED',
+      p_entity_type: 'vehicle_owner',
+      p_entity_id: owner.id,
+      p_description: `Created vehicle owner ${owner.owner_number || ''} (${owner.full_name})`.trim(),
+      p_metadata: { owner_number: owner.owner_number, full_name: owner.full_name },
     })
   } catch (_) {}
 
@@ -127,13 +127,12 @@ export async function updateVehicleOwnerAction(id: string, data: any) {
   if (error) return { error: error.message }
 
   try {
-    await supabase.from('audit_logs').insert({
-      user_id: user.id,
-      action: 'UPDATE',
-      table_name: 'vehicle_owners',
-      record_id: id,
-      old_values: old,
-      new_values: data,
+    await supabase.rpc('log_audit_action_internal', {
+      p_action: 'OWNER_UPDATED',
+      p_entity_type: 'vehicle_owner',
+      p_entity_id: id,
+      p_description: `Updated vehicle owner ${old?.owner_number || id} (${data.full_name || old?.full_name || ''})`.trim(),
+      p_metadata: { owner_number: old?.owner_number || null, full_name: data.full_name },
     })
   } catch (_) {}
 

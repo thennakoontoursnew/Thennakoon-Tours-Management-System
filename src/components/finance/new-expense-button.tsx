@@ -4,15 +4,21 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { ReceiptText } from 'lucide-react'
 import { NewExpenseModal } from './new-expense-modal'
+import { toast } from '@/components/ui/app-toast'
 import { createExpenseAction } from '@/app/(dashboard)/dashboard/invoices/finance-actions'
 
 export function NewExpenseButton() {
   const router = useRouter()
   const [isOpen, setIsOpen] = useState(false)
 
-  const handleSubmit = async (expenseData: any) => {
-    await createExpenseAction(expenseData)
+  const handleSubmit = async (expenseData: Record<string, unknown>) => {
+    const res = await createExpenseAction(expenseData)
+    if (!res?.success) {
+      return res
+    }
+    toast.success('Expense recorded successfully.')
     router.refresh()
+    return res
   }
 
   return (

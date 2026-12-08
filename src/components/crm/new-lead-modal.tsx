@@ -2,16 +2,16 @@
 
 import { useState } from 'react'
 import { Plus, X, AlertTriangle } from 'lucide-react'
-import { checkDuplicateCustomer } from '@/lib/crm/crm-service'
 
 interface NewLeadModalProps {
   isOpen: boolean
   onClose: () => void
-  onSubmit: (leadData: any) => Promise<void>
+  onSubmit: (leadData: Record<string, unknown>) => Promise<{ success?: boolean; error?: string } | void>
 }
 
 export function NewLeadModal({ isOpen, onClose, onSubmit }: NewLeadModalProps) {
   const [loading, setLoading] = useState(false)
+  const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [prospectName, setProspectName] = useState('')
   const [mobile, setMobile] = useState('')
   const [whatsapp, setWhatsapp] = useState('')
@@ -26,28 +26,67 @@ export function NewLeadModal({ isOpen, onClose, onSubmit }: NewLeadModalProps) {
 
   if (!isOpen) return null
 
+  const resetForm = () => {
+    setProspectName('')
+    setMobile('')
+    setWhatsapp('')
+    setEmail('')
+    setSource('whatsapp')
+    setInterestedVehicle('')
+    setPickupDate('')
+    setReturnDate('')
+    setEstimatedBudget('')
+    setNotes('')
+    setPriority('medium')
+    setErrorMsg(null)
+  }
+
+  const handleClose = () => {
+    if (loading) return
+    setErrorMsg(null)
+    onClose()
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!prospectName || !mobile) return
+    setErrorMsg(null)
+
+    const trimmedName = prospectName.trim()
+    const trimmedMobile = mobile.trim()
+    if (!trimmedName || !trimmedMobile) {
+      setErrorMsg('Prospect Name and Mobile Number are required.')
+      return
+    }
+
+    if (pickupDate && returnDate && returnDate < pickupDate) {
+      setErrorMsg('Estimated Return Date cannot be earlier than Estimated Pickup Date.')
+      return
+    }
+
     setLoading(true)
     try {
-      await onSubmit({
-        prospect_name: prospectName,
-        mobile,
-        whatsapp: whatsapp || mobile,
-        email,
+      const result = await onSubmit({
+        prospect_name: trimmedName,
+        mobile: trimmedMobile,
+        whatsapp: whatsapp.trim() || trimmedMobile,
+        email: email.trim() || null,
         source,
-        interested_vehicle_name: interestedVehicle,
+        interested_vehicle_name: interestedVehicle.trim() || null,
         pickup_date: pickupDate || null,
         return_date: returnDate || null,
         estimated_budget: estimatedBudget ? Number(estimatedBudget) : null,
-        notes,
+        notes: notes.trim() || null,
         priority,
         status: 'new',
       })
+      if (result && result.success === false) {
+        setErrorMsg(result.error || 'Failed to create lead record.')
+        return
+      }
+      resetForm()
       onClose()
-    } catch (err) {
-      console.error(err)
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to create lead record.')
     } finally {
       setLoading(false)
     }
@@ -66,12 +105,18 @@ export function NewLeadModal({ isOpen, onClose, onSubmit }: NewLeadModalProps) {
               <p className="text-[11px] text-slate-400">Record incoming prospect details into the CRM pipeline</p>
             </div>
           </div>
-          <button onClick={onClose} className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer">
+          <button type="button" onClick={handleClose} className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer">
             <X size={18} />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-4 text-xs">
+          {errorMsg && (
+            <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/60 text-rose-700 dark:text-rose-300 flex items-start gap-2">
+              <AlertTriangle size={15} className="shrink-0 mt-0.5" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">Prospect Name <span className="text-rose-500">*</span></label>
@@ -195,15 +240,16 @@ export function NewLeadModal({ isOpen, onClose, onSubmit }: NewLeadModalProps) {
           <div className="pt-3 flex items-center justify-end gap-3 border-t border-slate-100 dark:border-slate-800">
             <button
               type="button"
-              onClick={onClose}
-              className="px-4 py-2 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold rounded-xl text-xs hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+              onClick={handleClose}
+              disabled={loading}
+              className="px-4 py-2 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold rounded-xl text-xs hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer disabled:opacity-50"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={loading}
-              className="px-5 py-2 bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold rounded-xl text-xs shadow-xs transition-all cursor-pointer"
+              className="px-5 py-2 bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold rounded-xl text-xs shadow-xs transition-all cursor-pointer disabled:opacity-50"
             >
               {loading ? 'Creating...' : 'Create Lead Record'}
             </button>

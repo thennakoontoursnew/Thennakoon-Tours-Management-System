@@ -86,12 +86,12 @@ async function createInlineOwnerRecord(
   }
 
   try {
-    await supabase.from('audit_logs').insert({
-      user_id: userId,
-      action: 'CREATE',
-      table_name: 'vehicle_owners',
-      record_id: owner.id,
-      new_values: owner,
+    await supabase.rpc('log_audit_action_internal', {
+      p_action: 'OWNER_CREATED',
+      p_entity_type: 'vehicle_owner',
+      p_entity_id: owner.id,
+      p_description: `Registered vehicle owner ${owner.owner_number || ''} (${owner.full_name}) inline`.trim(),
+      p_metadata: { owner_number: owner.owner_number, full_name: owner.full_name },
     })
   } catch (_) {}
 

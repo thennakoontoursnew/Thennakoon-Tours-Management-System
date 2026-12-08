@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { DriverProfileTabs } from '@/components/drivers/driver-profile-tabs'
 import { DriverLeaveModal } from '@/components/drivers/driver-leave-modal'
+import { toast } from '@/components/ui/app-toast'
 import { addDriverLeaveAction } from './driver-actions'
 
 interface DriverProfileClientWrapperProps {
@@ -42,8 +43,14 @@ export function DriverProfileClientWrapper({
         driverId={driver.id}
         onClose={() => setIsLeaveModalOpen(false)}
         onSubmit={async (leaveData) => {
-          await addDriverLeaveAction(driver.id, leaveData)
+          const res = await addDriverLeaveAction(driver.id, leaveData)
+          if (!res?.success) {
+            toast.error(res?.error || 'Failed to set driver unavailability.')
+            return res
+          }
+          toast.success('Driver unavailability recorded.')
           router.refresh()
+          return res
         }}
       />
     </>

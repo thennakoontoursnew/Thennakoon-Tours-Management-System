@@ -1,14 +1,14 @@
 'use client'
 
 import { useState } from 'react'
-import { ShieldAlert, X } from 'lucide-react'
+import { ShieldAlert, X, AlertTriangle } from 'lucide-react'
 
 interface BookingCloseModalProps {
   isOpen: boolean
   balanceDue: number
   isOwner: boolean
   onClose: () => void
-  onSubmit: (overrideReason?: string) => Promise<void>
+  onSubmit: (overrideReason?: string) => Promise<{ success?: boolean; error?: string } | void>
 }
 
 export function BookingCloseModal({
@@ -19,31 +19,44 @@ export function BookingCloseModal({
   onSubmit,
 }: BookingCloseModalProps) {
   const [loading, setLoading] = useState(false)
+  const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [overrideReason, setOverrideReason] = useState('')
 
   if (!isOpen) return null
 
   const hasUnpaidBalance = balanceDue > 0
 
+  const handleClose = () => {
+    if (loading) return
+    setErrorMsg(null)
+    onClose()
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    setErrorMsg(null)
 
     if (hasUnpaidBalance && !isOwner) {
-      alert(`Cannot close booking with unpaid balance (LKR ${balanceDue.toLocaleString()}). Owner override required.`)
+      setErrorMsg(`Cannot close booking with unpaid balance (LKR ${balanceDue.toLocaleString()}). Owner override required.`)
       return
     }
 
     if (hasUnpaidBalance && isOwner && !overrideReason.trim()) {
-      alert('Please enter an owner override reason to close a booking with an outstanding balance.')
+      setErrorMsg('Please enter an owner override reason to close a booking with an outstanding balance.')
       return
     }
 
     setLoading(true)
     try {
-      await onSubmit(overrideReason)
+      const res = await onSubmit(overrideReason.trim() || undefined)
+      if (res && res.success === false) {
+        setErrorMsg(res.error || 'Failed to close booking.')
+        return
+      }
+      setOverrideReason('')
       onClose()
-    } catch (err) {
-      console.error(err)
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to close booking.')
     } finally {
       setLoading(false)
     }
@@ -63,13 +76,19 @@ export function BookingCloseModal({
               <p className="text-[11px] text-slate-400">Finalize booking record and archive lifecycle</p>
             </div>
           </div>
-          <button onClick={onClose} className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer">
+          <button type="button" onClick={handleClose} className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer">
             <X size={18} />
           </button>
         </div>
 
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="p-6 space-y-4 text-xs">
+          {errorMsg && (
+            <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/60 text-rose-700 dark:text-rose-300 flex items-start gap-2">
+              <AlertTriangle size={15} className="shrink-0 mt-0.5" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
           {hasUnpaidBalance ? (
             <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-600 dark:text-amber-400 space-y-2">
               <div className="flex items-center justify-between font-bold">

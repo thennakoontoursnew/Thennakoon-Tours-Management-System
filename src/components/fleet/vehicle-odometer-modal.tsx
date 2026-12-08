@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { Calculator, X } from 'lucide-react'
+import { Calculator, X, AlertTriangle } from 'lucide-react'
 
 interface VehicleOdometerModalProps {
   isOpen: boolean
@@ -9,7 +9,12 @@ interface VehicleOdometerModalProps {
   currentOdometer: number
   isOwner: boolean
   onClose: () => void
-  onSubmit: (newOdometer: number, sourceType: string, notes: string, isOwnerOverride: boolean) => Promise<void>
+  onSubmit: (
+    newOdometer: number,
+    sourceType: string,
+    notes: string,
+    isOwnerOverride: boolean
+  ) => Promise<{ success?: boolean; error?: string } | void>
 }
 
 export function VehicleOdometerModal({
@@ -21,6 +26,7 @@ export function VehicleOdometerModal({
   onSubmit,
 }: VehicleOdometerModalProps) {
   const [loading, setLoading] = useState(false)
+  const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [newOdo, setNewOdo] = useState(currentOdometer + 100)
   const [sourceType, setSourceType] = useState('manual')
   const [notes, setNotes] = useState('')
@@ -29,20 +35,39 @@ export function VehicleOdometerModal({
 
   const isLower = newOdo < currentOdometer
 
+  const handleClose = () => {
+    if (loading) return
+    setErrorMsg(null)
+    onClose()
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    setErrorMsg(null)
+
+    if (!Number.isFinite(newOdo) || newOdo < 0) {
+      setErrorMsg('Please enter a valid odometer reading.')
+      return
+    }
 
     if (isLower && !isOwner) {
-      alert(`New odometer reading (${newOdo.toLocaleString()} KM) cannot be less than current odometer (${currentOdometer.toLocaleString()} KM). Owner override required.`)
+      setErrorMsg(
+        `New odometer reading (${newOdo.toLocaleString()} KM) cannot be less than current odometer (${currentOdometer.toLocaleString()} KM). Owner override required.`
+      )
       return
     }
 
     setLoading(true)
     try {
-      await onSubmit(newOdo, sourceType, notes, isLower && isOwner)
+      const res = await onSubmit(newOdo, sourceType, notes.trim(), isLower && isOwner)
+      if (res && res.success === false) {
+        setErrorMsg(res.error || 'Failed to log odometer reading.')
+        return
+      }
+      setNotes('')
       onClose()
-    } catch (err) {
-      console.error(err)
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to log odometer reading.')
     } finally {
       setLoading(false)
     }
@@ -61,12 +86,18 @@ export function VehicleOdometerModal({
               <p className="text-[11px] text-slate-400">Record updated vehicle mileage entry</p>
             </div>
           </div>
-          <button onClick={onClose} className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer">
+          <button type="button" onClick={handleClose} className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer">
             <X size={18} />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-4 text-xs">
+          {errorMsg && (
+            <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/60 text-rose-700 dark:text-rose-300 flex items-start gap-2">
+              <AlertTriangle size={15} className="shrink-0 mt-0.5" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
           <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-850 border border-slate-200 dark:border-slate-700 flex justify-between items-center">
             <span className="text-slate-500 font-bold">Current Odometer:</span>
             <span className="font-mono font-bold text-slate-900 dark:text-white text-sm">

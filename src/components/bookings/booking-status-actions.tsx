@@ -9,6 +9,7 @@ import { RecordReturnModal } from './record-return-modal'
 import { BookingCancellationModal } from './booking-cancellation-modal'
 import { BookingCloseModal } from './booking-close-modal'
 import { CheckCircle2, Play, CornerDownLeft, CheckSquare, Lock, XCircle, AlertTriangle } from 'lucide-react'
+import { toast } from '@/components/ui/app-toast'
 
 interface BookingStatusActionsProps {
   bookingId: string
@@ -40,18 +41,27 @@ export function BookingStatusActions({
   const isOwner = userRole === 'owner'
   const validNext = getValidNextTransitions(currentStatus)
 
-  const handleExecuteTransition = async (targetStatus: BookingStatus, payload?: any) => {
+  const handleExecuteTransition = async (
+    targetStatus: BookingStatus,
+    payload?: any
+  ): Promise<{ success: boolean; error?: string }> => {
     setLoading(true)
     try {
       const result = await executeBookingTransitionAction(bookingId, targetStatus, payload)
 
       if (!result.success) {
-        alert(result.message)
-      } else {
-        router.refresh()
+        const msg = result.message || 'Failed to update booking status.'
+        toast.error(msg)
+        return { success: false, error: msg }
       }
-    } catch (err: any) {
-      alert(`Error updating booking status: ${err.message || 'Unknown error'}`)
+
+      toast.success(`Booking status updated to ${STATUS_LABELS[targetStatus] || targetStatus}.`)
+      router.refresh()
+      return { success: true }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unknown error updating booking status.'
+      toast.error(msg)
+      return { success: false, error: msg }
     } finally {
       setLoading(false)
     }
@@ -166,9 +176,7 @@ export function BookingStatusActions({
       <VehicleReadyModal
         isOpen={modalType === 'ready'}
         onClose={() => setModalType(null)}
-        onSubmit={async (handoverData) => {
-          await handleExecuteTransition('ready', { handoverData })
-        }}
+        onSubmit={async (handoverData) => handleExecuteTransition('ready', { handoverData })}
       />
 
       <RecordReturnModal
@@ -178,9 +186,7 @@ export function BookingStatusActions({
         allowedKmTotal={allowedKmTotal}
         configuredExtraKmRate={extraKmRate}
         securityDeposit={securityDeposit}
-        onSubmit={async (returnData) => {
-          await handleExecuteTransition('returned', { returnData })
-        }}
+        onSubmit={async (returnData) => handleExecuteTransition('returned', { returnData })}
       />
 
       <BookingCancellationModal
@@ -189,7 +195,7 @@ export function BookingStatusActions({
         onClose={() => setModalType(null)}
         onSubmit={async (reason, notes) => {
           const target = modalType === 'noshow' ? 'no_show' : 'cancelled'
-          await handleExecuteTransition(target, { reason, handoverData: { notes } })
+          return handleExecuteTransition(target, { reason, handoverData: { notes } })
         }}
       />
 
@@ -198,9 +204,7 @@ export function BookingStatusActions({
         balanceDue={balanceDue}
         isOwner={isOwner}
         onClose={() => setModalType(null)}
-        onSubmit={async (overrideReason) => {
-          await handleExecuteTransition('closed', { overrideReason })
-        }}
+        onSubmit={async (overrideReason) => handleExecuteTransition('closed', { overrideReason })}
       />
     </>
   )
