@@ -29,6 +29,7 @@ import {
 import { COMPANY_CONFIG } from '@/lib/company-config'
 import { calculateCommercialInvoiceFinancials, unwrapDeductionsRelation } from '@/lib/utils/relation-utils'
 import { SUPPORTED_CURRENCIES, CURRENCY_SYMBOLS, DEFAULT_EXCHANGE_RATES } from '@/lib/utils/formatters'
+import { calculateRentalDuration, formatDurationBreakdownBadge } from '@/lib/utils/rental-duration'
 
 interface Customer {
   id: string
@@ -43,7 +44,15 @@ interface Customer {
 interface Booking {
   id: string
   booking_number: string
+  quotation_id?: string | null
   customer_id: string
+  rental_start_at?: string | null
+  rental_end_at?: string | null
+  pickup_location?: string | null
+  dropoff_location?: string | null
+  destination?: string | null
+  currency?: string | null
+  exchange_rate?: number | null
   subtotal: number
   discount_amount: number
   refundable_deposit: number
@@ -70,6 +79,15 @@ interface Quotation {
   id: string
   quotation_number: string
   customer_id: string
+  rental_start_date?: string | null
+  rental_end_date?: string | null
+  pickup_location?: string | null
+  dropoff_location?: string | null
+  destination?: string | null
+  discount_amount?: number | null
+  refundable_deposit?: number | null
+  currency?: string | null
+  exchange_rate?: number | null
   items?: Record<string, unknown>[]
 }
 
@@ -332,17 +350,67 @@ export function CreateInvoiceForm({
   const [importantTerms, setImportantTerms] = useState<string>(() => initialTermsVal)
   const [internalNotes, setInternalNotes] = useState<string>(() => String(initialInvoice?.notes || ''))
 
-  // Auto-calculate Rental Days with safe manual override
+  const [isLineQtyManuallyEdited, setIsLineQtyManuallyEdited] = useState<boolean>(() => Boolean(initialInvoice))
+
+  // Auto-calculate Rental Duration using 24h/day, 30d/month, 365d/year with safe manual override
+  const computedDuration = useMemo(
+    () => calculateRentalDuration(rentalStartDate, rentalEndDate),
+    [rentalStartDate, rentalEndDate]
+  )
+
   const computedRentalDays = useMemo(() => {
-    if (!rentalStartDate || !rentalEndDate) return 0
-    const start = new Date(rentalStartDate).getTime()
-    const end = new Date(rentalEndDate).getTime()
-    if (isNaN(start) || isNaN(end) || end < start) return 0
-    const diff = Math.ceil((end - start) / (1000 * 3600 * 24))
-    return Math.max(1, diff)
-  }, [rentalStartDate, rentalEndDate])
+    if (!rentalStartDate || !rentalEndDate || !computedDuration.isValid) return 0
+    return computedDuration.totalDays
+  }, [rentalStartDate, rentalEndDate, computedDuration])
 
   const rentalDaysToDisplay = manualRentalDays !== '' ? Number(manualRentalDays) : computedRentalDays
+
+  const syncPrimaryRentalLineQuantity = (nextDays: number) => {
+    if (!nextDays || nextDays <= 0 || isLineQtyManuallyEdited) return
+    setItems((prev) => {
+      if (prev.length === 0) return prev
+      const first = prev[0]
+      const descLower = (first.description || '').toLowerCase()
+      if (prev.length === 1 || descLower.includes('rental') || descLower.includes('vehicle')) {
+        const updatedFirst = {
+          ...first,
+          quantity: nextDays,
+          line_total: Number((nextDays * Number(first.unit_price || 0)).toFixed(2)),
+        }
+        return [updatedFirst, ...prev.slice(1)]
+      }
+      return prev
+    })
+  }
+
+  const handleRentalDateChange = (field: 'start' | 'end', val: string) => {
+    const nextStart = field === 'start' ? val : rentalStartDate
+    const nextEnd = field === 'end' ? val : rentalEndDate
+    if (field === 'start') setRentalStartDate(val)
+    else setRentalEndDate(val)
+
+    setManualRentalDays('')
+    const dur = calculateRentalDuration(nextStart, nextEnd)
+    if (nextStart && nextEnd && dur.isValid) {
+      setIsLineQtyManuallyEdited(false)
+      setItems((prev) => {
+        if (prev.length === 0) return prev
+        const first = prev[0]
+        const descLower = (first.description || '').toLowerCase()
+        if (prev.length === 1 || descLower.includes('rental') || descLower.includes('vehicle')) {
+          return [
+            {
+              ...first,
+              quantity: dur.totalDays,
+              line_total: Number((dur.totalDays * Number(first.unit_price || 0)).toFixed(2)),
+            },
+            ...prev.slice(1),
+          ]
+        }
+        return prev
+      })
+    }
+  }
 
   // Helper to calculate Due Date based on Payment Terms
   const calculateDueDate = (terms: string, invDate: string): string => {
@@ -420,11 +488,11 @@ export function CreateInvoiceForm({
 
       // Auto fill daily rate if single default item is present (preserving line item description)
       const rate = Number(v.daily_rate || 0)
-      if (rate > 0 && items.length === 1 && (items[0].unit_price === 15000 || items[0].unit_price === 0)) {
-        const days = rentalDaysToDisplay || 1
+      if (rate > 0 && items.length === 1 && (!initialInvoice || items[0].unit_price === 15000 || items[0].unit_price === 0)) {
+        const days = Math.max(1, rentalDaysToDisplay || 1)
         setItems([
           {
-            description: items[0].description || 'Vehicle Rental Service',
+            description: items[0].description || `Vehicle Rental: ${displayName} (${reg})`,
             quantity: days,
             unit_price: rate,
             line_total: days * rate,
@@ -445,13 +513,37 @@ export function CreateInvoiceForm({
         setCurrency(q.currency)
         setExchangeRate(Number(q.exchange_rate || 1.0))
       }
+      if (q.discount_amount !== undefined && q.discount_amount !== null) {
+        setDiscountAmount(Number(q.discount_amount || 0))
+      }
+      if (q.refundable_deposit !== undefined && q.refundable_deposit !== null) {
+        setRefundableDeposit(Number(q.refundable_deposit || 0))
+      }
+      if (q.rental_start_date) setRentalStartDate(String(q.rental_start_date).slice(0, 10))
+      if (q.rental_end_date) setRentalEndDate(String(q.rental_end_date).slice(0, 10))
+      if (q.pickup_location) setPickupLocation(String(q.pickup_location))
+      if (q.dropoff_location) setDropoffLocation(String(q.dropoff_location))
+      if (q.destination) setDestination(String(q.destination))
+      setManualRentalDays('')
+      setIsLineQtyManuallyEdited(false)
+
+      const qDur = calculateRentalDuration(q.rental_start_date, q.rental_end_date)
+
       if (q.items && q.items.length > 0) {
-        const qItems = q.items.map((it: Record<string, unknown>) => ({
-          description: String(it.description || 'Quotation Line Item'),
-          quantity: Number(it.quantity || 1),
-          unit_price: Number(it.unit_rate || 0),
-          line_total: Number(it.quantity || 1) * Number(it.unit_rate || 0),
-        }))
+        const firstQi = q.items[0] as Record<string, unknown>
+        if (firstQi?.vehicle_id) {
+          handleVehicleSelect(String(firstQi.vehicle_id))
+        }
+        const qItems = q.items.map((it: Record<string, unknown>) => {
+          const billUnits = Math.max(0.01, Number(it.number_of_days || qDur.totalDays || 1)) * Math.max(1, Number(it.quantity || 1))
+          const unitRate = Number(it.unit_rate || 0)
+          return {
+            description: String(it.description || 'Quotation Line Item'),
+            quantity: Number(billUnits.toFixed(2)),
+            unit_price: unitRate,
+            line_total: Number((billUnits * unitRate).toFixed(2)),
+          }
+        })
         setItems(qItems)
       }
     }
@@ -473,27 +565,56 @@ export function CreateInvoiceForm({
       setRefundableDeposit(Number(b.refundable_deposit || 0))
       setAdvancePayment(Number(b.advance_paid || 0))
 
-      if (b.rental_start_at) setRentalStartDate(String(b.rental_start_at).slice(0, 10))
-      if (b.rental_end_at) setRentalEndDate(String(b.rental_end_at).slice(0, 10))
+      const startYmd = b.rental_start_at ? String(b.rental_start_at).slice(0, 10) : ''
+      const endYmd = b.rental_end_at ? String(b.rental_end_at).slice(0, 10) : ''
+      if (startYmd) setRentalStartDate(startYmd)
+      if (endYmd) setRentalEndDate(endYmd)
       if (b.pickup_location) setPickupLocation(String(b.pickup_location))
       if (b.dropoff_location) setDropoffLocation(String(b.dropoff_location))
       if (b.destination) setDestination(String(b.destination))
+      setManualRentalDays('')
+      setIsLineQtyManuallyEdited(false)
 
-      if (b.booking_vehicles && b.booking_vehicles.length > 0) {
+      const linkedQ = b.quotation_id ? (quotations.find((qt) => qt.id === b.quotation_id) as any) : null
+      if (linkedQ?.rental_start_date) setRentalStartDate(String(linkedQ.rental_start_date).slice(0, 10))
+      if (linkedQ?.rental_end_date) setRentalEndDate(String(linkedQ.rental_end_date).slice(0, 10))
+
+      const bkDur = linkedQ?.rental_start_date && linkedQ?.rental_end_date
+        ? calculateRentalDuration(linkedQ.rental_start_date, linkedQ.rental_end_date)
+        : calculateRentalDuration(b.rental_start_at, b.rental_end_at)
+
+      if (linkedQ?.items && linkedQ.items.length > 0) {
+        const firstQi = linkedQ.items[0] as Record<string, unknown>
+        if (firstQi?.vehicle_id) handleVehicleSelect(String(firstQi.vehicle_id))
+        const qItems = linkedQ.items.map((it: Record<string, unknown>) => {
+          const billUnits = Math.max(0.01, Number(it.number_of_days || bkDur.totalDays || 1)) * Math.max(1, Number(it.quantity || 1))
+          const unitRate = Number(it.unit_rate || 0)
+          return {
+            description: String(it.description || 'Vehicle Rental Service'),
+            quantity: Number(billUnits.toFixed(2)),
+            unit_price: unitRate,
+            line_total: Number((billUnits * unitRate).toFixed(2)),
+          }
+        })
+        setItems(qItems)
+      } else if (b.booking_vehicles && b.booking_vehicles.length > 0) {
         const firstBv = b.booking_vehicles[0] as Record<string, unknown>
         if (firstBv?.vehicle_id) {
           handleVehicleSelect(String(firstBv.vehicle_id))
         }
 
+        const bkDays = Math.max(1, bkDur.totalDays)
         const vehicleItems = b.booking_vehicles.map((bv: Record<string, unknown>) => {
           const vObj = bv.vehicle && typeof bv.vehicle === 'object' ? (bv.vehicle as Record<string, unknown>) : null
           const vName = vObj && typeof vObj.vehicle_name === 'string' ? vObj.vehicle_name : 'Vehicle'
           const vReg = vObj && typeof vObj.registration_number === 'string' ? vObj.registration_number : 'N/A'
+          const totalCharge = Number(bv.vehicle_rate || 0) + Number(bv.driver_charge || 0)
+          const unitDaily = Number((totalCharge / bkDays).toFixed(2))
           return {
             description: `Vehicle Rental: ${vName} (${vReg})`,
-            quantity: 1,
-            unit_price: Number(bv.vehicle_rate || 0) + Number(bv.driver_charge || 0),
-            line_total: Number(bv.vehicle_rate || 0) + Number(bv.driver_charge || 0),
+            quantity: bkDays,
+            unit_price: unitDaily,
+            line_total: totalCharge,
           }
         })
         setItems(vehicleItems)
@@ -529,13 +650,14 @@ export function CreateInvoiceForm({
     if (field === 'description') {
       current.description = String(value)
     } else if (field === 'quantity') {
+      if (index === 0) setIsLineQtyManuallyEdited(true)
       const q = Math.max(0, Number(value || 0))
       current.quantity = isNaN(q) ? 0 : q
-      current.line_total = current.quantity * current.unit_price
+      current.line_total = Number((current.quantity * current.unit_price).toFixed(2))
     } else if (field === 'unit_price') {
       const u = Math.max(0, Number(value || 0))
       current.unit_price = isNaN(u) ? 0 : u
-      current.line_total = current.quantity * current.unit_price
+      current.line_total = Number((current.quantity * current.unit_price).toFixed(2))
     }
 
     newItems[index] = current
@@ -1177,7 +1299,13 @@ export function CreateInvoiceForm({
               type="number"
               min="0"
               value={manualRentalDays !== '' ? manualRentalDays : computedRentalDays}
-              onChange={(e) => setManualRentalDays(e.target.value)}
+              onChange={(e) => {
+                setManualRentalDays(e.target.value)
+                const typedDays = Number(e.target.value)
+                if (Number.isFinite(typedDays) && typedDays > 0) {
+                  syncPrimaryRentalLineQuantity(typedDays)
+                }
+              }}
               placeholder={`Auto: ${computedRentalDays}`}
               className="w-full p-2.5 bg-slate-50 dark:bg-slate-850 border border-slate-200 dark:border-slate-700 rounded-xl font-mono font-bold text-slate-900 dark:text-white"
             />
@@ -1188,7 +1316,7 @@ export function CreateInvoiceForm({
             <input
               type="date"
               value={rentalStartDate}
-              onChange={(e) => setRentalStartDate(e.target.value)}
+              onChange={(e) => handleRentalDateChange('start', e.target.value)}
               className="w-full p-2.5 bg-slate-50 dark:bg-slate-850 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
             />
           </div>
@@ -1198,7 +1326,7 @@ export function CreateInvoiceForm({
             <input
               type="date"
               value={rentalEndDate}
-              onChange={(e) => setRentalEndDate(e.target.value)}
+              onChange={(e) => handleRentalDateChange('end', e.target.value)}
               className="w-full p-2.5 bg-slate-50 dark:bg-slate-850 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
             />
           </div>
@@ -1236,6 +1364,20 @@ export function CreateInvoiceForm({
             />
           </div>
         </div>
+
+        {rentalStartDate && rentalEndDate && computedDuration.isValid && (
+          <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div>
+              <span className="font-bold text-amber-700 dark:text-amber-300">Calculated Rental Duration: </span>
+              <span className="font-black text-slate-900 dark:text-white">
+                {formatDurationBreakdownBadge(computedDuration)}
+              </span>
+            </div>
+            <span className="text-[11px] text-slate-500 dark:text-slate-400">
+              24h = 1 day • 30d = 1 month • 365d = 1 year
+            </span>
+          </div>
+        )}
       </div>
 
       {/* SECTION 04 — INVOICE LINE ITEMS */}

@@ -1,4 +1,5 @@
 import { getColomboTodayString } from '@/lib/utils/colombo-date-utils'
+import { calculateRentalDuration } from '@/lib/utils/rental-duration'
 import {
   DEFAULT_LESSOR_BRANCH_ADDRESS,
   formatPickupWindow,
@@ -202,10 +203,12 @@ export async function getInitialUserAgreementFormData(
     if (genNum) agreementNumber = genNum
   } catch (_) {}
 
-  // Calculate rental period
-  const startMs = new Date(booking.rental_start_at).getTime()
-  const endMs = new Date(booking.rental_end_at).getTime()
-  const totalDays = Math.max(1, Math.ceil((endMs - startMs) / (1000 * 60 * 60 * 24)))
+  // Calculate rental period (24h = 1 day, 30d = 1 month)
+  const duration =
+    quotation?.rental_start_date && quotation?.rental_end_date
+      ? calculateRentalDuration(quotation.rental_start_date, quotation.rental_end_date)
+      : calculateRentalDuration(booking.rental_start_at, booking.rental_end_at)
+  const totalDays = duration.totalDays
 
   const lesseeNic = customer.nic || ''
   const lesseePassport = customer.passport_number || ''
@@ -232,7 +235,7 @@ export async function getInitialUserAgreementFormData(
     rental_end_at: booking.rental_end_at,
     rental_period_days: totalDays,
     rental_period_weeks: Math.round((totalDays / 7) * 10) / 10,
-    rental_period_months: Math.round((totalDays / 30) * 10) / 10,
+    rental_period_months: duration.monthsExact,
 
     lessee: {
       full_name: customer.full_name || '',

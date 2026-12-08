@@ -20,6 +20,7 @@ import {
 } from 'lucide-react'
 import { apiRequestJson } from '@/lib/api/client-fetch'
 import { UserAgreementFormData, validateUserAgreementData } from '@/lib/agreements/user-agreement-service'
+import { calculateRentalDuration, formatDurationBreakdownBadge } from '@/lib/utils/rental-duration'
 import { DEFAULT_LESSOR_BRANCH_ADDRESS } from '@/lib/agreements/schedule-utils'
 import { USER_AGREEMENT_VERSION } from '@/lib/agreements/templates/user-agreement-v1'
 import { SignatureUploadField } from '@/components/ui/signature-upload-field'
@@ -41,7 +42,22 @@ export function UserAgreementWizard({ initialData }: UserAgreementWizardProps) {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
+  const rentalDuration = calculateRentalDuration(form.rental_start_at, form.rental_end_at)
   const validation = validateUserAgreementData(form)
+
+  const handleRentalScheduleChange = (field: 'rental_start_at' | 'rental_end_at', value: string) => {
+    const nextStart = field === 'rental_start_at' ? value : form.rental_start_at
+    const nextEnd = field === 'rental_end_at' ? value : form.rental_end_at
+    const dur = calculateRentalDuration(nextStart, nextEnd)
+    setForm((prev) => ({
+      ...prev,
+      rental_start_at: nextStart,
+      rental_end_at: nextEnd,
+      rental_period_days: dur.totalDays,
+      rental_period_weeks: Math.round((dur.totalDays / 7) * 10) / 10,
+      rental_period_months: dur.monthsExact,
+    }))
+  }
 
   const handleSaveDraft = async () => {
     if (saving) return
@@ -412,9 +428,49 @@ export function UserAgreementWizard({ initialData }: UserAgreementWizardProps) {
       {/* SECTION D & E: RENTAL & FINANCIAL INFORMATION */}
       {(activeSection === 'D' || activeSection === 'E') && (
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-4 shadow-xs">
-          <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
             <h2 className="font-bold text-slate-900 dark:text-white text-sm">D & E. Rental & Financial Information</h2>
-            <span className="text-[10px] font-bold bg-emerald-500/10 text-emerald-600 px-2.5 py-0.5 rounded">AUTO-FILLED</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 px-2.5 py-0.5 rounded-full">
+                {formatDurationBreakdownBadge(rentalDuration)}
+              </span>
+              <span className="text-[10px] font-bold bg-emerald-500/10 text-emerald-600 px-2.5 py-0.5 rounded">AUTO-FILLED</span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs p-3.5 rounded-xl bg-slate-50 dark:bg-slate-850 border border-slate-200/70 dark:border-slate-700/70">
+            <div>
+              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Rental Start Date & Time *</label>
+              <input
+                type="datetime-local"
+                value={(form.rental_start_at || '').slice(0, 16)}
+                onChange={(e) => handleRentalScheduleChange('rental_start_at', e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-semibold"
+              />
+            </div>
+            <div>
+              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Rental Return Date & Time *</label>
+              <input
+                type="datetime-local"
+                value={(form.rental_end_at || '').slice(0, 16)}
+                onChange={(e) => handleRentalScheduleChange('rental_end_at', e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-semibold"
+              />
+            </div>
+            <div className="flex flex-col justify-center">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Contract Rental Value (Auto)</span>
+              <span className="text-sm font-black text-amber-600 dark:text-amber-400 font-mono">
+                LKR{' '}
+                {(
+                  form.rental.monthly_rental_rate && form.rental.monthly_rental_rate > 0 && rentalDuration.totalDays >= 30
+                    ? Math.round(form.rental.monthly_rental_rate * rentalDuration.monthsExact)
+                    : Math.round(Number(form.rental.daily_rental_rate || 0) * rentalDuration.totalDays)
+                ).toLocaleString()}
+              </span>
+              <span className="text-[10px] text-slate-500">
+                {rentalDuration.totalDays} Days • {rentalDuration.totalHours} Hrs • {rentalDuration.monthsExact} Mo (30d/mo)
+              </span>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">

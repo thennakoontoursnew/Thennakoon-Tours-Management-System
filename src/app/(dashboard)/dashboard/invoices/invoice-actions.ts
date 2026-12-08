@@ -440,7 +440,7 @@ export async function createInvoiceFromBooking(bookingId: string, customInvoiceN
 
     if (quotationItems.length > 0) {
       for (const qi of quotationItems) {
-        const days = Math.max(1, Number(qi.number_of_days || 1))
+        const days = Math.max(0.01, Number(qi.number_of_days || 1))
         const units = Math.max(1, Number(qi.quantity || 1))
         const unitRate = Number(qi.unit_rate || 0)
         const baseDesc = typeof qi.description === 'string' && qi.description.trim()

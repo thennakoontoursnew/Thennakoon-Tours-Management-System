@@ -100,7 +100,7 @@ export default async function NewInvoicePage({ searchParams }: PageProps) {
   // Fetch Recent Quotations
   const { data: rawQuotations } = await supabase
     .from('quotations')
-    .select('id, quotation_number, customer_id, items:quotation_items(*)')
+    .select('id, quotation_number, customer_id, rental_start_date, rental_end_date, pickup_location, dropoff_location, destination, discount_amount, refundable_deposit, currency, exchange_rate, items:quotation_items(*)')
     .neq('status', 'cancelled')
     .order('created_at', { ascending: false })
     .limit(50)
@@ -109,7 +109,7 @@ export default async function NewInvoicePage({ searchParams }: PageProps) {
   if (params.quotation_id && !quotations.some((q: any) => q.id === params.quotation_id)) {
     const { data: specificQuotation } = await supabase
       .from('quotations')
-      .select('id, quotation_number, customer_id, items:quotation_items(*)')
+      .select('id, quotation_number, customer_id, rental_start_date, rental_end_date, pickup_location, dropoff_location, destination, discount_amount, refundable_deposit, currency, exchange_rate, items:quotation_items(*)')
       .eq('id', params.quotation_id)
       .maybeSingle()
     if (specificQuotation) {

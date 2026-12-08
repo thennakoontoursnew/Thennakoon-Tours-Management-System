@@ -4,7 +4,7 @@ import { getDocumentTemplateByType } from '../../document-templates/template-act
 import { convertLeadToCustomerDirect } from '@/lib/crm/lead-conversion'
 
 interface PageProps {
-  searchParams: Promise<{ lead_id?: string; customer_id?: string }>
+  searchParams: Promise<{ lead_id?: string; leadId?: string; customer_id?: string }>
 }
 
 export default async function NewQuotationPage({ searchParams }: PageProps) {
@@ -20,8 +20,9 @@ export default async function NewQuotationPage({ searchParams }: PageProps) {
   let initialLead: any = null
   let preselectedCustomerId = params.customer_id || ''
 
-  if (params.lead_id) {
-    const { data: l } = await supabase.from('crm_leads').select('*').eq('id', params.lead_id).maybeSingle()
+  const resolvedLeadId = params.lead_id || params.leadId
+  if (resolvedLeadId) {
+    const { data: l } = await supabase.from('crm_leads').select('*').eq('id', resolvedLeadId).maybeSingle()
     if (l) {
       initialLead = l
       if (l.customer_id) {

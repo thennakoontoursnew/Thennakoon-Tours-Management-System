@@ -4,7 +4,14 @@ import { useState, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { apiRequestJson } from '@/lib/api/client-fetch'
-import { normalizeNewlines, calculateRentalDays, SUPPORTED_CURRENCIES, CURRENCY_SYMBOLS, DEFAULT_EXCHANGE_RATES } from '@/lib/utils/formatters'
+import { normalizeNewlines, SUPPORTED_CURRENCIES, CURRENCY_SYMBOLS, DEFAULT_EXCHANGE_RATES } from '@/lib/utils/formatters'
+import {
+  calculateRentalDuration,
+  deriveUnitRateForRateType,
+  formatDurationBreakdownBadge,
+  getBillableUnitsForRateType,
+  type RentalRateType,
+} from '@/lib/utils/rental-duration'
 import { getSuggestedVehicleRate, ServiceRateMode } from '@/lib/fleet/rate-helpers'
 import QuickCustomerModal from './quick-customer-modal'
 import { toast } from '@/components/ui/app-toast'
@@ -91,65 +98,84 @@ export default function NewQuotationForm({ customers: initialCustomers, vehicles
   }, [customersList, formData.customer_id])
 
   // Rental Days calculation
-  const rentalDays = useMemo(() => {
-    return calculateRentalDays(formData.rental_start_date, formData.rental_end_date)
-  }, [formData.rental_start_date, formData.rental_end_date])
+  const rentalDuration = useMemo(
+    () => calculateRentalDuration(formData.rental_start_date, formData.rental_end_date),
+    [formData.rental_start_date, formData.rental_end_date]
+  )
+  const rentalDays = rentalDuration.totalDays
 
-  const [items, setItems] = useState<any[]>([
-    matchedLeadVehicle
-      ? {
-          vehicle_id: matchedLeadVehicle.id,
-          rental_mode: 'self_drive' as ServiceRateMode,
-          description: `${matchedLeadVehicle.vehicle_name} [${matchedLeadVehicle.registration_number}] — Self-Drive${
-            matchedLeadVehicle.extra_km_charge ? ` (Rs.${matchedLeadVehicle.extra_km_charge}/- per extra kilometer)` : ''
-          }`,
-          quantity: 1,
-          number_of_days: rentalDays,
-          unit_rate: getSuggestedVehicleRate(matchedLeadVehicle, 'self_drive'),
-          driver_charge: 0,
-          additional_charge: 0,
-          deposit_amount: Number(matchedLeadVehicle.refundable_deposit || 0),
-          allowed_km: Number(matchedLeadVehicle.allowed_km_per_day || 100),
-          extra_km_charge: Number(matchedLeadVehicle.extra_km_charge || 50),
-        }
-      : {
-          vehicle_id: '',
-          rental_mode: 'self_drive' as ServiceRateMode,
-          description: 'Vehicle Rental Service',
-          quantity: 1,
-          number_of_days: rentalDays,
-          unit_rate: 0,
-          driver_charge: 0,
-          additional_charge: 0,
-          deposit_amount: 0,
-          allowed_km: 100,
-          extra_km_charge: 50,
-        },
-  ])
+  const [items, setItems] = useState<any[]>(() => {
+    const initialUnits = getBillableUnitsForRateType(rentalDuration, 'daily')
+    return [
+      matchedLeadVehicle
+        ? {
+            vehicle_id: matchedLeadVehicle.id,
+            rental_mode: 'self_drive' as ServiceRateMode,
+            rate_type: 'daily' as RentalRateType,
+            is_manual_qty: false,
+            description: `${matchedLeadVehicle.vehicle_name} [${matchedLeadVehicle.registration_number}] — Self-Drive${
+              matchedLeadVehicle.extra_km_charge ? ` (Rs.${matchedLeadVehicle.extra_km_charge}/- per extra kilometer)` : ''
+            }`,
+            quantity: 1,
+            number_of_days: initialUnits,
+            unit_rate: getSuggestedVehicleRate(matchedLeadVehicle, 'self_drive'),
+            driver_charge: 0,
+            additional_charge: 0,
+            deposit_amount: Number(matchedLeadVehicle.refundable_deposit || 0),
+            allowed_km: Number(matchedLeadVehicle.allowed_km_per_day || 100),
+            extra_km_charge: Number(matchedLeadVehicle.extra_km_charge || 50),
+          }
+        : {
+            vehicle_id: '',
+            rental_mode: 'self_drive' as ServiceRateMode,
+            rate_type: 'daily' as RentalRateType,
+            is_manual_qty: false,
+            description: 'Vehicle Rental Service',
+            quantity: 1,
+            number_of_days: initialUnits,
+            unit_rate: 0,
+            driver_charge: 0,
+            additional_charge: 0,
+            deposit_amount: 0,
+            allowed_km: 100,
+            extra_km_charge: 50,
+          },
+    ]
+  })
 
-  // Update item days when rentalDays change
+  // Auto-recalculate item durations whenever rental dates change (resets manual override)
   const handleDateChange = (field: string, val: string) => {
     const nextFormData = { ...formData, [field]: val }
     setFormData(nextFormData)
-    const newDays = calculateRentalDays(
+    const nextDuration = calculateRentalDuration(
       field === 'rental_start_date' ? val : formData.rental_start_date,
       field === 'rental_end_date' ? val : formData.rental_end_date
     )
-    setItems((prev) => prev.map((it) => ({ ...it, number_of_days: newDays })))
+    setItems((prev) =>
+      prev.map((it) => ({
+        ...it,
+        number_of_days: getBillableUnitsForRateType(nextDuration, it.rate_type || 'daily'),
+        is_manual_qty: false,
+      }))
+    )
   }
 
-  const handleVehicleSelect = (idx: number, vehicleId: string, overrideMode?: ServiceRateMode) => {
+  const handleVehicleSelect = (idx: number, vehicleId: string, overrideMode?: ServiceRateMode, overrideRateType?: RentalRateType) => {
     const selected = vehicles.find((v) => v.id === vehicleId)
     setItems((prev) => {
       const copy = [...prev]
       const mode: ServiceRateMode = overrideMode || copy[idx].rental_mode || 'self_drive'
+      const rType: RentalRateType = overrideRateType || copy[idx].rate_type || 'daily'
       copy[idx].vehicle_id = vehicleId
       copy[idx].rental_mode = mode
+      copy[idx].rate_type = rType
       if (selected) {
         const extraKmText = selected.extra_km_charge ? ` (Rs.${selected.extra_km_charge}/- per extra kilometer)` : ''
         const modeTag = mode === 'with_driver' ? ' — With Driver' : ' — Self-Drive'
+        const baseDailyRate = getSuggestedVehicleRate(selected, mode)
+        const explicitMonthly = mode === 'self_drive' ? Number(selected.monthly_rate || 0) : 0
         copy[idx].description = `${selected.vehicle_name} [${selected.registration_number}]${modeTag}${extraKmText}`
-        copy[idx].unit_rate = getSuggestedVehicleRate(selected, mode)
+        copy[idx].unit_rate = deriveUnitRateForRateType(baseDailyRate, rType, explicitMonthly)
         copy[idx].deposit_amount = Number(selected.refundable_deposit || 0)
         copy[idx].allowed_km = Number(selected.allowed_km_per_day || 100)
         copy[idx].extra_km_charge = Number(selected.extra_km_charge || 50)
@@ -171,12 +197,47 @@ export default function NewQuotationForm({ customers: initialCustomers, vehicles
     }
   }
 
+  const handleRateTypeChange = (idx: number, nextRateType: RentalRateType) => {
+    const currentItem = items[idx]
+    const nextUnits = getBillableUnitsForRateType(rentalDuration, nextRateType)
+    if (currentItem?.vehicle_id) {
+      const selected = vehicles.find((v) => v.id === currentItem.vehicle_id)
+      const mode: ServiceRateMode = currentItem.rental_mode || 'self_drive'
+      const baseDailyRate = selected ? getSuggestedVehicleRate(selected, mode) : 0
+      const explicitMonthly = selected && mode === 'self_drive' ? Number(selected.monthly_rate || 0) : 0
+      setItems((prev) => {
+        const copy = [...prev]
+        copy[idx] = {
+          ...copy[idx],
+          rate_type: nextRateType,
+          number_of_days: nextUnits,
+          is_manual_qty: false,
+          unit_rate: selected ? deriveUnitRateForRateType(baseDailyRate, nextRateType, explicitMonthly) : copy[idx].unit_rate,
+        }
+        return copy
+      })
+    } else {
+      setItems((prev) => {
+        const copy = [...prev]
+        copy[idx] = {
+          ...copy[idx],
+          rate_type: nextRateType,
+          number_of_days: nextUnits,
+          is_manual_qty: false,
+        }
+        return copy
+      })
+    }
+  }
+
   const addItemRow = () => {
     setItems((prev) => [
       ...prev,
       {
         vehicle_id: '',
         rental_mode: 'self_drive' as ServiceRateMode,
+        rate_type: 'daily' as RentalRateType,
+        is_manual_qty: false,
         description: 'Vehicle Rental Service',
         quantity: 1,
         number_of_days: rentalDays,
@@ -273,18 +334,24 @@ export default function NewQuotationForm({ customers: initialCustomers, vehicles
         company_name_snapshot: formData.company_name_snapshot,
         terms_and_conditions_snapshot: normalizeNewlines(formData.terms_and_conditions_snapshot),
         terms_and_conditions: normalizeNewlines(formData.terms_and_conditions_snapshot),
-        items: items.map(({ rental_mode, ...it }) => ({
-          ...it,
-          vehicle_id: it.vehicle_id || null,
-          quantity: Math.max(1, safeNum(it.quantity, 1)),
-          number_of_days: Math.max(1, safeNum(it.number_of_days, 1)),
-          unit_rate: Math.max(0, safeNum(it.unit_rate, 0)),
-          driver_charge: Math.max(0, safeNum(it.driver_charge, 0)),
-          additional_charge: Math.max(0, safeNum(it.additional_charge, 0)),
-          deposit_amount: Math.max(0, safeNum(it.deposit_amount, 0)),
-          allowed_km: Math.max(0, safeNum(it.allowed_km, 0)),
-          extra_km_charge: Math.max(0, safeNum(it.extra_km_charge, 0)),
-        })),
+        items: items.map((rawItem) => {
+          const it = { ...rawItem }
+          delete it.rental_mode
+          delete it.is_manual_qty
+          return {
+            ...it,
+            vehicle_id: it.vehicle_id || null,
+            rate_type: it.rate_type || 'daily',
+            quantity: Math.max(1, safeNum(it.quantity, 1)),
+            number_of_days: Math.max(0.01, safeNum(it.number_of_days, 1)),
+            unit_rate: Math.max(0, safeNum(it.unit_rate, 0)),
+            driver_charge: Math.max(0, safeNum(it.driver_charge, 0)),
+            additional_charge: Math.max(0, safeNum(it.additional_charge, 0)),
+            deposit_amount: Math.max(0, safeNum(it.deposit_amount, 0)),
+            allowed_km: Math.max(0, safeNum(it.allowed_km, 0)),
+            extra_km_charge: Math.max(0, safeNum(it.extra_km_charge, 0)),
+          }
+        }),
       }
 
       const res = await apiRequestJson<{ quotationId?: string }>('/api/quotations', 'POST', payload)
@@ -385,13 +452,18 @@ export default function NewQuotationForm({ customers: initialCustomers, vehicles
 
         {/* SECTION 2: Rental Information */}
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-4 shadow-xs">
-          <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
             <h3 className="text-xs font-bold uppercase tracking-wider text-amber-500 flex items-center gap-1.5">
               <Calendar size={16} />
               <span>2. Rental Information & Schedule</span>
             </h3>
-            <div className="px-3 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-xs">
-              Calculated Duration: <span className="text-amber-500 font-black">{rentalDays} Rental Day(s)</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/20 text-slate-800 dark:text-slate-200 font-bold text-xs">
+                Duration: <span className="text-amber-600 dark:text-amber-400 font-black">{formatDurationBreakdownBadge(rentalDuration)}</span>
+              </div>
+              <span className="text-[10px] font-medium text-slate-400">
+                24h = 1 day • 30d = 1 mo • 365d = 1 yr
+              </span>
             </div>
           </div>
 
@@ -459,9 +531,15 @@ export default function NewQuotationForm({ customers: initialCustomers, vehicles
           {items.map((item, idx) => {
             const selectedVeh = vehicles.find((v) => v.id === item.vehicle_id)
             const currentMode: ServiceRateMode = item.rental_mode || 'self_drive'
+            const currentRateType: RentalRateType = item.rate_type || 'daily'
+            const unitLabel = currentRateType === 'monthly' ? 'Months (30d)' : currentRateType === 'yearly' ? 'Years (365d)' : currentRateType === 'hourly' ? 'Hours' : 'Days (24h)'
+            const itemLineTotal =
+              Number(item.number_of_days || 0) * Number(item.unit_rate || 0) * Number(item.quantity || 1) +
+              Number(item.driver_charge || 0) +
+              Number(item.additional_charge || 0)
             return (
             <div key={idx} className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-850 border border-slate-200/80 dark:border-slate-800 space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-5 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-6 gap-3">
                 <div className="sm:col-span-2">
                   <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">Select Fleet Master Vehicle</label>
                   <select
@@ -489,22 +567,56 @@ export default function NewQuotationForm({ customers: initialCustomers, vehicles
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
-                    Rental Days <span className="text-[10px] font-normal text-slate-400">(Schedule Sync)</span>
-                  </label>
+                  <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">Rate Basis</label>
+                  <select
+                    value={currentRateType}
+                    onChange={(e) => handleRateTypeChange(idx, e.target.value as RentalRateType)}
+                    className="w-full p-2.5 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl text-xs border border-slate-200 dark:border-slate-700 focus:outline-none font-semibold"
+                  >
+                    <option value="daily">Daily (24h/day)</option>
+                    <option value="monthly">Monthly (30d/mo)</option>
+                    <option value="yearly">Yearly (365d/yr)</option>
+                    <option value="hourly">Hourly</option>
+                  </select>
+                </div>
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400">
+                      {unitLabel} / Qty
+                    </label>
+                    {item.is_manual_qty && (
+                      <button
+                        type="button"
+                        onClick={() => handleRateTypeChange(idx, currentRateType)}
+                        className="text-[10px] font-bold text-amber-600 hover:underline cursor-pointer"
+                        title="Reset to auto-calculated schedule duration"
+                      >
+                        Sync
+                      </button>
+                    )}
+                  </div>
                   <input
                     type="number"
-                    readOnly
-                    value={rentalDays}
-                    title="Rental days automatically equal schedule duration"
-                    className="w-full p-2.5 bg-slate-100 dark:bg-slate-800/60 text-slate-700 dark:text-slate-300 rounded-xl text-xs border border-slate-200 dark:border-slate-700 focus:outline-none cursor-not-allowed font-bold"
+                    min="0.01"
+                    step="0.01"
+                    value={item.number_of_days}
+                    onChange={(e) => {
+                      const val = Math.max(0.01, Number(e.target.value) || 0)
+                      setItems((prev) => {
+                        const copy = [...prev]
+                        copy[idx] = { ...copy[idx], number_of_days: val, is_manual_qty: true }
+                        return copy
+                      })
+                    }}
+                    className="w-full p-2.5 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl text-xs border border-slate-200 dark:border-slate-700 focus:outline-none font-mono font-bold"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">Daily Unit Rate ({formData.currency})</label>
+                  <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">Unit Rate ({formData.currency})</label>
                   <input
                     type="number"
                     min="0"
+                    step="0.01"
                     value={item.unit_rate}
                     onChange={(e) => {
                       const val = Number(e.target.value)
@@ -519,35 +631,42 @@ export default function NewQuotationForm({ customers: initialCustomers, vehicles
                 </div>
               </div>
 
-              {selectedVeh && (
-                <div className="flex flex-wrap items-center gap-2 text-[10px] text-slate-500 pt-1">
-                  <span className="font-bold uppercase tracking-wider text-slate-400">Rate Suggestions (LKR):</span>
-                  <button
-                    type="button"
-                    onClick={() => handleItemModeChange(idx, 'self_drive')}
-                    className={`px-2 py-0.5 rounded border font-mono cursor-pointer transition-colors ${
-                      currentMode === 'self_drive'
-                        ? 'bg-amber-400/20 border-amber-400 text-amber-700 dark:text-amber-300 font-bold'
-                        : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:border-amber-400'
-                    }`}
-                  >
-                    Self-Drive: {Number(selectedVeh.daily_rate || 0).toLocaleString()}/day
-                  </button>
-                  {Number(selectedVeh.selling_daily_rate_with_driver || 0) > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => handleItemModeChange(idx, 'with_driver')}
-                      className={`px-2 py-0.5 rounded border font-mono cursor-pointer transition-colors ${
-                        currentMode === 'with_driver'
-                          ? 'bg-blue-500/20 border-blue-400 text-blue-700 dark:text-blue-300 font-bold'
-                          : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:border-blue-400'
-                      }`}
-                    >
-                      With Driver: {Number(selectedVeh.selling_daily_rate_with_driver).toLocaleString()}/day
-                    </button>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
+                <div className="flex flex-wrap items-center gap-2 text-[10px] text-slate-500">
+                  {selectedVeh && (
+                    <>
+                      <span className="font-bold uppercase tracking-wider text-slate-400">Rate Suggestions (LKR):</span>
+                      <button
+                        type="button"
+                        onClick={() => handleItemModeChange(idx, 'self_drive')}
+                        className={`px-2 py-0.5 rounded border font-mono cursor-pointer transition-colors ${
+                          currentMode === 'self_drive'
+                            ? 'bg-amber-400/20 border-amber-400 text-amber-700 dark:text-amber-300 font-bold'
+                            : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:border-amber-400'
+                        }`}
+                      >
+                        Self-Drive: {Number(selectedVeh.daily_rate || 0).toLocaleString()}/day
+                      </button>
+                      {Number(selectedVeh.selling_daily_rate_with_driver || 0) > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => handleItemModeChange(idx, 'with_driver')}
+                          className={`px-2 py-0.5 rounded border font-mono cursor-pointer transition-colors ${
+                            currentMode === 'with_driver'
+                              ? 'bg-blue-500/20 border-blue-400 text-blue-700 dark:text-blue-300 font-bold'
+                              : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:border-blue-400'
+                          }`}
+                        >
+                          With Driver: {Number(selectedVeh.selling_daily_rate_with_driver).toLocaleString()}/day
+                        </button>
+                      )}
+                    </>
                   )}
                 </div>
-              )}
+                <div className="px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-500/20 font-bold text-slate-800 dark:text-slate-100">
+                  Line Total: <span className="font-mono text-amber-600 dark:text-amber-400">{formData.currency} {itemLineTotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                </div>
+              </div>
 
               {items.length > 1 && (
                 <div className="flex justify-end pt-1">

@@ -1,11 +1,12 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { apiRequestJson } from '@/lib/api/client-fetch'
 import { ArrowLeft, Save, AlertCircle, CheckCircle, Phone, FileText, ExternalLink, ShieldCheck, DollarSign } from 'lucide-react'
 import { SUPPORTED_CURRENCIES, CURRENCY_SYMBOLS, DEFAULT_EXCHANGE_RATES } from '@/lib/utils/formatters'
+import { calculateRentalDuration, formatDurationBreakdownBadge, getBillableUnitsForRateType, deriveUnitRateForRateType, type RentalRateType } from '@/lib/utils/rental-duration'
 import { getSuggestedVehicleRate, ServiceRateMode } from '@/lib/fleet/rate-helpers'
 import { toast } from '@/components/ui/app-toast'
 
@@ -26,7 +27,7 @@ export default function NewBookingForm({ customers, vehicles, initialCustomerId,
     customer_id: initialCustomerId || initialLead?.customer_id || '',
     booking_date: new Date().toISOString().split('T')[0],
     rental_start_at: initialLead?.pickup_date ? `${initialLead.pickup_date}T09:00` : `${new Date().toISOString().split('T')[0]}T09:00`,
-    rental_end_at: initialLead?.return_date ? `${initialLead.return_date}T18:00` : `${new Date(Date.now() + 86400000).toISOString().split('T')[0]}T18:00`,
+    rental_end_at: initialLead?.return_date ? `${initialLead.return_date}T09:00` : `${new Date(Date.now() + 86400000).toISOString().split('T')[0]}T09:00`,
     pickup_location: '',
     dropoff_location: '',
     destination: initialLead?.interested_vehicle_name ? `Requested: ${initialLead.interested_vehicle_name}` : '',
@@ -50,17 +51,49 @@ export default function NewBookingForm({ customers, vehicles, initialCustomerId,
 
   const [selectedVehicleId, setSelectedVehicleId] = useState<string>(matchedVehicle?.id || '')
   const [serviceMode, setServiceMode] = useState<ServiceRateMode>('self_drive')
+  const [rateType, setRateType] = useState<RentalRateType>('daily')
   const [vehicleRate, setVehicleRate] = useState<number>(Number(matchedVehicle?.daily_rate || 0))
+  const [manualUnits, setManualUnits] = useState<string>('')
   const selectedVehicle = vehicles.find((v) => v.id === selectedVehicleId)
   const isOnCallPartner = selectedVehicle?.status === 'available_on_call' || selectedVehicle?.holding_type === 'owner_held'
 
-  const handleVehicleSelectChange = (vid: string, modeOverride?: ServiceRateMode) => {
+  const rentalDuration = useMemo(
+    () => calculateRentalDuration(formData.rental_start_at, formData.rental_end_at),
+    [formData.rental_start_at, formData.rental_end_at]
+  )
+  const autoBillableUnits = useMemo(
+    () => getBillableUnitsForRateType(rentalDuration, rateType),
+    [rentalDuration, rateType]
+  )
+  const effectiveUnits = manualUnits !== '' && Number(manualUnits) > 0 ? Number(manualUnits) : autoBillableUnits
+  const computedTotalCharge = Math.max(0, Math.round(Number(vehicleRate || 0) * effectiveUnits * 100) / 100)
+
+  const handleScheduleChange = (field: 'rental_start_at' | 'rental_end_at', val: string) => {
+    setFormData((prev) => ({ ...prev, [field]: val }))
+    setManualUnits('')
+  }
+
+  const handleRateTypeChange = (nextRateType: RentalRateType) => {
+    setRateType(nextRateType)
+    setManualUnits('')
+    if (selectedVehicle) {
+      const baseDaily = getSuggestedVehicleRate(selectedVehicle, serviceMode)
+      const explicitMonthly = serviceMode === 'self_drive' ? Number(selectedVehicle.monthly_rate || 0) : 0
+      setVehicleRate(deriveUnitRateForRateType(baseDaily, nextRateType, explicitMonthly))
+    }
+  }
+
+  const handleVehicleSelectChange = (vid: string, modeOverride?: ServiceRateMode, rateTypeOverride?: RentalRateType) => {
     const mode = modeOverride || serviceMode
+    const rType = rateTypeOverride || rateType
     setSelectedVehicleId(vid)
     if (modeOverride) setServiceMode(modeOverride)
+    if (rateTypeOverride) setRateType(rateTypeOverride)
     const v = vehicles.find((item) => item.id === vid)
     if (v) {
-      setVehicleRate(getSuggestedVehicleRate(v, mode))
+      const baseDaily = getSuggestedVehicleRate(v, mode)
+      const explicitMonthly = mode === 'self_drive' ? Number(v.monthly_rate || 0) : 0
+      setVehicleRate(deriveUnitRateForRateType(baseDaily, rType, explicitMonthly))
     } else {
       setVehicleRate(0)
     }
@@ -126,7 +159,7 @@ export default function NewBookingForm({ customers, vehicles, initialCustomerId,
             vehicle_id: selectedVehicleId,
             rental_start_at: `${formData.rental_start_at}:00Z`,
             rental_end_at: `${formData.rental_end_at}:00Z`,
-            vehicle_rate: Math.max(0, safeNum(vehicleRate || vehicleMaster?.daily_rate, 0)),
+            vehicle_rate: Math.max(0, safeNum(computedTotalCharge || (vehicleMaster ? Number(vehicleMaster.daily_rate || 0) * effectiveUnits : 0), 0)),
             driver_charge: 0,
             deposit_amount: Math.max(0, safeNum(vehicleMaster?.refundable_deposit, 0)),
             allowed_km: vehicleMaster?.allowed_km_per_day ? safeNum(vehicleMaster.allowed_km_per_day, 0) : undefined,
@@ -206,7 +239,7 @@ export default function NewBookingForm({ customers, vehicles, initialCustomerId,
                 type="datetime-local"
                 required
                 value={formData.rental_start_at}
-                onChange={(e) => setFormData({ ...formData, rental_start_at: e.target.value })}
+                onChange={(e) => handleScheduleChange('rental_start_at', e.target.value)}
                 className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border border-slate-200 dark:border-slate-700 focus:outline-none"
               />
             </div>
@@ -216,10 +249,22 @@ export default function NewBookingForm({ customers, vehicles, initialCustomerId,
                 type="datetime-local"
                 required
                 value={formData.rental_end_at}
-                onChange={(e) => setFormData({ ...formData, rental_end_at: e.target.value })}
+                onChange={(e) => handleScheduleChange('rental_end_at', e.target.value)}
                 className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border border-slate-200 dark:border-slate-700 focus:outline-none"
               />
             </div>
+          </div>
+
+          <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-bold text-amber-700 dark:text-amber-300">Calculated Duration:</span>
+              <span className="font-black text-slate-900 dark:text-white">
+                {formatDurationBreakdownBadge(rentalDuration)}
+              </span>
+            </div>
+            <span className="text-[11px] text-slate-500 dark:text-slate-400">
+              24h = 1 day • 30d = 1 month • 365d = 1 year
+            </span>
           </div>
         </div>
 
@@ -269,20 +314,67 @@ export default function NewBookingForm({ customers, vehicles, initialCustomerId,
           </div>
 
           {selectedVehicle && (
-            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-850 border border-slate-200/80 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-3 gap-3 items-center text-xs">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
-                  Suggested Vehicle Rate ({formData.currency})
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  value={vehicleRate}
-                  onChange={(e) => setVehicleRate(Number(e.target.value))}
-                  className="w-full p-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border border-slate-200 dark:border-slate-700 focus:outline-none font-mono font-bold"
-                />
+            <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-850 border border-slate-200/80 dark:border-slate-800 space-y-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">Rate Basis</label>
+                  <select
+                    value={rateType}
+                    onChange={(e) => handleRateTypeChange(e.target.value as RentalRateType)}
+                    className="w-full p-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border border-slate-200 dark:border-slate-700 focus:outline-none font-semibold"
+                  >
+                    <option value="daily">Daily (24h/day)</option>
+                    <option value="monthly">Monthly (30d/mo)</option>
+                    <option value="yearly">Yearly (365d/yr)</option>
+                    <option value="hourly">Hourly</option>
+                  </select>
+                </div>
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400">
+                      {rateType === 'monthly' ? 'Months (30d)' : rateType === 'yearly' ? 'Years (365d)' : rateType === 'hourly' ? 'Hours' : 'Days (24h)'} / Qty
+                    </label>
+                    {manualUnits !== '' && (
+                      <button
+                        type="button"
+                        onClick={() => setManualUnits('')}
+                        className="text-[10px] font-bold text-amber-600 hover:underline cursor-pointer"
+                      >
+                        Sync
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    value={manualUnits !== '' ? manualUnits : autoBillableUnits}
+                    onChange={(e) => setManualUnits(e.target.value)}
+                    className="w-full p-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border border-slate-200 dark:border-slate-700 focus:outline-none font-mono font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
+                    Unit Rate ({formData.currency})
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={vehicleRate}
+                    onChange={(e) => setVehicleRate(Number(e.target.value))}
+                    className="w-full p-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border border-slate-200 dark:border-slate-700 focus:outline-none font-mono font-bold"
+                  />
+                </div>
+                <div className="p-2 rounded-lg bg-amber-500/10 border border-amber-500/20">
+                  <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">Calculated Total</span>
+                  <span className="font-mono font-black text-amber-600 dark:text-amber-400 text-sm">
+                    {formData.currency} {computedTotalCharge.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </span>
+                </div>
               </div>
-              <div className="sm:col-span-2 flex flex-wrap items-center gap-2 pt-3 sm:pt-0">
+
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-[11px] text-slate-500">Vehicle Rate Sheet:</span>
                 <button
                   type="button"

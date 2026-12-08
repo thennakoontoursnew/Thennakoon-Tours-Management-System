@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { ArrowLeft, Printer, CheckCircle, ArrowRightLeft, Calendar } from 'lucide-react'
 import { changeQuotationStatus } from '../quotation-actions'
 import { ConvertBookingButton } from './convert-booking-button'
-import { calculateRentalDays } from '@/lib/utils/formatters'
+import { calculateRentalDuration, formatDurationBreakdownBadge } from '@/lib/utils/rental-duration'
 
 interface PageProps {
   params: Promise<{ id: string }>
@@ -32,7 +32,9 @@ export default async function QuotationDetailPage({ params }: PageProps) {
     .not('status', 'in', '("cancelled","no_show")')
     .maybeSingle()
 
-  const canonicalDays = calculateRentalDays(quotation.rental_start_date, quotation.rental_end_date)
+  const duration = calculateRentalDuration(quotation.rental_start_date, quotation.rental_end_date)
+  const canonicalDays = duration.totalDays
+  const durationBadge = formatDurationBreakdownBadge(duration)
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto">
@@ -123,7 +125,7 @@ export default async function QuotationDetailPage({ params }: PageProps) {
             Rental Schedule & Route
           </h2>
           <div className="space-y-2 text-xs">
-            <div><span className="font-bold text-slate-700 dark:text-slate-300">Rental Schedule:</span> {quotation.rental_start_date} to {quotation.rental_end_date} ({canonicalDays} day(s))</div>
+            <div><span className="font-bold text-slate-700 dark:text-slate-300">Rental Schedule:</span> {quotation.rental_start_date} to {quotation.rental_end_date} <span className="text-amber-600 dark:text-amber-400 font-semibold">({durationBadge})</span></div>
             <div><span className="font-bold text-slate-700 dark:text-slate-300">Pickup Location:</span> {quotation.pickup_location || 'N/A'}</div>
             <div><span className="font-bold text-slate-700 dark:text-slate-300">Destination:</span> {quotation.destination || 'N/A'}</div>
             <div><span className="font-bold text-slate-700 dark:text-slate-300">Passengers:</span> {quotation.passenger_count || 1}</div>
@@ -141,8 +143,8 @@ export default async function QuotationDetailPage({ params }: PageProps) {
             <thead>
               <tr className="bg-slate-50 dark:bg-slate-850 text-slate-500 font-bold border-b border-slate-200 dark:border-slate-800 uppercase tracking-wider">
                 <th className="py-2.5 px-3">Item Description</th>
-                <th className="py-2.5 px-3">Days</th>
-                <th className="py-2.5 px-3">Daily Rate</th>
+                <th className="py-2.5 px-3">Days / Qty</th>
+                <th className="py-2.5 px-3">Unit Rate</th>
                 <th className="py-2.5 px-3">Driver Charge</th>
                 <th className="py-2.5 px-3 text-right">Line Total</th>
               </tr>

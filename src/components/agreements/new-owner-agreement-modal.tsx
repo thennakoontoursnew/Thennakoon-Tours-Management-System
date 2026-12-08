@@ -27,6 +27,12 @@ import {
   buildPcloudPdfFilename,
 } from '@/lib/storage/pcloud-client-archive'
 import { toast } from '@/components/ui/app-toast'
+import {
+  DAYS_PER_MONTH,
+  DAYS_PER_YEAR,
+  calculateRentalDuration,
+  formatDurationBreakdownBadge,
+} from '@/lib/utils/rental-duration'
 
 export interface OwnerModalOption {
   id: string
@@ -127,16 +133,19 @@ function formatToSlashDate(dateStr: string): string {
 function calculateEndDate(startDateStr: string, duration: string): string {
   if (!startDateStr) return ''
   try {
-    const d = new Date(startDateStr + 'T00:00:00')
-    let monthsToAdd = 1
-    if (duration.includes('03') || duration.toLowerCase().includes('3 month')) monthsToAdd = 3
-    else if (duration.includes('06') || duration.toLowerCase().includes('6 month')) monthsToAdd = 6
-    else if (duration.includes('YEAR') || duration.toLowerCase().includes('1 year')) monthsToAdd = 12
-    else if (duration.includes('02') || duration.toLowerCase().includes('2 month')) monthsToAdd = 2
+    const clean = startDateStr.split('T')[0]
+    const parts = clean.split('-').map(Number)
+    if (parts.length !== 3 || parts.some(isNaN)) return ''
+    const lower = duration.toLowerCase()
+    let daysToAdd = DAYS_PER_MONTH
+    if (lower.includes('02 years') || lower.includes('2 year')) daysToAdd = DAYS_PER_YEAR * 2
+    else if (lower.includes('year')) daysToAdd = DAYS_PER_YEAR
+    else if (lower.includes('06') || lower.includes('6 month')) daysToAdd = DAYS_PER_MONTH * 6
+    else if (lower.includes('03') || lower.includes('3 month')) daysToAdd = DAYS_PER_MONTH * 3
+    else if (lower.includes('02') || lower.includes('2 month')) daysToAdd = DAYS_PER_MONTH * 2
 
-    d.setMonth(d.getMonth() + monthsToAdd)
-    d.setDate(d.getDate() - 1)
-    return d.toISOString().slice(0, 10)
+    const endMs = Date.UTC(parts[0], parts[1] - 1, parts[2]) + daysToAdd * 86_400_000
+    return new Date(endMs).toISOString().slice(0, 10)
   } catch {
     return ''
   }
@@ -985,6 +994,25 @@ function NewOwnerAgreementModalForm({
                   />
                 </div>
               </div>
+
+              {(() => {
+                const agrDur = calculateRentalDuration(startDate, endDate)
+                const numericMonthly = Number(String(monthlyRental || '').replace(/[^0-9.]/g, '')) || 0
+                const estContractVal = Math.round(numericMonthly * agrDur.monthsExact)
+                return (
+                  <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div>
+                      <span className="font-bold text-amber-700 dark:text-amber-300">Agreement Duration: </span>
+                      <span className="font-black text-slate-900 dark:text-white">{formatDurationBreakdownBadge(agrDur)}</span>
+                    </div>
+                    {estContractVal > 0 && (
+                      <div className="font-bold text-slate-700 dark:text-slate-200">
+                        Est. Contract Value: <span className="font-mono text-amber-600 dark:text-amber-400">LKR {estContractVal.toLocaleString()}</span>
+                      </div>
+                    )}
+                  </div>
+                )
+              })()}
 
               {/* Initial Agreement Date (for renewal) */}
               <div className="p-4 rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-850/30 space-y-2">

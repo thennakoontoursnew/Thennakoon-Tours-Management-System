@@ -14,7 +14,7 @@ import {
   UserCheck,
   MapPin,
 } from 'lucide-react'
-import { calculateRentalDays } from '@/lib/utils/formatters'
+import { calculateRentalDuration } from '@/lib/utils/rental-duration'
 import VehicleDriverAssignmentRow from './vehicle-driver-assignment-row'
 import BookingHeaderActions from './booking-header-actions'
 import ActivityTimeline from './activity-timeline'
@@ -143,7 +143,7 @@ export default async function BookingDetailPage({ params }: PageProps) {
   if (booking.quotation_id) {
     const { data } = await supabase
       .from('quotations')
-      .select('id, quotation_number, status, grand_total')
+      .select('id, quotation_number, status, grand_total, rental_start_date, rental_end_date')
       .eq('id', booking.quotation_id)
       .maybeSingle()
     linkedQuotation = data
@@ -183,13 +183,14 @@ export default async function BookingDetailPage({ params }: PageProps) {
     if (notesData) bookingNotes = notesData
   } catch {}
 
-  // Calculate rental days safely
-  let rentalDays = 1
+  // Calculate rental duration (24h = 1 day, 30d = 1 month, 365d = 1 year)
+  let rentalDuration = calculateRentalDuration(booking.rental_start_at, booking.rental_end_at)
   try {
-    rentalDays = calculateRentalDays(booking.rental_start_at, booking.rental_end_at)
-  } catch {
-    rentalDays = 1
-  }
+    if (linkedQuotation?.rental_start_date && linkedQuotation?.rental_end_date) {
+      rentalDuration = calculateRentalDuration(linkedQuotation.rental_start_date, linkedQuotation.rental_end_date)
+    }
+  } catch {}
+  const rentalDays = rentalDuration.totalDays
 
   const primaryAgreement = activeAgreements.length > 0 ? activeAgreements[0] : null
   const primaryInvoice = linkedInvoices.length > 0 ? linkedInvoices[0] : null

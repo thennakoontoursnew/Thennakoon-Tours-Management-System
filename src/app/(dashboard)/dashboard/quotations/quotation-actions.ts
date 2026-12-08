@@ -3,7 +3,8 @@
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { quotationSchema } from '@/lib/validations/sales-documents'
-import { normalizeNewlines, calculateRentalDays } from '@/lib/utils/formatters'
+import { normalizeNewlines } from '@/lib/utils/formatters'
+import { calculateRentalDuration, getBillableUnitsForRateType, type RentalRateType } from '@/lib/utils/rental-duration'
 import { z } from 'zod'
 
 type QuotationInput = z.infer<typeof quotationSchema>
@@ -36,15 +37,18 @@ export async function createQuotation(values: QuotationInput) {
 
     const { items, ...headerData } = parsed.data
 
-    const canonicalDays = calculateRentalDays(headerData.rental_start_date, headerData.rental_end_date)
+    const duration = calculateRentalDuration(headerData.rental_start_date, headerData.rental_end_date)
     let subtotal = 0
     const processedItems = items.map((item) => {
-      const numDays = canonicalDays
-      const baseLineTotal = Number(numDays) * Number(item.unit_rate) * Number(item.quantity || 1)
-      const lineTotal = baseLineTotal + Number(item.driver_charge || 0) + Number(item.additional_charge || 0)
+      const { rate_type: rawRateType, ...dbItemFields } = item
+      const rateType = (rawRateType as RentalRateType | undefined) || 'daily'
+      const defaultUnits = getBillableUnitsForRateType(duration, rateType)
+      const numDays = Number(dbItemFields.number_of_days) > 0 ? Number(dbItemFields.number_of_days) : defaultUnits
+      const baseLineTotal = Number(numDays) * Number(dbItemFields.unit_rate) * Number(dbItemFields.quantity || 1)
+      const lineTotal = baseLineTotal + Number(dbItemFields.driver_charge || 0) + Number(dbItemFields.additional_charge || 0)
       subtotal += lineTotal
       return {
-        ...item,
+        ...dbItemFields,
         number_of_days: numDays,
         line_total: lineTotal,
       }
@@ -177,15 +181,18 @@ export async function updateQuotation(id: string, values: QuotationInput) {
 
     const { items, ...headerData } = parsed.data
 
-    const canonicalDays = calculateRentalDays(headerData.rental_start_date, headerData.rental_end_date)
+    const duration = calculateRentalDuration(headerData.rental_start_date, headerData.rental_end_date)
     let subtotal = 0
     const processedItems = items.map((item) => {
-      const numDays = canonicalDays
-      const baseLineTotal = Number(numDays) * Number(item.unit_rate) * Number(item.quantity || 1)
-      const lineTotal = baseLineTotal + Number(item.driver_charge || 0) + Number(item.additional_charge || 0)
+      const { rate_type: rawRateType, ...dbItemFields } = item
+      const rateType = (rawRateType as RentalRateType | undefined) || 'daily'
+      const defaultUnits = getBillableUnitsForRateType(duration, rateType)
+      const numDays = Number(dbItemFields.number_of_days) > 0 ? Number(dbItemFields.number_of_days) : defaultUnits
+      const baseLineTotal = Number(numDays) * Number(dbItemFields.unit_rate) * Number(dbItemFields.quantity || 1)
+      const lineTotal = baseLineTotal + Number(dbItemFields.driver_charge || 0) + Number(dbItemFields.additional_charge || 0)
       subtotal += lineTotal
       return {
-        ...item,
+        ...dbItemFields,
         number_of_days: numDays,
         line_total: lineTotal,
       }

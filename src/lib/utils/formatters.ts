@@ -2,6 +2,8 @@
  * Central String & Date Utility Helpers
  */
 
+import { calculateRentalDuration } from './rental-duration'
+
 const MONTH_NAMES_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const MONTH_NAMES_FULL = [
   'January',
@@ -229,31 +231,13 @@ export function normalizeNewlines(text: string | null | undefined): string {
 }
 
 /**
- * Calculates rental days between start and end date strings (YYYY-MM-DD).
- * Rule: Same start and end date = 1 rental day.
- * Inclusive calendar-day calculation: July 15 to July 16 = 2 days.
+ * Safely computes canonical rental days (minimum 1) using the standardized
+ * 24-hour day rule:
+ *  - Timestamps/datetimes: Math.max(1, Math.ceil(elapsedHours / 24))
+ *  - Date-only (YYYY-MM-DD): exact calendar day delta (e.g. 12/10 -> 12/23 = 13 days)
  */
 export function calculateRentalDays(startDateStr: string | null | undefined, endDateStr: string | null | undefined): number {
-  if (!startDateStr || !endDateStr) return 1
-  try {
-    const sClean = String(startDateStr).split('T')[0]
-    const eClean = String(endDateStr).split('T')[0]
-    const sParts = sClean.split('-').map(Number)
-    const eParts = eClean.split('-').map(Number)
-    if (sParts.length < 3 || eParts.length < 3 || sParts.some(isNaN) || eParts.some(isNaN)) return 1
-
-    const startUtc = Date.UTC(sParts[0], sParts[1] - 1, sParts[2])
-    const endUtc = Date.UTC(eParts[0], eParts[1] - 1, eParts[2])
-
-    if (endUtc < startUtc) return 1
-
-    const diffMs = endUtc - startUtc
-    const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24))
-
-    return diffDays + 1
-  } catch {
-    return 1
-  }
+  return calculateRentalDuration(startDateStr, endDateStr).totalDays
 }
 
 /**
