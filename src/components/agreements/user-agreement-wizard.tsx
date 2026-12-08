@@ -26,6 +26,10 @@ import { useVehicleAvailability } from '@/hooks/use-vehicle-availability'
 import { VehicleAvailabilityBar, VehicleConflictBanner } from '@/components/quotations/vehicle-availability-bar'
 import { SearchableCustomerCombobox, type SearchableCustomerOption } from '@/components/shared/searchable-customer-combobox'
 import { SearchableVehicleCombobox, type SearchableVehicleOption } from '@/components/shared/searchable-vehicle-combobox'
+import { DocumentPdfPreviewModal } from '@/components/shared/document-pdf-preview-modal'
+import { usePdfPreview } from '@/hooks/use-pdf-preview'
+import { generateAgreementPDF } from '@/lib/documents/agreement-pdf'
+import { buildUserAgreementPreviewPayload, fetchClientCompanySettingsCached } from '@/lib/documents/preview-snapshot-builders'
 import QuickCustomerModal from '@/app/(dashboard)/dashboard/quotations/new/quick-customer-modal'
 import { DEFAULT_LESSOR_BRANCH_ADDRESS } from '@/lib/agreements/schedule-utils'
 import { USER_AGREEMENT_VERSION } from '@/lib/agreements/templates/user-agreement-v1'
@@ -51,6 +55,7 @@ interface UserAgreementWizardProps {
   customers?: SearchableCustomerOption[]
   vehicles?: AgreementVehicleOption[]
   initialBlockingIntervals?: BlockingInterval[]
+  companySettings?: Record<string, unknown>
 }
 
 export function UserAgreementWizard({
@@ -58,6 +63,7 @@ export function UserAgreementWizard({
   customers = [],
   vehicles = [],
   initialBlockingIntervals = [],
+  companySettings,
 }: UserAgreementWizardProps) {
   const router = useRouter()
   const [form, setForm] = useState<UserAgreementFormData>(initialData)
@@ -67,6 +73,7 @@ export function UserAgreementWizard({
   const [activeSection, setActiveSection] = useState<string>('A')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const pdfPreview = usePdfPreview()
 
   const rentalDuration = calculateRentalDuration(form.rental_start_at, form.rental_end_at)
   const validation = validateUserAgreementData(form)
@@ -239,6 +246,21 @@ export function UserAgreementWizard({
     }
   }
 
+  const handlePreviewAgreementPdf = () => {
+    setError('')
+    void pdfPreview.openPreview({
+      title: `User Rental Agreement Preview (${form.agreement_number || 'DRAFT'})`,
+      subtitle: `${form.lessee.full_name || 'Lessee'} • ${form.vehicle.registration_number || form.vehicle.make_model || 'Vehicle'}`,
+      badgeText: 'DRAFT PREVIEW — NOT SAVED',
+      filename: `${form.agreement_number || 'User-Agreement'}-Preview.pdf`,
+      generate: async () => {
+        const cs = companySettings || (await fetchClientCompanySettingsCached())
+        const previewPayload = buildUserAgreementPreviewPayload(form, cs)
+        return generateAgreementPDF(previewPayload, cs)
+      },
+    })
+  }
+
   const sections = [
     { id: 'A', label: 'A. Agreement Info', badge: 'AUTO-FILLED' },
     { id: 'B', label: 'B. Lessee Info', badge: 'AUTO-FILLED' },
@@ -272,7 +294,16 @@ export function UserAgreementWizard({
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handlePreviewAgreementPdf}
+            disabled={saving}
+            className="px-4 py-2 rounded-xl border border-amber-400/50 bg-amber-500/10 text-amber-700 dark:text-amber-300 font-bold text-xs hover:bg-amber-500/20 flex items-center gap-1.5 cursor-pointer"
+          >
+            <FileText size={14} />
+            <span>Preview Agreement PDF</span>
+          </button>
           <button
             onClick={handleSaveDraft}
             disabled={saving}
@@ -1315,7 +1346,16 @@ export function UserAgreementWizard({
             <span>Generating this agreement will lock all 18 official legal clauses, schedule snapshots, and token values into an unalterable snapshot (`{USER_AGREEMENT_VERSION}`).</span>
           </div>
 
-          <div className="flex justify-end pt-3">
+          <div className="flex flex-wrap justify-end gap-2 pt-3">
+            <button
+              type="button"
+              onClick={handlePreviewAgreementPdf}
+              disabled={saving}
+              className="px-5 py-2.5 rounded-xl border border-amber-400/50 bg-amber-500/10 text-amber-700 dark:text-amber-300 font-bold text-xs hover:bg-amber-500/20 flex items-center gap-2 cursor-pointer"
+            >
+              <FileText size={15} />
+              <span>Preview Agreement PDF</span>
+            </button>
             <button
               onClick={handleGenerate}
               disabled={saving || !validation.isValid}
@@ -1335,6 +1375,28 @@ export function UserAgreementWizard({
           setCustomersList((prev) => [newCust, ...prev])
           handleLesseeCustomerPick(newCust.id, newCust)
         }}
+      />
+
+      <DocumentPdfPreviewModal
+        isOpen={pdfPreview.isOpen}
+        onClose={pdfPreview.closePreview}
+        title={pdfPreview.title}
+        subtitle={pdfPreview.subtitle}
+        badgeText={pdfPreview.badgeText}
+        blobUrl={pdfPreview.blobUrl}
+        filename={pdfPreview.filename}
+        isGenerating={pdfPreview.isGenerating}
+        error={pdfPreview.error}
+        saveNowLabel="Save & Lock Agreement"
+        isSaving={saving}
+        onSaveNow={
+          validation.isValid
+            ? () => {
+                pdfPreview.closePreview()
+                void handleGenerate()
+              }
+            : undefined
+        }
       />
     </div>
   )

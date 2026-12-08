@@ -27,6 +27,13 @@ import {
   buildPcloudPdfFilename,
 } from '@/lib/storage/pcloud-client-archive'
 import { toast } from '@/components/ui/app-toast'
+import { DocumentPdfPreviewModal } from '@/components/shared/document-pdf-preview-modal'
+import { usePdfPreview } from '@/hooks/use-pdf-preview'
+import { generateAgreementPDF } from '@/lib/documents/agreement-pdf'
+import {
+  buildOwnerAgreementPreviewPayload,
+  fetchClientCompanySettingsCached,
+} from '@/lib/documents/preview-snapshot-builders'
 import {
   DAYS_PER_MONTH,
   DAYS_PER_YEAR,
@@ -193,6 +200,7 @@ function NewOwnerAgreementModalForm({
   const [activeTab, setActiveTab] = useState<'parties' | 'term' | 'financials' | 'signatories'>('parties')
   const [submitting, setSubmitting] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
+  const pdfPreview = usePdfPreview()
 
   const defaultRegisteredOffice = companyAddress?.trim() || DEFAULT_OWNER_REGISTERED_OFFICE
   const defaultStaffRep =
@@ -455,6 +463,151 @@ function NewOwnerAgreementModalForm({
     }
   }
 
+  const buildAgreementDataPayload = () => ({
+    execution_date: executionDate,
+    execution_date_formatted: executionDateFormatted || formatToOrdinalDate(executionDate),
+    initial_agreement_date: initialAgreementDate || null,
+    initial_agreement_date_formatted: initialAgreementDate ? formatToSlashDate(initialAgreementDate) : null,
+    term_duration: termDuration,
+    start_date: startDate,
+    start_date_formatted: formatToSlashDate(startDate),
+    end_date: endDate,
+    end_date_formatted: formatToSlashDate(endDate),
+    handover_date: handoverDate,
+    handover_date_formatted: formatToSlashDate(handoverDate),
+
+    owner: {
+      full_name: ownerFullName,
+      national_id: ownerNic,
+      address: ownerAddress,
+      phone: ownerPhone,
+      email: ownerEmail,
+    },
+
+    vehicle: {
+      make_model: vehicleMakeModel,
+      registration_number: vehicleRegNo,
+      chassis_number: vehicleChassis,
+      engine_number: vehicleEngine,
+      current_mileage: vehicleMileage,
+    },
+
+    financials: {
+      settlement_rule: settlementRule,
+      monthly_rental: monthlyRental ? Number(monthlyRental.replace(/[^0-9.]/g, '')) : 350000,
+      monthly_mileage_quota_km:
+        monthlyMileageQuota !== '' ? Number(monthlyMileageQuota) : 3000,
+      allowed_km_per_day: allowedKmPerDay !== '' ? Number(allowedKmPerDay) : 100,
+      excess_mileage_rate_per_km:
+        excessMileageRate !== '' ? Number(excessMileageRate) : 0,
+      extra_km_charge: excessMileageRate !== '' ? Number(excessMileageRate) : 0,
+      service_interval_km: Number(serviceIntervalMileage) || 5000,
+      payment_day_of_month: paymentDayOfMonth || '30th',
+      renewal_charge: Number(renewalCharge) || 3000,
+      termination_notice_days: Number(terminationNoticeDays) || 30,
+    },
+
+    bank_details: {
+      account_holder_name: accountHolderName || ownerFullName,
+      bank_name: bankName,
+      bank_branch: bankBranch,
+      bank_account_number: bankAccountNo,
+    },
+
+    signatories: (() => {
+      const resolvedCompanySignatureUrl =
+        signatureMode === 'manual'
+          ? null
+          : signatureMode === 'custom'
+            ? customCompanySignatureUrl || null
+            : companyRepSignatureUrl || null
+      const resolvedRepAddress =
+        companyRepAddress.trim() || defaultRegisteredOffice
+      return {
+        company_rep_id: companyRepId || currentUserId || null,
+        company_rep_name: companyRepName.trim(),
+        company_rep_designation: companyRepDesignation.trim(),
+        company_rep_nic: companyRepNic.trim(),
+        company_rep_address: resolvedRepAddress,
+        signature_mode: signatureMode,
+        include_company_signature:
+          signatureMode !== 'manual' && Boolean(resolvedCompanySignatureUrl),
+        company_rep_signature_url: resolvedCompanySignatureUrl,
+        saved_signature_url: companyRepSignatureUrl || null,
+        custom_signature_url: customCompanySignatureUrl || null,
+        signing_location: resolvedRepAddress,
+        include_owner_signature: Boolean(includeOwnerSignature && ownerSavedSignatureUrl),
+        owner_signature_url:
+          includeOwnerSignature && ownerSavedSignatureUrl ? ownerSavedSignatureUrl : null,
+        company_witness_name: companyWitnessName.trim(),
+        company_witness_nic: companyWitnessNic.trim(),
+        company_witness_address: companyWitnessAddress.trim(),
+        company_witness_contact: companyWitnessContact.trim(),
+        owner_witness_name: ownerWitnessName.trim(),
+        owner_witness_nic: ownerWitnessNic.trim(),
+        owner_witness_address: ownerWitnessAddress.trim(),
+        owner_witness_contact: ownerWitnessContact.trim(),
+        owner_witness_company: ownerWitnessCompany.trim(),
+        witness_1: {
+          role: 'Witness 1',
+          name: companyWitnessName.trim(),
+          nic: companyWitnessNic.trim(),
+          address: companyWitnessAddress.trim(),
+          contact: companyWitnessContact.trim(),
+        },
+        witness_2: {
+          role: 'Witness 2',
+          name: ownerWitnessName.trim(),
+          nic: ownerWitnessNic.trim(),
+          address: ownerWitnessAddress.trim(),
+          contact: ownerWitnessContact.trim(),
+          company: ownerWitnessCompany.trim(),
+        },
+      }
+    })(),
+
+    special_remarks: specialRemarks || null,
+  })
+
+  const handlePreviewAgreement = () => {
+    setFormError(null)
+    if (!selectedOwnerId) {
+      const msg = 'Please select a Vehicle Owner before previewing the agreement.'
+      setFormError(msg)
+      toast.error(msg)
+      setActiveTab('parties')
+      return
+    }
+    if (selectedVehicleIds.length === 0) {
+      const msg = 'Please select at least one Vehicle before previewing the agreement.'
+      setFormError(msg)
+      toast.error(msg)
+      setActiveTab('parties')
+      return
+    }
+    const agreementDataPayload = buildAgreementDataPayload()
+    void pdfPreview.openPreview({
+      title: 'Owner Supply Agreement Preview',
+      subtitle: `${ownerFullName || 'Owner'} • ${vehicleRegNo || vehicleMakeModel || 'Vehicle'} (${termDuration})`,
+      badgeText: 'DRAFT PREVIEW — NOT SAVED',
+      filename: 'Owner-Agreement-Draft-Preview.pdf',
+      generate: async () => {
+        const cs = await fetchClientCompanySettingsCached()
+        const previewPayload = buildOwnerAgreementPreviewPayload({
+          vehicle_owner_id: selectedOwnerId,
+          agreement_start_date: startDate,
+          agreement_end_date: endDate,
+          settlement_rule: settlementRule,
+          monthly_km_quota: monthlyMileageQuota !== '' ? Number(monthlyMileageQuota) : 3000,
+          allowed_km_per_day: allowedKmPerDay !== '' ? Number(allowedKmPerDay) : 100,
+          extra_km_charge: excessMileageRate !== '' ? Number(excessMileageRate) : 0,
+          agreement_data: agreementDataPayload,
+        })
+        return generateAgreementPDF(previewPayload, cs)
+      },
+    })
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setFormError(null)
@@ -476,111 +629,7 @@ function NewOwnerAgreementModalForm({
 
     setSubmitting(true)
     try {
-      const agreementDataPayload = {
-        execution_date: executionDate,
-        execution_date_formatted: executionDateFormatted || formatToOrdinalDate(executionDate),
-        initial_agreement_date: initialAgreementDate || null,
-        initial_agreement_date_formatted: initialAgreementDate ? formatToSlashDate(initialAgreementDate) : null,
-        term_duration: termDuration,
-        start_date: startDate,
-        start_date_formatted: formatToSlashDate(startDate),
-        end_date: endDate,
-        end_date_formatted: formatToSlashDate(endDate),
-        handover_date: handoverDate,
-        handover_date_formatted: formatToSlashDate(handoverDate),
-
-        owner: {
-          full_name: ownerFullName,
-          national_id: ownerNic,
-          address: ownerAddress,
-          phone: ownerPhone,
-          email: ownerEmail,
-        },
-
-        vehicle: {
-          make_model: vehicleMakeModel,
-          registration_number: vehicleRegNo,
-          chassis_number: vehicleChassis,
-          engine_number: vehicleEngine,
-          current_mileage: vehicleMileage,
-        },
-
-        financials: {
-          settlement_rule: settlementRule,
-          monthly_rental: monthlyRental ? Number(monthlyRental.replace(/[^0-9.]/g, '')) : 350000,
-          monthly_mileage_quota_km:
-            monthlyMileageQuota !== '' ? Number(monthlyMileageQuota) : 3000,
-          allowed_km_per_day: allowedKmPerDay !== '' ? Number(allowedKmPerDay) : 100,
-          excess_mileage_rate_per_km:
-            excessMileageRate !== '' ? Number(excessMileageRate) : 0,
-          extra_km_charge: excessMileageRate !== '' ? Number(excessMileageRate) : 0,
-          service_interval_km: Number(serviceIntervalMileage) || 5000,
-          payment_day_of_month: paymentDayOfMonth || '30th',
-          renewal_charge: Number(renewalCharge) || 3000,
-          termination_notice_days: Number(terminationNoticeDays) || 30,
-        },
-
-        bank_details: {
-          account_holder_name: accountHolderName || ownerFullName,
-          bank_name: bankName,
-          bank_branch: bankBranch,
-          bank_account_number: bankAccountNo,
-        },
-
-        signatories: (() => {
-          const resolvedCompanySignatureUrl =
-            signatureMode === 'manual'
-              ? null
-              : signatureMode === 'custom'
-                ? customCompanySignatureUrl || null
-                : companyRepSignatureUrl || null
-          const resolvedRepAddress =
-            companyRepAddress.trim() || defaultRegisteredOffice
-          return {
-            company_rep_id: companyRepId || currentUserId || null,
-            company_rep_name: companyRepName.trim(),
-            company_rep_designation: companyRepDesignation.trim(),
-            company_rep_nic: companyRepNic.trim(),
-            company_rep_address: resolvedRepAddress,
-            signature_mode: signatureMode,
-            include_company_signature:
-              signatureMode !== 'manual' && Boolean(resolvedCompanySignatureUrl),
-            company_rep_signature_url: resolvedCompanySignatureUrl,
-            saved_signature_url: companyRepSignatureUrl || null,
-            custom_signature_url: customCompanySignatureUrl || null,
-            signing_location: resolvedRepAddress,
-            include_owner_signature: Boolean(includeOwnerSignature && ownerSavedSignatureUrl),
-            owner_signature_url:
-              includeOwnerSignature && ownerSavedSignatureUrl ? ownerSavedSignatureUrl : null,
-            company_witness_name: companyWitnessName.trim(),
-            company_witness_nic: companyWitnessNic.trim(),
-            company_witness_address: companyWitnessAddress.trim(),
-            company_witness_contact: companyWitnessContact.trim(),
-            owner_witness_name: ownerWitnessName.trim(),
-            owner_witness_nic: ownerWitnessNic.trim(),
-            owner_witness_address: ownerWitnessAddress.trim(),
-            owner_witness_contact: ownerWitnessContact.trim(),
-            owner_witness_company: ownerWitnessCompany.trim(),
-            witness_1: {
-              role: 'Witness 1',
-              name: companyWitnessName.trim(),
-              nic: companyWitnessNic.trim(),
-              address: companyWitnessAddress.trim(),
-              contact: companyWitnessContact.trim(),
-            },
-            witness_2: {
-              role: 'Witness 2',
-              name: ownerWitnessName.trim(),
-              nic: ownerWitnessNic.trim(),
-              address: ownerWitnessAddress.trim(),
-              contact: ownerWitnessContact.trim(),
-              company: ownerWitnessCompany.trim(),
-            },
-          }
-        })(),
-
-        special_remarks: specialRemarks || null,
-      }
+      const agreementDataPayload = buildAgreementDataPayload()
 
       const res = await apiRequestJson<{ agreement?: any }>('/api/agreements', 'POST', {
         action: 'owner_agreement',
@@ -1628,7 +1677,17 @@ function NewOwnerAgreementModalForm({
               )}
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handlePreviewAgreement}
+                disabled={submitting}
+                className="px-4 py-2 rounded-xl border border-amber-400/50 bg-amber-500/10 text-amber-700 dark:text-amber-300 font-bold hover:bg-amber-500/20 transition-all flex items-center gap-1.5 cursor-pointer"
+              >
+                <FileText size={14} />
+                <span>Preview Agreement</span>
+              </button>
+
               <button
                 type="button"
                 onClick={onClose}
@@ -1679,6 +1738,23 @@ function NewOwnerAgreementModalForm({
           </div>
         </form>
       </div>
+      <DocumentPdfPreviewModal
+        isOpen={pdfPreview.isOpen}
+        onClose={pdfPreview.closePreview}
+        title={pdfPreview.title}
+        subtitle={pdfPreview.subtitle}
+        badgeText={pdfPreview.badgeText}
+        blobUrl={pdfPreview.blobUrl}
+        filename={pdfPreview.filename}
+        isGenerating={pdfPreview.isGenerating}
+        error={pdfPreview.error}
+        saveNowLabel="Save Owner Agreement"
+        isSaving={submitting}
+        onSaveNow={() => {
+          pdfPreview.closePreview()
+          void handleSubmit({ preventDefault: () => {} } as React.FormEvent)
+        }}
+      />
     </div>
   )
 }

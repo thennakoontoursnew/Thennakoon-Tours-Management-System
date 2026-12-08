@@ -27,7 +27,7 @@ export default async function NewUserAgreementPage({
     notFound()
   }
 
-  const [{ data: customers }, { data: vehicles }, blockingIntervals] = await Promise.all([
+  const [{ data: customers }, { data: vehicles }, blockingIntervals, { data: companySettings }] = await Promise.all([
     supabase
       .from('customers')
       .select(
@@ -43,6 +43,7 @@ export default async function NewUserAgreementPage({
       .or('is_archived.is.null,is_archived.eq.false')
       .order('vehicle_name'),
     fetchBlockingIntervalsFromDb(supabase, { excludeBookingId: booking_id }),
+    supabase.from('company_settings').select('*').limit(1).maybeSingle(),
   ])
 
   return (
@@ -52,6 +53,7 @@ export default async function NewUserAgreementPage({
         customers={customers || []}
         vehicles={vehicles || []}
         initialBlockingIntervals={blockingIntervals}
+        companySettings={companySettings || undefined}
       />
     </div>
   )

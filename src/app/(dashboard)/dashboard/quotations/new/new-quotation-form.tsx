@@ -21,6 +21,10 @@ import {
 } from '@/components/quotations/vehicle-availability-bar'
 import { SearchableCustomerCombobox } from '@/components/shared/searchable-customer-combobox'
 import { SearchableVehicleCombobox } from '@/components/shared/searchable-vehicle-combobox'
+import { DocumentPdfPreviewModal } from '@/components/shared/document-pdf-preview-modal'
+import { usePdfPreview } from '@/hooks/use-pdf-preview'
+import { generateQuotationPDF } from '@/lib/documents/quotation-pdf'
+import { buildQuotationPreviewPayload, fetchClientCompanySettingsCached } from '@/lib/documents/preview-snapshot-builders'
 import QuickCustomerModal from './quick-customer-modal'
 import { toast } from '@/components/ui/app-toast'
 import {
@@ -46,19 +50,21 @@ interface Props {
   customers: any[]
   vehicles: any[]
   initialBlockingIntervals?: BlockingInterval[]
+  companySettings?: Record<string, unknown>
   template?: any
   userProfile?: any
   initialCustomerId?: string
   initialLead?: any
 }
 
-export default function NewQuotationForm({ customers: initialCustomers, vehicles, initialBlockingIntervals = [], template, userProfile, initialCustomerId, initialLead }: Props) {
+export default function NewQuotationForm({ customers: initialCustomers, vehicles, initialBlockingIntervals = [], companySettings, template, userProfile, initialCustomerId, initialLead }: Props) {
   const router = useRouter()
   const [customersList, setCustomersList] = useState<any[]>(initialCustomers || [])
   const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [actionType, setActionType] = useState<'draft' | 'preview'>('draft')
   const [error, setError] = useState<string | null>(null)
+  const pdfPreview = usePdfPreview()
 
   const matchedLeadVehicle = initialLead?.interested_vehicle_name
     ? vehicles.find(
@@ -413,10 +419,47 @@ export default function NewQuotationForm({ customers: initialCustomers, vehicles
     }
   }
 
+  const handlePreviewPdf = () => {
+    if (!formData.customer_id) {
+      const msg = 'Please select or add a customer before previewing the quotation PDF.'
+      setError(msg)
+      toast.error(msg)
+      return
+    }
+    const hasItem = items.some((it) => Boolean(it.vehicle_id) || Number(it.unit_rate || 0) > 0)
+    if (!hasItem) {
+      const msg = 'Please select a vehicle or enter a rate on at least one quotation item.'
+      setError(msg)
+      toast.error(msg)
+      return
+    }
+    setError(null)
+    void pdfPreview.openPreview({
+      title: 'Quotation PDF Preview',
+      subtitle: `${selectedCustomer?.full_name || 'Customer'} • ${formData.rental_start_date} to ${formData.rental_end_date}`,
+      badgeText: 'DRAFT PREVIEW — NOT SAVED',
+      filename: 'Quotation-Draft-Preview.pdf',
+      generate: async () => {
+        const cs = companySettings || (await fetchClientCompanySettingsCached())
+        const previewPayload = buildQuotationPreviewPayload({
+          formData,
+          customer: selectedCustomer || null,
+          vehicles,
+          items,
+          subtotal: calculatedSubtotal,
+          discountAmount: calculatedDiscount,
+          taxAmount: calculatedTax,
+          grandTotal: calculatedGrandTotal,
+        })
+        return generateQuotationPDF(previewPayload, cs)
+      },
+    })
+  }
+
   return (
     <div className="space-y-6 pb-24">
       {/* Top Bar */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <Link
             href="/dashboard/quotations"
@@ -429,6 +472,15 @@ export default function NewQuotationForm({ customers: initialCustomers, vehicles
             <p className="text-xs text-slate-500">Single-page ERP quotation creation form with live rate calculations and snapshot isolation.</p>
           </div>
         </div>
+        <button
+          type="button"
+          onClick={handlePreviewPdf}
+          disabled={loading}
+          className="px-4 py-2 rounded-xl border border-amber-400/50 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-xs font-bold hover:bg-amber-500/20 transition-all flex items-center gap-1.5 cursor-pointer"
+        >
+          <FileText size={15} />
+          <span>Preview PDF</span>
+        </button>
       </div>
 
       {error && (
@@ -993,7 +1045,17 @@ export default function NewQuotationForm({ customers: initialCustomers, vehicles
             Cancel
           </Link>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handlePreviewPdf}
+              disabled={loading}
+              className="px-4 py-2.5 rounded-xl border border-amber-400/50 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-xs font-bold hover:bg-amber-500/20 transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <FileText size={15} />
+              <span>Preview PDF</span>
+            </button>
+
             <button
               type="button"
               onClick={(e) => handleSubmit(e, 'draft')}
@@ -1022,6 +1084,25 @@ export default function NewQuotationForm({ customers: initialCustomers, vehicles
         isOpen={isCustomerModalOpen}
         onClose={() => setIsCustomerModalOpen(false)}
         onCustomerCreated={handleCustomerCreated}
+      />
+
+      {/* Pre-Save Corporate Letterhead PDF Preview Modal */}
+      <DocumentPdfPreviewModal
+        isOpen={pdfPreview.isOpen}
+        onClose={pdfPreview.closePreview}
+        title={pdfPreview.title}
+        subtitle={pdfPreview.subtitle}
+        badgeText={pdfPreview.badgeText}
+        blobUrl={pdfPreview.blobUrl}
+        filename={pdfPreview.filename}
+        isGenerating={pdfPreview.isGenerating}
+        error={pdfPreview.error}
+        saveNowLabel="Save Quotation Now"
+        isSaving={loading}
+        onSaveNow={() => {
+          pdfPreview.closePreview()
+          void handleSubmit({ preventDefault: () => {} } as React.FormEvent, 'preview')
+        }}
       />
     </div>
   )

@@ -2,6 +2,13 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { Plus, X, Trash2, FileText, ChevronDown, ChevronUp, AlertCircle, RefreshCw } from 'lucide-react'
+import { DocumentPdfPreviewModal } from '@/components/shared/document-pdf-preview-modal'
+import { usePdfPreview } from '@/hooks/use-pdf-preview'
+import { generateExpenseVoucherPDF } from '@/lib/documents/expense-voucher-pdf'
+import {
+  buildExpenseVoucherPreviewPayload,
+  fetchClientCompanySettingsCached,
+} from '@/lib/documents/preview-snapshot-builders'
 
 import {
   getNextVoucherNumberAction,
@@ -67,6 +74,7 @@ export function NewExpenseModal({ isOpen, onClose, onSubmit, initialData }: NewE
   const [preparedBy, setPreparedBy] = useState('Finance Officer')
   const [approvedBy, setApprovedBy] = useState('K. Thennakoon (Managing Director)')
   const [isAuthorized, setIsAuthorized] = useState(true)
+  const pdfPreview = usePdfPreview()
 
   // Load vehicles list on modal open
   useEffect(() => {
@@ -410,6 +418,62 @@ function formatRangeFromIso(startIso: string, endIso: string): string {
     const next = [...deductions]
     next[index] = { ...next[index], [field]: value }
     setDeductions(next)
+  }
+
+  const handlePreviewVoucherPdf = () => {
+    const cleanAdditions = additions.map((it) => ({
+      description: String(it.description || '').trim() || 'Gross Earning Line Item',
+      amount: Number.isFinite(Number(it.amount)) ? Number(it.amount) : 0,
+    }))
+    const cleanDeductions = deductions.map((it) => ({
+      description: String(it.description || '').trim() || 'Deduction Line Item',
+      amount: Number.isFinite(Number(it.amount)) ? Number(it.amount) : 0,
+    }))
+    const selectedVeh = vehicleId ? vehicles.find((v) => v.id === vehicleId) : null
+    const numAmount =
+      cleanAdditions.length > 0 || cleanDeductions.length > 0
+        ? calculatedNet
+        : Number(amount || 0)
+
+    setErrorMsg(null)
+    void pdfPreview.openPreview({
+      title: `Voucher PDF Preview (${voucherNumber || 'DRAFT'})`,
+      subtitle: `${customerName || supplierName || 'Beneficiary'} • Net Payout LKR ${numAmount.toLocaleString()}`,
+      badgeText: 'DRAFT PREVIEW — NOT SAVED',
+      filename: `${voucherNumber || 'Voucher-Preview'}.pdf`,
+      generate: async () => {
+        const cs = await fetchClientCompanySettingsCached()
+        const previewData = buildExpenseVoucherPreviewPayload({
+          voucher_number: voucherNumber || undefined,
+          expense_date: expenseDate,
+          category,
+          description: description || billName || 'Owner Payout & Statement Voucher',
+          payment_method: paymentMethod,
+          supplier_name: supplierName,
+          reference_number: referenceNumber,
+          bill_name: billName,
+          customer_name: customerName,
+          customer_phone: customerPhone,
+          owner_address: ownerAddress,
+          account_name: accountName,
+          account_number: accountNumber,
+          bank_name: bankName,
+          branch_name: branchName,
+          vehicle_name: selectedVeh?.vehicle_name || undefined,
+          vehicle_reg_no: selectedVeh?.registration_number || undefined,
+          rental_period: rentalPeriod,
+          additions: cleanAdditions,
+          deductions: cleanDeductions,
+          amount: numAmount,
+          net_balance: numAmount,
+          remark,
+          special_notice: specialNotice,
+          prepared_by: preparedBy,
+          approved_by: isAuthorized ? (approvedBy || 'K. Thennakoon (Managing Director)') : 'Pending Approval',
+        })
+        return generateExpenseVoucherPDF(previewData, cs || undefined)
+      },
+    })
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -1014,7 +1078,18 @@ function formatRangeFromIso(startIso: string, endIso: string): string {
             </div>
           )}
 
-          <div className="pt-3 flex items-center justify-end gap-3 border-t border-slate-100 dark:border-slate-800">
+          <div className="pt-3 flex flex-wrap items-center justify-end gap-3 border-t border-slate-100 dark:border-slate-800">
+            {(isVoucherMode || category === 'owner_payout' || category === 'owner_statement') && (
+              <button
+                type="button"
+                onClick={handlePreviewVoucherPdf}
+                disabled={loading}
+                className="px-4 py-2 rounded-xl border border-amber-400/50 bg-amber-500/10 text-amber-700 dark:text-amber-300 font-bold text-xs hover:bg-amber-500/20 flex items-center gap-1.5 cursor-pointer"
+              >
+                <FileText size={14} />
+                <span>Preview Voucher PDF</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => { setErrorMsg(null); onClose() }}
@@ -1032,6 +1107,23 @@ function formatRangeFromIso(startIso: string, endIso: string): string {
           </div>
         </form>
       </div>
+      <DocumentPdfPreviewModal
+        isOpen={pdfPreview.isOpen}
+        onClose={pdfPreview.closePreview}
+        title={pdfPreview.title}
+        subtitle={pdfPreview.subtitle}
+        badgeText={pdfPreview.badgeText}
+        blobUrl={pdfPreview.blobUrl}
+        filename={pdfPreview.filename}
+        isGenerating={pdfPreview.isGenerating}
+        error={pdfPreview.error}
+        saveNowLabel={initialData ? 'Update Voucher Now' : 'Record Payout Voucher'}
+        isSaving={loading}
+        onSaveNow={() => {
+          pdfPreview.closePreview()
+          void handleSubmit({ preventDefault: () => {} } as React.FormEvent)
+        }}
+      />
     </div>
   )
 }

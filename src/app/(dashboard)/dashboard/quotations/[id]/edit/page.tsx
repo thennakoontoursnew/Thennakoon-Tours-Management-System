@@ -11,7 +11,7 @@ export default async function EditQuotationPage({ params }: PageProps) {
   const { id } = await params
   const supabase = await createClient()
 
-  const [{ data: quotation }, { data: customers }, { data: vehicles }, blockingIntervals] = await Promise.all([
+  const [{ data: quotation }, { data: customers }, { data: vehicles }, blockingIntervals, { data: companySettings }] = await Promise.all([
     supabase
       .from('quotations')
       .select('*, customer:customers(*), items:quotation_items(*)')
@@ -19,7 +19,7 @@ export default async function EditQuotationPage({ params }: PageProps) {
       .single(),
     supabase
       .from('customers')
-      .select('id, customer_code, full_name, mobile, whatsapp, nic, passport_number, company_name, email')
+      .select('id, customer_code, full_name, mobile, whatsapp, nic, passport_number, company_name, email, address_line_1, address')
       .eq('is_archived', false)
       .order('full_name'),
     supabase
@@ -30,6 +30,7 @@ export default async function EditQuotationPage({ params }: PageProps) {
       .eq('is_archived', false)
       .order('vehicle_name'),
     fetchBlockingIntervalsFromDb(supabase, { excludeQuotationId: id }),
+    supabase.from('company_settings').select('*').limit(1).maybeSingle(),
   ])
 
   if (!quotation) {
@@ -43,6 +44,7 @@ export default async function EditQuotationPage({ params }: PageProps) {
         customers={customers || []}
         vehicles={vehicles || []}
         initialBlockingIntervals={blockingIntervals}
+        companySettings={companySettings || undefined}
       />
     </div>
   )

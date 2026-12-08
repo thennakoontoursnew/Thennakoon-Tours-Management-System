@@ -40,10 +40,10 @@ export default async function NewQuotationPage({ searchParams }: PageProps) {
     }
   }
 
-  const [{ data: customers }, { data: vehicles }, res, blockingIntervals] = await Promise.all([
+  const [{ data: customers }, { data: vehicles }, res, blockingIntervals, { data: companySettings }] = await Promise.all([
     supabase
       .from('customers')
-      .select('id, customer_code, full_name, mobile, whatsapp, nic, passport_number, company_name, email')
+      .select('id, customer_code, full_name, mobile, whatsapp, nic, passport_number, company_name, email, address_line_1, address')
       .eq('is_archived', false)
       .order('full_name'),
     supabase
@@ -55,6 +55,7 @@ export default async function NewQuotationPage({ searchParams }: PageProps) {
       .order('vehicle_name'),
     getDocumentTemplateByType('quotation'),
     fetchBlockingIntervalsFromDb(supabase),
+    supabase.from('company_settings').select('*').limit(1).maybeSingle(),
   ])
   const template = res.template
 
@@ -64,6 +65,7 @@ export default async function NewQuotationPage({ searchParams }: PageProps) {
         customers={customers || []}
         vehicles={vehicles || []}
         initialBlockingIntervals={blockingIntervals}
+        companySettings={companySettings || undefined}
         template={template}
         userProfile={userProfile}
         initialCustomerId={preselectedCustomerId}

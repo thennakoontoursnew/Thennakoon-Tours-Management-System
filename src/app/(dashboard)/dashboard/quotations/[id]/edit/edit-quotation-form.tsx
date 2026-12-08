@@ -22,6 +22,10 @@ import {
 } from '@/components/quotations/vehicle-availability-bar'
 import { SearchableCustomerCombobox } from '@/components/shared/searchable-customer-combobox'
 import { SearchableVehicleCombobox } from '@/components/shared/searchable-vehicle-combobox'
+import { DocumentPdfPreviewModal } from '@/components/shared/document-pdf-preview-modal'
+import { usePdfPreview } from '@/hooks/use-pdf-preview'
+import { generateQuotationPDF } from '@/lib/documents/quotation-pdf'
+import { buildQuotationPreviewPayload, fetchClientCompanySettingsCached } from '@/lib/documents/preview-snapshot-builders'
 import QuickCustomerModal from '../../new/quick-customer-modal'
 import { ArrowLeft, Save, Plus, Trash2, AlertCircle, FileText, Building2, User, Calculator, ShieldAlert, Eye } from 'lucide-react'
 
@@ -30,14 +34,16 @@ interface Props {
   customers: any[]
   vehicles: any[]
   initialBlockingIntervals?: BlockingInterval[]
+  companySettings?: Record<string, unknown>
 }
 
-export default function EditQuotationForm({ quotation, customers, vehicles, initialBlockingIntervals = [] }: Props) {
+export default function EditQuotationForm({ quotation, customers, vehicles, initialBlockingIntervals = [], companySettings }: Props) {
   const router = useRouter()
   const [customersList, setCustomersList] = useState<any[]>(customers || [])
   const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const pdfPreview = usePdfPreview()
 
   const [formData, setFormData] = useState({
     customer_id: quotation.customer_id || '',
@@ -354,19 +360,73 @@ export default function EditQuotationForm({ quotation, customers, vehicles, init
     router.refresh()
   }
 
+  const handlePreviewPdf = () => {
+    const selectedCustomer =
+      customersList.find((c) => c.id === formData.customer_id) || quotation.customer || null
+    if (!formData.customer_id) {
+      const msg = 'Please select a customer before previewing the quotation PDF.'
+      setError(msg)
+      toast.error(msg)
+      return
+    }
+    const hasItem = items.some((it) => Boolean(it.vehicle_id) || Number(it.unit_rate || 0) > 0)
+    if (!hasItem) {
+      const msg = 'Please select a vehicle or enter a rate on at least one quotation item.'
+      setError(msg)
+      toast.error(msg)
+      return
+    }
+    setError(null)
+    void pdfPreview.openPreview({
+      title: `Quotation PDF Preview (${quotation.quotation_number})`,
+      subtitle: `${selectedCustomer?.full_name || 'Customer'} • ${formData.rental_start_date} to ${formData.rental_end_date}`,
+      badgeText: 'LIVE EDIT PREVIEW — UNSAVED CHANGES',
+      filename: `${quotation.quotation_number || 'Quotation'}-Preview.pdf`,
+      generate: async () => {
+        const cs = companySettings || (await fetchClientCompanySettingsCached())
+        const previewPayload = buildQuotationPreviewPayload({
+          formData: {
+            ...formData,
+            quotation_number: quotation.quotation_number,
+            status: quotation.status,
+          },
+          customer: selectedCustomer,
+          vehicles,
+          items,
+          subtotal: calculatedSubtotal,
+          discountAmount: calculatedDiscount,
+          taxAmount: calculatedTax,
+          grandTotal: calculatedGrandTotal,
+        })
+        return generateQuotationPDF(previewPayload, cs)
+      },
+    })
+  }
+
   return (
     <div className="space-y-6 pb-24">
-      <div className="flex items-center gap-3">
-        <Link
-          href={`/dashboard/quotations/${quotation.id}`}
-          className="p-2 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-100"
-        >
-          <ArrowLeft size={18} />
-        </Link>
-        <div>
-          <h1 className="text-2xl font-black text-slate-900 dark:text-white">Edit Quotation ({quotation.quotation_number})</h1>
-          <p className="text-xs text-slate-500">Edit quotation details and saved instance snapshots.</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <Link
+            href={`/dashboard/quotations/${quotation.id}`}
+            className="p-2 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-100"
+          >
+            <ArrowLeft size={18} />
+          </Link>
+          <div>
+            <h1 className="text-2xl font-black text-slate-900 dark:text-white">Edit Quotation ({quotation.quotation_number})</h1>
+            <p className="text-xs text-slate-500">Edit quotation details and saved instance snapshots.</p>
+          </div>
         </div>
+        <button
+          type="button"
+          onClick={handlePreviewPdf}
+          disabled={loading}
+          className="px-4 py-2 rounded-xl border border-amber-400/50 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-xs font-bold hover:bg-amber-500/20 transition-all flex items-center gap-1.5 cursor-pointer"
+        >
+          <FileText size={15} />
+          <span>Preview PDF</span>
+        </button>
       </div>
 
       {error && (
@@ -851,13 +911,22 @@ export default function EditQuotationForm({ quotation, customers, vehicles, init
         </div>
 
         {/* Submit Bar */}
-        <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex justify-end gap-3">
+        <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-wrap justify-end gap-3">
           <Link
             href={`/dashboard/quotations/${quotation.id}`}
             className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-100"
           >
             Cancel
           </Link>
+          <button
+            type="button"
+            onClick={handlePreviewPdf}
+            disabled={loading}
+            className="px-4 py-2.5 rounded-xl border border-amber-400/50 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-xs font-bold hover:bg-amber-500/20 transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            <FileText size={15} />
+            <span>Preview PDF</span>
+          </button>
           <button
             type="submit"
             disabled={loading}
@@ -874,6 +943,23 @@ export default function EditQuotationForm({ quotation, customers, vehicles, init
         onCustomerCreated={(newCust) => {
           setCustomersList((prev) => [newCust, ...prev])
           setFormData((prev) => ({ ...prev, customer_id: newCust.id }))
+        }}
+      />
+      <DocumentPdfPreviewModal
+        isOpen={pdfPreview.isOpen}
+        onClose={pdfPreview.closePreview}
+        title={pdfPreview.title}
+        subtitle={pdfPreview.subtitle}
+        badgeText={pdfPreview.badgeText}
+        blobUrl={pdfPreview.blobUrl}
+        filename={pdfPreview.filename}
+        isGenerating={pdfPreview.isGenerating}
+        error={pdfPreview.error}
+        saveNowLabel="Save Quotation Now"
+        isSaving={loading}
+        onSaveNow={() => {
+          pdfPreview.closePreview()
+          void handleSubmit({ preventDefault: () => {} } as React.FormEvent)
         }}
       />
     </div>
