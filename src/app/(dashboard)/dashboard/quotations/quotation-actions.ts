@@ -5,6 +5,7 @@ import { revalidatePath } from 'next/cache'
 import { quotationSchema } from '@/lib/validations/sales-documents'
 import { normalizeNewlines } from '@/lib/utils/formatters'
 import { calculateRentalDuration, getBillableUnitsForRateType, type RentalRateType } from '@/lib/utils/rental-duration'
+import { validateVehiclesAvailabilityForDateRange } from '@/lib/fleet/vehicle-availability-server'
 import { z } from 'zod'
 
 type QuotationInput = z.infer<typeof quotationSchema>
@@ -36,6 +37,15 @@ export async function createQuotation(values: QuotationInput) {
     }
 
     const { items, ...headerData } = parsed.data
+
+    const availCheck = await validateVehiclesAvailabilityForDateRange(supabase, {
+      vehicleIds: items.map((it) => it.vehicle_id),
+      startDate: headerData.rental_start_date,
+      endDate: headerData.rental_end_date,
+    })
+    if (!availCheck.ok) {
+      return { success: false, error: availCheck.error }
+    }
 
     const duration = calculateRentalDuration(headerData.rental_start_date, headerData.rental_end_date)
     let subtotal = 0
@@ -168,7 +178,7 @@ export async function updateQuotation(id: string, values: QuotationInput) {
 
     const { data: existing } = await supabase
       .from('quotations')
-      .select('status')
+      .select('status, items:quotation_items(vehicle_id)')
       .eq('id', id)
       .single()
 
@@ -180,6 +190,23 @@ export async function updateQuotation(id: string, values: QuotationInput) {
     if (!parsed.success) return { success: false, error: parsed.error.issues[0].message }
 
     const { items, ...headerData } = parsed.data
+
+    const allowedVehicleIds = Array.isArray(existing?.items)
+      ? (existing.items as Array<{ vehicle_id?: string | null }>)
+          .map((it) => it.vehicle_id)
+          .filter((vid): vid is string => Boolean(vid))
+      : []
+
+    const availCheck = await validateVehiclesAvailabilityForDateRange(supabase, {
+      vehicleIds: items.map((it) => it.vehicle_id),
+      startDate: headerData.rental_start_date,
+      endDate: headerData.rental_end_date,
+      excludeQuotationId: id,
+      allowedVehicleIds,
+    })
+    if (!availCheck.ok) {
+      return { success: false, error: availCheck.error }
+    }
 
     const duration = calculateRentalDuration(headerData.rental_start_date, headerData.rental_end_date)
     let subtotal = 0

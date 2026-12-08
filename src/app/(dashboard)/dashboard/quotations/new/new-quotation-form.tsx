@@ -13,6 +13,13 @@ import {
   type RentalRateType,
 } from '@/lib/utils/rental-duration'
 import { getSuggestedVehicleRate, ServiceRateMode } from '@/lib/fleet/rate-helpers'
+import type { BlockingInterval } from '@/lib/fleet/vehicle-availability'
+import { useVehicleAvailability } from '@/hooks/use-vehicle-availability'
+import {
+  VehicleAvailabilityBar,
+  VehicleConflictBanner,
+  VehicleSelectOptions,
+} from '@/components/quotations/vehicle-availability-bar'
 import QuickCustomerModal from './quick-customer-modal'
 import { toast } from '@/components/ui/app-toast'
 import {
@@ -37,13 +44,14 @@ import {
 interface Props {
   customers: any[]
   vehicles: any[]
+  initialBlockingIntervals?: BlockingInterval[]
   template?: any
   userProfile?: any
   initialCustomerId?: string
   initialLead?: any
 }
 
-export default function NewQuotationForm({ customers: initialCustomers, vehicles, template, userProfile, initialCustomerId, initialLead }: Props) {
+export default function NewQuotationForm({ customers: initialCustomers, vehicles, initialBlockingIntervals = [], template, userProfile, initialCustomerId, initialLead }: Props) {
   const router = useRouter()
   const [customersList, setCustomersList] = useState<any[]>(initialCustomers || [])
   const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false)
@@ -90,6 +98,21 @@ export default function NewQuotationForm({ customers: initialCustomers, vehicles
     prepared_by_designation_snapshot: template?.prepared_by_designation || 'Admin & Marketing Assistant',
     company_name_snapshot: template?.company_name || 'Thennakoon Tours (Pvt) Ltd',
     terms_and_conditions_snapshot: normalizeNewlines(template?.default_terms_and_conditions) || 'Standard Thennakoon Tours quotation terms apply.',
+  })
+
+  const [showUnavailableVehicles, setShowUnavailableVehicles] = useState(false)
+
+  const {
+    availabilityMap,
+    availableCount,
+    unavailableCount,
+    isRefreshing: isAvailabilityRefreshing,
+    dateRangeLabel,
+  } = useVehicleAvailability({
+    vehicles,
+    initialBlockingIntervals,
+    startDate: formData.rental_start_date,
+    endDate: formData.rental_end_date,
   })
 
   // Selected customer details preview
@@ -288,6 +311,17 @@ export default function NewQuotationForm({ customers: initialCustomers, vehicles
     if (loading) return
     if (!formData.customer_id) {
       const msg = 'Please select or add a customer.'
+      setError(msg)
+      toast.error(msg)
+      return
+    }
+    const conflictingItem = items.find(
+      (it) => it.vehicle_id && availabilityMap[it.vehicle_id] && !availabilityMap[it.vehicle_id].isAvailable
+    )
+    if (conflictingItem) {
+      const veh = vehicles.find((v) => v.id === conflictingItem.vehicle_id)
+      const reason = availabilityMap[conflictingItem.vehicle_id]?.primaryReason || 'unavailable for selected dates'
+      const msg = `Selected vehicle ${veh?.registration_number || veh?.vehicle_name || ''} is not available (${reason}). Please pick an available vehicle.`
       setError(msg)
       toast.error(msg)
       return
@@ -513,11 +547,21 @@ export default function NewQuotationForm({ customers: initialCustomers, vehicles
 
         {/* SECTION 3: Vehicle and Pricing */}
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-4 shadow-xs">
-          <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-amber-500 flex items-center gap-1.5">
-              <Car size={16} />
-              <span>3. Vehicle Items & Custom Rate Overrides</span>
-            </h3>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-amber-500 flex items-center gap-1.5">
+                <Car size={16} />
+                <span>3. Vehicle Items & Custom Rate Overrides</span>
+              </h3>
+              <VehicleAvailabilityBar
+                availableCount={availableCount}
+                unavailableCount={unavailableCount}
+                dateRangeLabel={dateRangeLabel}
+                showUnavailable={showUnavailableVehicles}
+                onToggleShowUnavailable={setShowUnavailableVehicles}
+                isRefreshing={isAvailabilityRefreshing}
+              />
+            </div>
             <button
               type="button"
               onClick={addItemRow}
@@ -532,6 +576,9 @@ export default function NewQuotationForm({ customers: initialCustomers, vehicles
             const selectedVeh = vehicles.find((v) => v.id === item.vehicle_id)
             const currentMode: ServiceRateMode = item.rental_mode || 'self_drive'
             const currentRateType: RentalRateType = item.rate_type || 'daily'
+            const itemAvailStatus = item.vehicle_id ? availabilityMap[item.vehicle_id] : undefined
+            const itemConflictReason =
+              itemAvailStatus && !itemAvailStatus.isAvailable ? itemAvailStatus.primaryReason : null
             const unitLabel = currentRateType === 'monthly' ? 'Months (30d)' : currentRateType === 'yearly' ? 'Years (365d)' : currentRateType === 'hourly' ? 'Hours' : 'Days (24h)'
             const itemLineTotal =
               Number(item.number_of_days || 0) * Number(item.unit_rate || 0) * Number(item.quantity || 1) +
@@ -539,20 +586,23 @@ export default function NewQuotationForm({ customers: initialCustomers, vehicles
               Number(item.additional_charge || 0)
             return (
             <div key={idx} className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-850 border border-slate-200/80 dark:border-slate-800 space-y-3">
+              {itemConflictReason && <VehicleConflictBanner reason={itemConflictReason} />}
               <div className="grid grid-cols-1 sm:grid-cols-6 gap-3">
                 <div className="sm:col-span-2">
                   <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">Select Fleet Master Vehicle</label>
                   <select
                     value={item.vehicle_id}
                     onChange={(e) => handleVehicleSelect(idx, e.target.value)}
-                    className="w-full p-2.5 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl text-xs border border-slate-200 dark:border-slate-700 focus:outline-none font-medium"
+                    className={`w-full p-2.5 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl text-xs border focus:outline-none font-medium ${
+                      itemConflictReason ? 'border-amber-500 ring-1 ring-amber-500/40' : 'border-slate-200 dark:border-slate-700'
+                    }`}
                   >
-                    <option value="">-- Choose Fleet Vehicle --</option>
-                    {vehicles.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        [{v.vehicle_code}] {v.vehicle_name} ({v.registration_number}) - LKR {Number(v.daily_rate).toLocaleString()}/day
-                      </option>
-                    ))}
+                    <VehicleSelectOptions
+                      vehicles={vehicles}
+                      availabilityMap={availabilityMap}
+                      selectedVehicleId={item.vehicle_id || ''}
+                      showUnavailable={showUnavailableVehicles}
+                    />
                   </select>
                 </div>
                 <div>

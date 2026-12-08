@@ -2,6 +2,7 @@ import { createClient } from '@/lib/supabase/server'
 import NewQuotationForm from './new-quotation-form'
 import { getDocumentTemplateByType } from '../../document-templates/template-actions'
 import { convertLeadToCustomerDirect } from '@/lib/crm/lead-conversion'
+import { fetchBlockingIntervalsFromDb } from '@/lib/fleet/vehicle-availability-server'
 
 interface PageProps {
   searchParams: Promise<{ lead_id?: string; leadId?: string; customer_id?: string }>
@@ -39,21 +40,22 @@ export default async function NewQuotationPage({ searchParams }: PageProps) {
     }
   }
 
-  const { data: customers } = await supabase
-    .from('customers')
-    .select('id, customer_code, full_name, mobile, company_name')
-    .eq('is_archived', false)
-    .order('full_name')
-
-  const { data: vehicles } = await supabase
-    .from('vehicles')
-    .select(
-      'id, vehicle_code, vehicle_name, registration_number, daily_rate, monthly_rate, selling_daily_rate_with_driver, selling_monthly_rate_with_driver, driver_bata_per_day, refundable_deposit, allowed_km_per_day, extra_km_charge, manufacture_year'
-    )
-    .eq('is_archived', false)
-    .order('vehicle_name')
-
-  const res = await getDocumentTemplateByType('quotation')
+  const [{ data: customers }, { data: vehicles }, res, blockingIntervals] = await Promise.all([
+    supabase
+      .from('customers')
+      .select('id, customer_code, full_name, mobile, company_name')
+      .eq('is_archived', false)
+      .order('full_name'),
+    supabase
+      .from('vehicles')
+      .select(
+        'id, vehicle_code, vehicle_name, registration_number, status, daily_rate, monthly_rate, selling_daily_rate_with_driver, selling_monthly_rate_with_driver, driver_bata_per_day, refundable_deposit, allowed_km_per_day, extra_km_charge, manufacture_year'
+      )
+      .eq('is_archived', false)
+      .order('vehicle_name'),
+    getDocumentTemplateByType('quotation'),
+    fetchBlockingIntervalsFromDb(supabase),
+  ])
   const template = res.template
 
   return (
@@ -61,6 +63,7 @@ export default async function NewQuotationPage({ searchParams }: PageProps) {
       <NewQuotationForm
         customers={customers || []}
         vehicles={vehicles || []}
+        initialBlockingIntervals={blockingIntervals}
         template={template}
         userProfile={userProfile}
         initialCustomerId={preselectedCustomerId}
