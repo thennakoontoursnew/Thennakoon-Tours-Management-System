@@ -18,8 +18,9 @@ import { useVehicleAvailability } from '@/hooks/use-vehicle-availability'
 import {
   VehicleAvailabilityBar,
   VehicleConflictBanner,
-  VehicleSelectOptions,
 } from '@/components/quotations/vehicle-availability-bar'
+import { SearchableCustomerCombobox } from '@/components/shared/searchable-customer-combobox'
+import { SearchableVehicleCombobox } from '@/components/shared/searchable-vehicle-combobox'
 import QuickCustomerModal from './quick-customer-modal'
 import { toast } from '@/components/ui/app-toast'
 import {
@@ -458,19 +459,18 @@ export default function NewQuotationForm({ customers: initialCustomers, vehicles
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="sm:col-span-2">
               <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Select Customer *</label>
-              <select
-                required
+              <SearchableCustomerCombobox
+                customers={customersList}
                 value={formData.customer_id}
-                onChange={(e) => setFormData({ ...formData, customer_id: e.target.value })}
-                className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl text-xs border border-slate-200 dark:border-slate-700 focus:outline-none font-semibold"
-              >
-                <option value="">-- Search / Choose Customer --</option>
-                {customersList.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    [{c.customer_code}] {c.full_name} ({c.mobile}) {c.company_name ? `- ${c.company_name}` : ''}
-                  </option>
-                ))}
-              </select>
+                onChange={(cid, custObj) => {
+                  if (custObj && !customersList.some((c) => c.id === cid)) {
+                    setCustomersList((prev) => [custObj, ...prev])
+                  }
+                  setFormData((prev) => ({ ...prev, customer_id: cid }))
+                }}
+                onQuickAddClick={() => setIsCustomerModalOpen(true)}
+                required
+              />
             </div>
 
             {selectedCustomer && (
@@ -590,20 +590,14 @@ export default function NewQuotationForm({ customers: initialCustomers, vehicles
               <div className="grid grid-cols-1 sm:grid-cols-6 gap-3">
                 <div className="sm:col-span-2">
                   <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">Select Fleet Master Vehicle</label>
-                  <select
-                    value={item.vehicle_id}
-                    onChange={(e) => handleVehicleSelect(idx, e.target.value)}
-                    className={`w-full p-2.5 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl text-xs border focus:outline-none font-medium ${
-                      itemConflictReason ? 'border-amber-500 ring-1 ring-amber-500/40' : 'border-slate-200 dark:border-slate-700'
-                    }`}
-                  >
-                    <VehicleSelectOptions
-                      vehicles={vehicles}
-                      availabilityMap={availabilityMap}
-                      selectedVehicleId={item.vehicle_id || ''}
-                      showUnavailable={showUnavailableVehicles}
-                    />
-                  </select>
+                  <SearchableVehicleCombobox
+                    vehicles={vehicles}
+                    value={item.vehicle_id || ''}
+                    onChange={(vid) => handleVehicleSelect(idx, vid)}
+                    availabilityMap={availabilityMap}
+                    showUnavailable={showUnavailableVehicles}
+                    hasConflict={Boolean(itemConflictReason)}
+                  />
                 </div>
                 <div>
                   <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">Service Mode</label>

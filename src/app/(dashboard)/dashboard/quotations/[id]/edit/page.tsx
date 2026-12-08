@@ -19,13 +19,13 @@ export default async function EditQuotationPage({ params }: PageProps) {
       .single(),
     supabase
       .from('customers')
-      .select('id, customer_code, full_name, mobile, company_name')
+      .select('id, customer_code, full_name, mobile, whatsapp, nic, passport_number, company_name, email')
       .eq('is_archived', false)
       .order('full_name'),
     supabase
       .from('vehicles')
       .select(
-        'id, vehicle_code, vehicle_name, registration_number, status, daily_rate, monthly_rate, selling_daily_rate_with_driver, selling_monthly_rate_with_driver, driver_bata_per_day, refundable_deposit, allowed_km_per_day, extra_km_charge, manufacture_year'
+        'id, vehicle_code, vehicle_name, brand, model, fuel_type, transmission, registration_number, status, daily_rate, monthly_rate, selling_daily_rate_with_driver, selling_monthly_rate_with_driver, driver_bata_per_day, refundable_deposit, allowed_km_per_day, extra_km_charge, manufacture_year'
       )
       .eq('is_archived', false)
       .order('vehicle_name'),

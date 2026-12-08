@@ -19,8 +19,10 @@ import { useVehicleAvailability } from '@/hooks/use-vehicle-availability'
 import {
   VehicleAvailabilityBar,
   VehicleConflictBanner,
-  VehicleSelectOptions,
 } from '@/components/quotations/vehicle-availability-bar'
+import { SearchableCustomerCombobox } from '@/components/shared/searchable-customer-combobox'
+import { SearchableVehicleCombobox } from '@/components/shared/searchable-vehicle-combobox'
+import QuickCustomerModal from '../../new/quick-customer-modal'
 import { ArrowLeft, Save, Plus, Trash2, AlertCircle, FileText, Building2, User, Calculator, ShieldAlert, Eye } from 'lucide-react'
 
 interface Props {
@@ -32,6 +34,8 @@ interface Props {
 
 export default function EditQuotationForm({ quotation, customers, vehicles, initialBlockingIntervals = [] }: Props) {
   const router = useRouter()
+  const [customersList, setCustomersList] = useState<any[]>(customers || [])
+  const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -381,19 +385,18 @@ export default function EditQuotationForm({ quotation, customers, vehicles, init
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="sm:col-span-2">
               <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Select Customer *</label>
-              <select
-                required
+              <SearchableCustomerCombobox
+                customers={customersList}
                 value={formData.customer_id}
-                onChange={(e) => setFormData({ ...formData, customer_id: e.target.value })}
-                className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border border-slate-200 dark:border-slate-700 focus:outline-none"
-              >
-                <option value="">-- Choose Customer --</option>
-                {customers.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.full_name} ({c.mobile}) {c.company_name ? `- ${c.company_name}` : ''}
-                  </option>
-                ))}
-              </select>
+                onChange={(cid, custObj) => {
+                  if (custObj && !customersList.some((c) => c.id === cid)) {
+                    setCustomersList((prev) => [custObj, ...prev])
+                  }
+                  setFormData((prev) => ({ ...prev, customer_id: cid }))
+                }}
+                onQuickAddClick={() => setIsCustomerModalOpen(true)}
+                required
+              />
             </div>
           </div>
         </div>
@@ -477,20 +480,14 @@ export default function EditQuotationForm({ quotation, customers, vehicles, init
               <div className="grid grid-cols-1 sm:grid-cols-6 gap-3">
                 <div className="sm:col-span-2">
                   <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">Select Fleet Vehicle</label>
-                  <select
-                    value={item.vehicle_id}
-                    onChange={(e) => handleVehicleSelect(idx, e.target.value)}
-                    className={`w-full p-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded text-xs border focus:outline-none ${
-                      itemConflictReason ? 'border-amber-500 ring-1 ring-amber-500/40' : 'border-slate-200 dark:border-slate-700'
-                    }`}
-                  >
-                    <VehicleSelectOptions
-                      vehicles={vehicles}
-                      availabilityMap={availabilityMap}
-                      selectedVehicleId={item.vehicle_id || ''}
-                      showUnavailable={showUnavailableVehicles}
-                    />
-                  </select>
+                  <SearchableVehicleCombobox
+                    vehicles={vehicles}
+                    value={item.vehicle_id || ''}
+                    onChange={(vid) => handleVehicleSelect(idx, vid)}
+                    availabilityMap={availabilityMap}
+                    showUnavailable={showUnavailableVehicles}
+                    hasConflict={Boolean(itemConflictReason)}
+                  />
                 </div>
                 <div>
                   <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">Service Mode</label>
@@ -871,6 +868,14 @@ export default function EditQuotationForm({ quotation, customers, vehicles, init
           </button>
         </div>
       </form>
+      <QuickCustomerModal
+        isOpen={isCustomerModalOpen}
+        onClose={() => setIsCustomerModalOpen(false)}
+        onCustomerCreated={(newCust) => {
+          setCustomersList((prev) => [newCust, ...prev])
+          setFormData((prev) => ({ ...prev, customer_id: newCust.id }))
+        }}
+      />
     </div>
   )
 }

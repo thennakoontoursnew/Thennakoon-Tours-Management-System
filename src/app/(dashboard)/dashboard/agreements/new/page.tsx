@@ -2,6 +2,7 @@ import { createClient } from '@/lib/supabase/server'
 import { notFound, redirect } from 'next/navigation'
 import { getInitialUserAgreementFormData } from '@/lib/agreements/user-agreement-service'
 import { UserAgreementWizard } from '@/components/agreements/user-agreement-wizard'
+import { fetchBlockingIntervalsFromDb } from '@/lib/fleet/vehicle-availability-server'
 
 export const metadata = {
   title: 'Generate User Agreement — Thennakoon Tours',
@@ -26,9 +27,32 @@ export default async function NewUserAgreementPage({
     notFound()
   }
 
+  const [{ data: customers }, { data: vehicles }, blockingIntervals] = await Promise.all([
+    supabase
+      .from('customers')
+      .select(
+        'id, customer_code, full_name, company_name, nic, passport_number, mobile, email, address_line_1, address, driving_license_number, signature_url, whatsapp'
+      )
+      .or('is_archived.is.null,is_archived.eq.false')
+      .order('full_name'),
+    supabase
+      .from('vehicles')
+      .select(
+        'id, vehicle_code, vehicle_name, brand, model, registration_number, status, colour, fuel_type, transmission, current_mileage, daily_rate, monthly_rate, refundable_deposit, monthly_km_quota, allowed_km_per_day, extra_km_charge'
+      )
+      .or('is_archived.is.null,is_archived.eq.false')
+      .order('vehicle_name'),
+    fetchBlockingIntervalsFromDb(supabase, { excludeBookingId: booking_id }),
+  ])
+
   return (
     <div className="px-4 py-6 md:px-8">
-      <UserAgreementWizard initialData={initialData} />
+      <UserAgreementWizard
+        initialData={initialData}
+        customers={customers || []}
+        vehicles={vehicles || []}
+        initialBlockingIntervals={blockingIntervals}
+      />
     </div>
   )
 }

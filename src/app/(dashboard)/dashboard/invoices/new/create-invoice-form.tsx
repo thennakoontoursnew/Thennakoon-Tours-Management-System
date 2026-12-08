@@ -30,8 +30,11 @@ import { COMPANY_CONFIG } from '@/lib/company-config'
 import { calculateCommercialInvoiceFinancials, unwrapDeductionsRelation } from '@/lib/utils/relation-utils'
 import { SUPPORTED_CURRENCIES, CURRENCY_SYMBOLS, DEFAULT_EXCHANGE_RATES } from '@/lib/utils/formatters'
 import { calculateRentalDuration, formatDurationBreakdownBadge } from '@/lib/utils/rental-duration'
+import { SearchableCustomerCombobox, type SearchableCustomerOption } from '@/components/shared/searchable-customer-combobox'
+import { SearchableVehicleCombobox } from '@/components/shared/searchable-vehicle-combobox'
+import QuickCustomerModal from '../../quotations/new/quick-customer-modal'
 
-interface Customer {
+interface Customer extends SearchableCustomerOption {
   id: string
   full_name: string
   company_name?: string
@@ -169,6 +172,7 @@ export function CreateInvoiceForm({
 
   // SECTION 2: CUSTOMER DETAILS
   const [customerList, setCustomerList] = useState<Customer[]>(() => customers || [])
+  const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false)
 
   useEffect(() => {
     if (customers && customers.length > 0) {
@@ -450,10 +454,13 @@ export function CreateInvoiceForm({
   }
 
   // Handle Customer Selection Auto-fill (does NOT mutate master CRM)
-  const handleCustomerSelect = (cId: string) => {
+  const handleCustomerSelect = (cId: string, customerObj?: SearchableCustomerOption | null) => {
     setCustomerId(cId)
     if (!cId) return
-    const c = (customerList || []).find((cust: any) => cust.id === cId) as any
+    if (customerObj && !customerList.some((cust) => cust.id === cId)) {
+      setCustomerList((prev) => [{ ...(customerObj as Customer), id: cId, full_name: String(customerObj.full_name || 'Customer') }, ...prev])
+    }
+    const c = (customerObj || (customerList || []).find((cust: any) => cust.id === cId)) as any
     if (c) {
       const name = c.full_name || c.name || [c.first_name, c.last_name].filter(Boolean).join(' ') || ''
       const phone = c.mobile || c.phone || c.phone_number || ''
@@ -1153,24 +1160,13 @@ export function CreateInvoiceForm({
         <div className="space-y-3 text-xs">
           <div>
             <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Select Existing CRM Customer *</label>
-            <select
+            <SearchableCustomerCombobox
+              customers={customerList}
               value={customerId}
-              onChange={(e) => handleCustomerSelect(e.target.value)}
-              className="w-full p-2.5 bg-slate-50 dark:bg-slate-850 border border-slate-200 dark:border-slate-700 rounded-xl font-bold text-slate-900 dark:text-white"
-            >
-              <option value="">-- Select Existing CRM Customer or Enter Custom --</option>
-              {customerList && customerList.length > 0 && customerList.map((c: any) => {
-                const name = c.full_name || c.name || `${c.first_name || ''} ${c.last_name || ''}`.trim() || 'Unnamed Customer'
-                const phone = c.mobile || c.phone || c.phone_number || ''
-                const company = c.company_name || c.company || ''
-                const label = company ? `${name} (${company})` : phone ? `${name} — ${phone}` : name
-                return (
-                  <option key={c.id} value={c.id}>
-                    {label}
-                  </option>
-                )
-              })}
-            </select>
+              onChange={(cid, custObj) => handleCustomerSelect(cid, custObj)}
+              onQuickAddClick={() => setIsCustomerModalOpen(true)}
+              emptyOptionLabel="-- Custom / Walk-in Customer --"
+            />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -1251,24 +1247,13 @@ export function CreateInvoiceForm({
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
           <div>
             <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Select Fleet Vehicle</label>
-            <select
+            <SearchableVehicleCombobox
+              vehicles={vehicleList}
               value={selectedVehicleId}
-              onChange={(e) => handleVehicleSelect(e.target.value)}
-              className="w-full p-2.5 bg-slate-50 dark:bg-slate-850 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white font-semibold"
-            >
-              <option value="">-- Custom / No Vehicle --</option>
-              {vehicleList && vehicleList.length > 0 && vehicleList.map((v: any) => {
-                const reg = v.registration_number || v.license_plate || v.reg_no || v.vehicle_code || 'No Plate'
-                const makeModel = [v.make || v.brand, v.model].filter(Boolean).join(' ')
-                const vName = v.vehicle_name || v.name || ''
-                const nameStr = vName ? (makeModel ? `${vName} (${makeModel})` : vName) : (makeModel || 'Vehicle')
-                return (
-                  <option key={v.id} value={v.id}>
-                    {reg} - {nameStr}
-                  </option>
-                )
-              })}
-            </select>
+              onChange={(vid) => handleVehicleSelect(vid)}
+              availableOnly={false}
+              emptyOptionLabel="-- Custom / No Vehicle --"
+            />
           </div>
 
           <div>
@@ -1778,6 +1763,14 @@ export function CreateInvoiceForm({
           </div>
         </div>
       </div>
+      <QuickCustomerModal
+        isOpen={isCustomerModalOpen}
+        onClose={() => setIsCustomerModalOpen(false)}
+        onCustomerCreated={(newCust) => {
+          setCustomerList((prev) => [newCust, ...prev])
+          handleCustomerSelect(newCust.id, newCust)
+        }}
+      />
     </div>
   )
 }

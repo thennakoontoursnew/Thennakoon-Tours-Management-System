@@ -1,7 +1,6 @@
 'use client'
 
 import { AlertTriangle, CheckCircle2, EyeOff } from 'lucide-react'
-import type { VehicleAvailabilityStatus } from '@/lib/fleet/vehicle-availability'
 
 interface VehicleAvailabilityBarProps {
   availableCount: number
@@ -53,66 +52,6 @@ export function VehicleAvailabilityBar({
         </label>
       )}
     </div>
-  )
-}
-
-interface VehicleOptionItem {
-  id: string
-  vehicle_code?: string | null
-  vehicle_name?: string | null
-  registration_number?: string | null
-  daily_rate?: number | null
-}
-
-export function VehicleSelectOptions({
-  vehicles,
-  availabilityMap,
-  selectedVehicleId,
-  showUnavailable,
-}: {
-  vehicles: VehicleOptionItem[]
-  availabilityMap: Record<string, VehicleAvailabilityStatus>
-  selectedVehicleId: string
-  showUnavailable: boolean
-}) {
-  const formatOptionLabel = (v: VehicleOptionItem) => {
-    const codePrefix = v.vehicle_code ? `[${v.vehicle_code}] ` : ''
-    return `${codePrefix}${v.vehicle_name || 'Vehicle'} (${v.registration_number || 'N/A'}) - LKR ${Number(v.daily_rate || 0).toLocaleString()}/day`
-  }
-
-  const available = vehicles.filter((v) => !availabilityMap[v.id] || availabilityMap[v.id].isAvailable)
-  const unavailable = vehicles.filter((v) => availabilityMap[v.id] && !availabilityMap[v.id].isAvailable)
-  const selectedIsUnavailable =
-    Boolean(selectedVehicleId) &&
-    Boolean(availabilityMap[selectedVehicleId]) &&
-    !availabilityMap[selectedVehicleId].isAvailable
-  const selectedUnavailableVehicle = selectedIsUnavailable
-    ? vehicles.find((v) => v.id === selectedVehicleId) || null
-    : null
-
-  return (
-    <>
-      <option value="">-- Choose Fleet Vehicle --</option>
-      {available.map((v) => (
-        <option key={v.id} value={v.id}>
-          {formatOptionLabel(v)}
-        </option>
-      ))}
-      {!showUnavailable && selectedUnavailableVehicle && (
-        <option value={selectedUnavailableVehicle.id} disabled>
-          ⚠ {selectedUnavailableVehicle.vehicle_name} ({selectedUnavailableVehicle.registration_number}) — Unavailable for selected dates
-        </option>
-      )}
-      {showUnavailable &&
-        unavailable.map((v) => {
-          const reason = availabilityMap[v.id]?.primaryReason || 'Unavailable'
-          return (
-            <option key={v.id} value={v.id} disabled>
-              [UNAVAILABLE: {reason}] {formatOptionLabel(v)}
-            </option>
-          )
-        })}
-    </>
   )
 }
 

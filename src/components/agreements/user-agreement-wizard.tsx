@@ -21,6 +21,12 @@ import {
 import { apiRequestJson } from '@/lib/api/client-fetch'
 import { UserAgreementFormData, validateUserAgreementData } from '@/lib/agreements/user-agreement-service'
 import { calculateRentalDuration, formatDurationBreakdownBadge } from '@/lib/utils/rental-duration'
+import type { BlockingInterval } from '@/lib/fleet/vehicle-availability'
+import { useVehicleAvailability } from '@/hooks/use-vehicle-availability'
+import { VehicleAvailabilityBar, VehicleConflictBanner } from '@/components/quotations/vehicle-availability-bar'
+import { SearchableCustomerCombobox, type SearchableCustomerOption } from '@/components/shared/searchable-customer-combobox'
+import { SearchableVehicleCombobox, type SearchableVehicleOption } from '@/components/shared/searchable-vehicle-combobox'
+import QuickCustomerModal from '@/app/(dashboard)/dashboard/quotations/new/quick-customer-modal'
 import { DEFAULT_LESSOR_BRANCH_ADDRESS } from '@/lib/agreements/schedule-utils'
 import { USER_AGREEMENT_VERSION } from '@/lib/agreements/templates/user-agreement-v1'
 import { SignatureUploadField } from '@/components/ui/signature-upload-field'
@@ -31,19 +37,124 @@ import {
 } from '@/lib/storage/pcloud-client-archive'
 import { toast } from '@/components/ui/app-toast'
 
-interface UserAgreementWizardProps {
-  initialData: UserAgreementFormData
+interface AgreementVehicleOption extends SearchableVehicleOption {
+  colour?: string | null
+  current_mileage?: number | null
+  refundable_deposit?: number | null
+  monthly_km_quota?: number | null
+  allowed_km_per_day?: number | null
+  extra_km_charge?: number | null
 }
 
-export function UserAgreementWizard({ initialData }: UserAgreementWizardProps) {
+interface UserAgreementWizardProps {
+  initialData: UserAgreementFormData
+  customers?: SearchableCustomerOption[]
+  vehicles?: AgreementVehicleOption[]
+  initialBlockingIntervals?: BlockingInterval[]
+}
+
+export function UserAgreementWizard({
+  initialData,
+  customers = [],
+  vehicles = [],
+  initialBlockingIntervals = [],
+}: UserAgreementWizardProps) {
   const router = useRouter()
   const [form, setForm] = useState<UserAgreementFormData>(initialData)
+  const [customersList, setCustomersList] = useState<SearchableCustomerOption[]>(customers || [])
+  const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false)
+  const [showUnavailableVehicles, setShowUnavailableVehicles] = useState(false)
   const [activeSection, setActiveSection] = useState<string>('A')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
   const rentalDuration = calculateRentalDuration(form.rental_start_at, form.rental_end_at)
   const validation = validateUserAgreementData(form)
+
+  const {
+    availabilityMap,
+    availableCount,
+    unavailableCount,
+    isRefreshing: isAvailabilityRefreshing,
+    dateRangeLabel,
+  } = useVehicleAvailability({
+    vehicles,
+    initialBlockingIntervals,
+    startDate: form.rental_start_at,
+    endDate: form.rental_end_at,
+    excludeBookingId: form.booking_id,
+    allowedVehicleIds: initialData.vehicle_id ? [initialData.vehicle_id] : [],
+  })
+
+  const vehicleConflictReason =
+    form.vehicle_id && availabilityMap[form.vehicle_id] && !availabilityMap[form.vehicle_id].isAvailable
+      ? availabilityMap[form.vehicle_id].primaryReason
+      : null
+
+  const handleLesseeCustomerPick = (cid: string, custObj?: SearchableCustomerOption | null) => {
+    if (!cid) {
+      setForm((prev) => ({ ...prev, customer_id: '' }))
+      return
+    }
+    const found = custObj || customersList.find((c) => c.id === cid)
+    if (custObj && !customersList.some((c) => c.id === cid)) {
+      setCustomersList((prev) => [custObj, ...prev])
+    }
+    if (!found) return
+    const nic = found.nic || ''
+    const passport = found.passport_number || ''
+    setForm((prev) => ({
+      ...prev,
+      customer_id: cid,
+      lessee: {
+        ...prev.lessee,
+        full_name: found.full_name || prev.lessee.full_name,
+        company_name: found.company_name || '',
+        nic,
+        passport_number: passport,
+        identifier_type: nic ? 'NIC' : 'Passport',
+        identifier_no: nic || passport || prev.lessee.identifier_no,
+        mobile: found.mobile || prev.lessee.mobile,
+        email: found.email || '',
+        address: found.address_line_1 || found.address || prev.lessee.address,
+        driving_license_number: found.driving_license_number || prev.lessee.driving_license_number,
+        saved_signature_url: found.signature_url || prev.lessee.saved_signature_url,
+      },
+    }))
+  }
+
+  const handleAgreementVehiclePick = (vid: string) => {
+    if (!vid) {
+      setForm((prev) => ({ ...prev, vehicle_id: undefined }))
+      return
+    }
+    const v = vehicles.find((vh) => vh.id === vid)
+    if (!v) return
+    const makeModel = [v.brand || v.make, v.model].filter(Boolean).join(' ').trim() || v.vehicle_name || ''
+    setForm((prev) => ({
+      ...prev,
+      vehicle_id: vid,
+      vehicle: {
+        ...prev.vehicle,
+        id: vid,
+        vehicle_name: v.vehicle_name || makeModel,
+        make_model: makeModel,
+        registration_number: v.registration_number || '',
+        color: v.colour || prev.vehicle.color,
+        fuel_type: v.fuel_type || prev.vehicle.fuel_type,
+        pickup_odometer: v.current_mileage !== null && v.current_mileage !== undefined ? Number(v.current_mileage) : prev.vehicle.pickup_odometer,
+      },
+      rental: {
+        ...prev.rental,
+        daily_rental_rate: Number(v.daily_rate || prev.rental.daily_rental_rate),
+        monthly_rental_rate: v.monthly_rate ? Number(v.monthly_rate) : prev.rental.monthly_rental_rate,
+        security_deposit: Number(v.refundable_deposit ?? prev.rental.security_deposit),
+        monthly_km_quota: Number(v.monthly_km_quota ?? prev.rental.monthly_km_quota),
+        allowed_km_per_day: Number(v.allowed_km_per_day ?? prev.rental.allowed_km_per_day),
+        extra_km_rate: Number(v.extra_km_charge ?? prev.rental.extra_km_rate),
+      },
+    }))
+  }
 
   const handleRentalScheduleChange = (field: 'rental_start_at' | 'rental_end_at', value: string) => {
     const nextStart = field === 'rental_start_at' ? value : form.rental_start_at
@@ -252,6 +363,21 @@ export function UserAgreementWizard({ initialData }: UserAgreementWizardProps) {
             <span className="text-[10px] font-bold bg-emerald-500/10 text-emerald-600 px-2.5 py-0.5 rounded">AUTO-FILLED WITH MANUAL OVERRIDE</span>
           </div>
 
+          {customersList.length > 0 && (
+            <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-850 border border-slate-200/70 dark:border-slate-700/70 text-xs">
+              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                Search / Switch CRM Lessee
+              </label>
+              <SearchableCustomerCombobox
+                customers={customersList}
+                value={form.customer_id}
+                onChange={handleLesseeCustomerPick}
+                onQuickAddClick={() => setIsCustomerModalOpen(true)}
+                allowClear={false}
+              />
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
             <div>
               <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Full Name & Surname *</label>
@@ -365,10 +491,41 @@ export function UserAgreementWizard({ initialData }: UserAgreementWizardProps) {
       {/* SECTION C: VEHICLE INFORMATION */}
       {activeSection === 'C' && (
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-4 shadow-xs">
-          <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-            <h2 className="font-bold text-slate-900 dark:text-white text-sm">C. Vehicle Information</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <h2 className="font-bold text-slate-900 dark:text-white text-sm">C. Vehicle Information</h2>
+              {vehicles.length > 0 && (
+                <VehicleAvailabilityBar
+                  availableCount={availableCount}
+                  unavailableCount={unavailableCount}
+                  dateRangeLabel={dateRangeLabel}
+                  showUnavailable={showUnavailableVehicles}
+                  onToggleShowUnavailable={setShowUnavailableVehicles}
+                  isRefreshing={isAvailabilityRefreshing}
+                />
+              )}
+            </div>
             <span className="text-[10px] font-bold bg-emerald-500/10 text-emerald-600 px-2.5 py-0.5 rounded">AUTO-FILLED</span>
           </div>
+
+          {vehicles.length > 0 && (
+            <div className="space-y-2 text-xs">
+              {vehicleConflictReason && <VehicleConflictBanner reason={vehicleConflictReason} />}
+              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-850 border border-slate-200/70 dark:border-slate-700/70">
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                  Search / Assign Fleet Vehicle
+                </label>
+                <SearchableVehicleCombobox
+                  vehicles={vehicles}
+                  value={form.vehicle_id || ''}
+                  onChange={handleAgreementVehiclePick}
+                  availabilityMap={availabilityMap}
+                  showUnavailable={showUnavailableVehicles}
+                  hasConflict={Boolean(vehicleConflictReason)}
+                />
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
             <div>
@@ -1170,6 +1327,15 @@ export function UserAgreementWizard({ initialData }: UserAgreementWizardProps) {
           </div>
         </div>
       )}
+
+      <QuickCustomerModal
+        isOpen={isCustomerModalOpen}
+        onClose={() => setIsCustomerModalOpen(false)}
+        onCustomerCreated={(newCust) => {
+          setCustomersList((prev) => [newCust, ...prev])
+          handleLesseeCustomerPick(newCust.id, newCust)
+        }}
+      />
     </div>
   )
 }

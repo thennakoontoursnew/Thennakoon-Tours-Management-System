@@ -8,17 +8,27 @@ import { ArrowLeft, Save, AlertCircle, CheckCircle, Phone, FileText, ExternalLin
 import { SUPPORTED_CURRENCIES, CURRENCY_SYMBOLS, DEFAULT_EXCHANGE_RATES } from '@/lib/utils/formatters'
 import { calculateRentalDuration, formatDurationBreakdownBadge, getBillableUnitsForRateType, deriveUnitRateForRateType, type RentalRateType } from '@/lib/utils/rental-duration'
 import { getSuggestedVehicleRate, ServiceRateMode } from '@/lib/fleet/rate-helpers'
+import type { BlockingInterval } from '@/lib/fleet/vehicle-availability'
+import { useVehicleAvailability } from '@/hooks/use-vehicle-availability'
+import { VehicleAvailabilityBar, VehicleConflictBanner } from '@/components/quotations/vehicle-availability-bar'
+import { SearchableCustomerCombobox } from '@/components/shared/searchable-customer-combobox'
+import { SearchableVehicleCombobox } from '@/components/shared/searchable-vehicle-combobox'
+import QuickCustomerModal from '../../quotations/new/quick-customer-modal'
 import { toast } from '@/components/ui/app-toast'
 
 interface Props {
   customers: any[]
   vehicles: any[]
+  initialBlockingIntervals?: BlockingInterval[]
   initialCustomerId?: string
   initialLead?: any
 }
 
-export default function NewBookingForm({ customers, vehicles, initialCustomerId, initialLead }: Props) {
+export default function NewBookingForm({ customers, vehicles, initialBlockingIntervals = [], initialCustomerId, initialLead }: Props) {
   const router = useRouter()
+  const [customersList, setCustomersList] = useState<any[]>(customers || [])
+  const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false)
+  const [showUnavailableVehicles, setShowUnavailableVehicles] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [availStatus, setAvailStatus] = useState<string | null>(null)
@@ -61,6 +71,24 @@ export default function NewBookingForm({ customers, vehicles, initialCustomerId,
     () => calculateRentalDuration(formData.rental_start_at, formData.rental_end_at),
     [formData.rental_start_at, formData.rental_end_at]
   )
+
+  const {
+    availabilityMap,
+    availableCount,
+    unavailableCount,
+    isRefreshing: isAvailabilityRefreshing,
+    dateRangeLabel,
+  } = useVehicleAvailability({
+    vehicles,
+    initialBlockingIntervals,
+    startDate: formData.rental_start_at,
+    endDate: formData.rental_end_at,
+  })
+  const selectedVehicleAvailability = selectedVehicleId ? availabilityMap[selectedVehicleId] : undefined
+  const vehicleConflictReason =
+    selectedVehicleAvailability && !selectedVehicleAvailability.isAvailable
+      ? selectedVehicleAvailability.primaryReason
+      : null
   const autoBillableUnits = useMemo(
     () => getBillableUnitsForRateType(rentalDuration, rateType),
     [rentalDuration, rateType]
@@ -133,6 +161,12 @@ export default function NewBookingForm({ customers, vehicles, initialCustomerId,
     if (loading) return
     if (!formData.customer_id || !selectedVehicleId) {
       const msg = 'Please select both a customer and a vehicle.'
+      setError(msg)
+      toast.error(msg)
+      return
+    }
+    if (vehicleConflictReason) {
+      const msg = `Selected vehicle is not available for these dates (${vehicleConflictReason}). Please pick an available vehicle.`
       setError(msg)
       toast.error(msg)
       return
@@ -219,19 +253,18 @@ export default function NewBookingForm({ customers, vehicles, initialCustomerId,
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Customer *</label>
-              <select
-                required
+              <SearchableCustomerCombobox
+                customers={customersList}
                 value={formData.customer_id}
-                onChange={(e) => setFormData({ ...formData, customer_id: e.target.value })}
-                className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border border-slate-200 dark:border-slate-700 focus:outline-none"
-              >
-                <option value="">-- Choose Customer --</option>
-                {customers.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.full_name} ({c.mobile})
-                  </option>
-                ))}
-              </select>
+                onChange={(cid, custObj) => {
+                  if (custObj && !customersList.some((c) => c.id === cid)) {
+                    setCustomersList((prev) => [custObj, ...prev])
+                  }
+                  setFormData((prev) => ({ ...prev, customer_id: cid }))
+                }}
+                onQuickAddClick={() => setIsCustomerModalOpen(true)}
+                required
+              />
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Rental Start Date & Time *</label>
@@ -270,28 +303,32 @@ export default function NewBookingForm({ customers, vehicles, initialCustomerId,
 
         {/* Vehicle Selection & Availability */}
         <div className="space-y-4">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-amber-500 border-b border-slate-100 dark:border-slate-800 pb-2">
-            2. Vehicle Selection & Availability Validation
-          </h3>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-2">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-amber-500">
+              2. Vehicle Selection & Availability Validation
+            </h3>
+            <VehicleAvailabilityBar
+              availableCount={availableCount}
+              unavailableCount={unavailableCount}
+              dateRangeLabel={dateRangeLabel}
+              showUnavailable={showUnavailableVehicles}
+              onToggleShowUnavailable={setShowUnavailableVehicles}
+              isRefreshing={isAvailabilityRefreshing}
+            />
+          </div>
+          {vehicleConflictReason && <VehicleConflictBanner reason={vehicleConflictReason} />}
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 items-end">
             <div className="sm:col-span-2">
               <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Assign Fleet Vehicle *</label>
-              <select
-                required
+              <SearchableVehicleCombobox
+                vehicles={vehicles}
                 value={selectedVehicleId}
-                onChange={(e) => handleVehicleSelectChange(e.target.value)}
-                className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border border-slate-200 dark:border-slate-700 focus:outline-none"
-              >
-                <option value="">-- Choose Vehicle --</option>
-                {vehicles.map((v) => {
-                  const isOnCall = v.status === 'available_on_call' || v.holding_type === 'owner_held'
-                  return (
-                    <option key={v.id} value={v.id}>
-                      {v.vehicle_name} ({v.registration_number}) {isOnCall ? '[ON-CALL PARTNER]' : ''} - Daily LKR {Number(v.daily_rate).toLocaleString()}
-                    </option>
-                  )
-                })}
-              </select>
+                onChange={(vid) => handleVehicleSelectChange(vid)}
+                availabilityMap={availabilityMap}
+                showUnavailable={showUnavailableVehicles}
+                hasConflict={Boolean(vehicleConflictReason)}
+                required
+              />
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Rental Type (Rate Mode)</label>
@@ -522,6 +559,15 @@ export default function NewBookingForm({ customers, vehicles, initialCustomerId,
           </button>
         </div>
       </form>
+
+      <QuickCustomerModal
+        isOpen={isCustomerModalOpen}
+        onClose={() => setIsCustomerModalOpen(false)}
+        onCustomerCreated={(newCust) => {
+          setCustomersList((prev) => [newCust, ...prev])
+          setFormData((prev) => ({ ...prev, customer_id: newCust.id }))
+        }}
+      />
     </div>
   )
 }
