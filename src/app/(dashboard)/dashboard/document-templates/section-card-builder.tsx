@@ -26,7 +26,7 @@ import { downloadSampleTemplatePdf } from '@/lib/documents/sample-template-pdf'
 import { TemplatePreviewModal } from '@/components/templates/TemplatePreviewModal'
 import { RichClauseEditor, type RichClauseEditorHandle } from '@/components/templates/RichClauseEditor'
 import { getNextOrderedListStart, sanitizeRichHtml } from '@/lib/agreements/rich-text-utils'
-import { updateDocumentTemplate, resetDocumentTemplateToDefault } from './template-actions'
+import { apiRequestJson } from '@/lib/api/client-fetch'
 import { toast as appToast } from '@/components/ui/app-toast'
 import {
   Plus,
@@ -329,10 +329,16 @@ export default function SectionCardBuilder({
 
     try {
       const normalizedSections = getFlushedSections()
-      const res = await updateDocumentTemplate(template.document_type, {
-        display_name: displayName,
-        sections_json: normalizedSections,
-        body_content: sectionsToMarkdown(normalizedSections),
+      const res = await apiRequestJson<{
+        template?: { sections_json?: AgreementSection[]; display_name?: string }
+      }>('/api/settings/templates', 'POST', {
+        action: 'update',
+        documentType: template.document_type,
+        values: {
+          display_name: displayName,
+          sections_json: normalizedSections,
+          body_content: sectionsToMarkdown(normalizedSections),
+        },
       })
 
       if (res.success) {
@@ -375,7 +381,12 @@ export default function SectionCardBuilder({
     setToast(null)
 
     try {
-      const res = await resetDocumentTemplateToDefault(template.document_type)
+      const res = await apiRequestJson<{
+        template?: { sections_json?: AgreementSection[]; display_name?: string }
+      }>('/api/settings/templates', 'POST', {
+        action: 'reset',
+        documentType: template.document_type,
+      })
 
       if (res.success && res.template) {
         const restored = normalizeSectionsForBuilder(

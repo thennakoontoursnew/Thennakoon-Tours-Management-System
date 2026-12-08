@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
+import { isPrimarySystemOwner } from '@/lib/auth/owner-guard'
 import {
   getPcloudConfigStatus,
   savePcloudSessionToken,
@@ -11,6 +12,19 @@ import {
   testPcloudConnection,
   type PcloudConnectionTestResult,
 } from '@/lib/storage/pcloud-sync'
+
+async function verifyPrimaryOwnerSettingsAccess(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  user: { id: string; email?: string | null }
+): Promise<boolean> {
+  const { data: profile } = await supabase
+    .from('profiles')
+    .select('id, full_name, role, is_active')
+    .eq('id', user.id)
+    .maybeSingle()
+
+  return isPrimarySystemOwner(profile, user)
+}
 
 const optionalTrimmedText = z
   .union([z.string(), z.null(), z.undefined()])
@@ -118,6 +132,14 @@ export async function saveCompanySettings(
 
     if (authError || !user) {
       return { success: false, error: 'Unauthorized: please sign in again.' }
+    }
+
+    const isOwnerAuthorized = await verifyPrimaryOwnerSettingsAccess(supabase, user)
+    if (!isOwnerAuthorized) {
+      return {
+        success: false,
+        error: 'Forbidden: only Senitha Anujaya (Owner) is authorized to modify Company Settings.',
+      }
     }
 
     const parsed = companySettingsFormSchema.safeParse({
@@ -289,6 +311,9 @@ export async function updateSystemSettingsAction(settingKey: string, settingValu
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Unauthorized' }
+  if (!(await verifyPrimaryOwnerSettingsAccess(supabase, user))) {
+    return { error: 'Forbidden: only Senitha Anujaya (Owner) is authorized to update Company Settings.' }
+  }
 
   const { error } = await supabase
     .from('system_settings')
@@ -307,6 +332,9 @@ export async function updateRolePermissionsAction(role: string, moduleName: stri
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Unauthorized' }
+  if (!(await verifyPrimaryOwnerSettingsAccess(supabase, user))) {
+    return { error: 'Forbidden: only Senitha Anujaya (Owner) is authorized to modify role permissions.' }
+  }
 
   const { error } = await supabase
     .from('role_permissions')
@@ -337,6 +365,9 @@ export async function uploadCompanyLetterheadAction(formData: FormData): Promise
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Unauthorized' }
+  if (!(await verifyPrimaryOwnerSettingsAccess(supabase, user))) {
+    return { error: 'Forbidden: only Senitha Anujaya (Owner) is authorized to modify Company Letterhead settings.' }
+  }
 
   const file = formData.get('file') as File | null
   if (!file || typeof file === 'string') {
@@ -431,6 +462,9 @@ export async function removeCompanyLetterheadAction(): Promise<{ success?: boole
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Unauthorized' }
+  if (!(await verifyPrimaryOwnerSettingsAccess(supabase, user))) {
+    return { error: 'Forbidden: only Senitha Anujaya (Owner) is authorized to modify Company Letterhead settings.' }
+  }
 
   const adminClient = process.env.SUPABASE_SERVICE_ROLE_KEY ? createAdminClient() : supabase
 
@@ -472,6 +506,9 @@ export async function uploadCompanySealAction(formData: FormData): Promise<{ suc
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Unauthorized' }
+  if (!(await verifyPrimaryOwnerSettingsAccess(supabase, user))) {
+    return { error: 'Forbidden: only Senitha Anujaya (Owner) is authorized to modify Company Seal settings.' }
+  }
 
   const file = formData.get('file') as File | null
   if (!file || typeof file === 'string') {
@@ -556,6 +593,9 @@ export async function removeCompanySealAction(): Promise<{ success?: boolean; er
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Unauthorized' }
+  if (!(await verifyPrimaryOwnerSettingsAccess(supabase, user))) {
+    return { error: 'Forbidden: only Senitha Anujaya (Owner) is authorized to modify Company Seal settings.' }
+  }
 
   const adminClient = process.env.SUPABASE_SERVICE_ROLE_KEY ? createAdminClient() : supabase
 
@@ -615,13 +655,8 @@ async function ensureOwnerForPcloudAction(): Promise<
     }
   }
 
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('role')
-    .eq('id', user.id)
-    .maybeSingle()
-
-  if (!profile || profile.role !== 'owner') {
+  const authorized = await verifyPrimaryOwnerSettingsAccess(supabase, user)
+  if (!authorized) {
     return {
       ok: false,
       result: {
@@ -631,7 +666,7 @@ async function ensureOwnerForPcloudAction(): Promise<
         baseUrl: status.baseUrl,
         rootFolder: status.rootFolder,
         folderCreated: false,
-        error: 'Only an owner can test cloud backup connections.',
+        error: 'Forbidden: only Senitha Anujaya (Owner) can test or configure Cloud Backup connections.',
         testedAt: new Date().toISOString(),
       },
     }

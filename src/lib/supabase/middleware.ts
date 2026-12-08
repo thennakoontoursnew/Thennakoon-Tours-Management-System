@@ -1,5 +1,6 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
+import { isPrimarySystemOwner } from '@/lib/auth/owner-guard'
 
 export async function updateSession(request: NextRequest) {
   const { pathname, searchParams } = request.nextUrl
@@ -139,7 +140,7 @@ export async function updateSession(request: NextRequest) {
     // Fetch user profile
     const { data: profile } = await supabase
       .from('profiles')
-      .select('is_active, role')
+      .select('id, full_name, is_active, role')
       .eq('id', user.id)
       .maybeSingle()
 
@@ -154,8 +155,17 @@ export async function updateSession(request: NextRequest) {
     }
 
     // 5. Role-based sub-route authorization
-    if (pathname.startsWith('/dashboard/users') || pathname.startsWith('/dashboard/settings')) {
+    if (pathname.startsWith('/dashboard/users')) {
       if (profile.role !== 'owner') {
+        return safeRedirect('/unauthorized')
+      }
+    }
+
+    if (
+      pathname.startsWith('/dashboard/settings') ||
+      pathname.startsWith('/dashboard/document-templates')
+    ) {
+      if (!isPrimarySystemOwner(profile, user)) {
         return safeRedirect('/unauthorized')
       }
     }

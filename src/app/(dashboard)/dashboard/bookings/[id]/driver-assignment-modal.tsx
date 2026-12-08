@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { assignBookingVehicleDriver } from '../booking-actions'
+import { apiRequestJson } from '@/lib/api/client-fetch'
 import { User, X, Search, ShieldAlert, CheckCircle, Loader2, UserMinus } from 'lucide-react'
 
 interface Driver {
@@ -59,7 +59,12 @@ export default function DriverAssignmentModal({
       setErrorMessage(null)
       setSuccessMessage(null)
 
-      const res = await assignBookingVehicleDriver(bookingVehicleId, bookingId, driverId)
+      const res = await apiRequestJson('/api/bookings', 'PATCH', {
+        action: 'assign_driver',
+        bookingId,
+        bookingVehicleId,
+        driverId,
+      })
 
       if (!res.success) {
         setErrorMessage(res.error || 'Failed to update driver assignment.')

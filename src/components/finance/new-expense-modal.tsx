@@ -304,8 +304,10 @@ function formatRangeFromIso(startIso: string, endIso: string): string {
 
         if (o.bank_name) setBankName(o.bank_name)
         if (o.bank_branch) setBranchName(o.bank_branch)
-        if (o.bank_account_number) setAccountNumber(o.bank_account_number)
-        if (o.full_name) setAccountName(o.full_name)
+        const ownerAccNo = o.account_number || o.bank_account_number || ''
+        if (ownerAccNo) setAccountNumber(ownerAccNo)
+        const ownerAccHolder = o.account_holder_name || o.bank_account_name || o.full_name || ''
+        if (ownerAccHolder) setAccountName(ownerAccHolder)
 
         // 2. Rental Period Auto-Fill (Smart Date Generation)
         let startIso = ''

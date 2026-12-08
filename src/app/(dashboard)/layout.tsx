@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
+import { isPrimarySystemOwner } from '@/lib/auth/owner-guard'
 import { Sidebar } from '@/components/layout/sidebar'
 import { Navbar } from '@/components/layout/navbar'
 import { AppToaster } from '@/components/ui/app-toast'
@@ -23,7 +24,7 @@ export default async function DashboardLayout({
   // Get user profile details
   const { data: profile } = await supabase
     .from('profiles')
-    .select('full_name, role, is_active')
+    .select('id, full_name, role, is_active')
     .eq('id', user.id)
     .maybeSingle()
 
@@ -42,6 +43,7 @@ export default async function DashboardLayout({
         <Sidebar
           role={profile.role}
           fullName={profile.full_name}
+          isPrimaryOwner={isPrimarySystemOwner(profile, user)}
         />
       </div>
 
@@ -51,6 +53,7 @@ export default async function DashboardLayout({
           <Navbar
             role={profile.role}
             fullName={profile.full_name}
+            isPrimaryOwner={isPrimarySystemOwner(profile, user)}
           />
         </div>
         <main className="dashboard-main flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto print:p-0 print:overflow-visible">

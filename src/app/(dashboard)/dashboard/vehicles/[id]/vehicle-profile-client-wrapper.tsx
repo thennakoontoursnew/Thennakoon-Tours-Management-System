@@ -4,10 +4,11 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { VehicleProfileTabs } from '@/components/fleet/vehicle-profile-tabs'
 import { VehicleOdometerModal } from '@/components/fleet/vehicle-odometer-modal'
-import { VehicleDocumentModal } from '@/components/fleet/vehicle-document-modal'
+import { EntityDocumentModal } from '@/components/documents/entity-document-modal'
+import { EntityNoteModal } from '@/components/ui/entity-note-modal'
 import { NewOwnerAgreementModal } from '@/components/agreements/new-owner-agreement-modal'
+import { apiRequestJson } from '@/lib/api/client-fetch'
 import { toast } from '@/components/ui/app-toast'
-import { logOdometerAction, addVehicleDocumentAction } from './fleet-actions'
 
 interface VehicleProfileClientWrapperProps {
   vehicle: any
@@ -27,7 +28,7 @@ export function VehicleProfileClientWrapper({
   companyAddress = null,
 }: VehicleProfileClientWrapperProps) {
   const router = useRouter()
-  const [modalType, setModalType] = useState<'odometer' | 'document' | 'owner_agreement' | null>(null)
+  const [modalType, setModalType] = useState<'odometer' | 'document' | 'note' | 'owner_agreement' | null>(null)
 
   const isOwner = userRole === 'owner'
   const pData = profileData || {}
@@ -44,10 +45,12 @@ export function VehicleProfileClientWrapper({
         photos={pData.photos || []}
         maintenance={pData.maintenance || []}
         returnChecks={pData.returnChecks || []}
+        notes={pData.notes || []}
         financials={pData.financials || { collectedRevenue: 0, invoicedRevenue: 0, totalMaintenanceCost: 0, netContribution: 0 }}
         userRole={userRole || 'viewer'}
         onOpenOdometerModal={() => setModalType('odometer')}
         onOpenDocumentModal={() => setModalType('document')}
+        onOpenNoteModal={() => setModalType('note')}
         onOpenOwnerAgreementModal={() => setModalType('owner_agreement')}
       />
 
@@ -58,7 +61,14 @@ export function VehicleProfileClientWrapper({
         isOwner={isOwner}
         onClose={() => setModalType(null)}
         onSubmit={async (newOdometer, sourceType, notes, isOwnerOverride) => {
-          const res = await logOdometerAction(vehicle.id, newOdometer, sourceType, notes, isOwnerOverride)
+          const res = await apiRequestJson('/api/vehicles', 'PATCH', {
+            action: 'odometer',
+            id: vehicle.id,
+            newOdometer,
+            sourceType,
+            notes,
+            isOwnerOverride,
+          })
           if (!res?.success) {
             toast.error(res?.error || 'Failed to log odometer reading.')
             return res
@@ -69,28 +79,24 @@ export function VehicleProfileClientWrapper({
         }}
       />
 
-      <VehicleDocumentModal
+      <EntityDocumentModal
         isOpen={modalType === 'document'}
-        vehicleId={vehicle.id}
+        entityType="vehicle"
+        entityId={vehicle.id}
+        entityLabel={vehicle.registration_number || vehicle.vehicle_name}
+        defaultDocumentType="insurance"
+        showProviderField={true}
         onClose={() => setModalType(null)}
-        onSubmit={async (docData) => {
-          const res = await addVehicleDocumentAction({
-            vehicle_id: docData.vehicle_id || vehicle.id,
-            document_type: docData.document_type,
-            document_number: docData.document_number,
-            issue_date: docData.issue_date,
-            expiry_date: docData.expiry_date,
-            provider: docData.provider,
-            notes: docData.notes,
-          })
-          if (!res?.success) {
-            toast.error(res?.error || 'Failed to save vehicle document.')
-            return res
-          }
-          toast.success('Vehicle document saved.')
-          router.refresh()
-          return res
-        }}
+        onSuccess={() => router.refresh()}
+      />
+
+      <EntityNoteModal
+        isOpen={modalType === 'note'}
+        entityType="vehicle"
+        entityId={vehicle.id}
+        entityLabel={vehicle.registration_number || vehicle.vehicle_name}
+        onClose={() => setModalType(null)}
+        onSuccess={() => router.refresh()}
       />
 
       {vehicle.owner && (

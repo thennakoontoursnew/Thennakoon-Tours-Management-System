@@ -22,6 +22,8 @@ import {
   TrendingUp,
 } from 'lucide-react'
 import { calculateDocumentHealth } from '@/lib/fleet/fleet-service'
+import { getDocumentTypeLabel } from '@/lib/documents/document-types'
+import { DocumentFileCell } from '@/components/documents/document-file-cell'
 
 function formatDateSafe(dateVal: any): string {
   if (!dateVal) return 'N/A'
@@ -44,6 +46,7 @@ interface VehicleProfileTabsProps {
   photos: any[]
   maintenance: any[]
   returnChecks: any[]
+  notes?: any[]
   financials: {
     collectedRevenue: number
     invoicedRevenue: number
@@ -53,6 +56,7 @@ interface VehicleProfileTabsProps {
   userRole: string
   onOpenOdometerModal: () => void
   onOpenDocumentModal: () => void
+  onOpenNoteModal?: () => void
   onOpenOwnerAgreementModal?: () => void
 }
 
@@ -66,14 +70,16 @@ export function VehicleProfileTabs({
   photos,
   maintenance,
   returnChecks,
+  notes = [],
   financials,
   userRole,
   onOpenOdometerModal,
   onOpenDocumentModal,
+  onOpenNoteModal,
   onOpenOwnerAgreementModal,
 }: VehicleProfileTabsProps) {
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'availability' | 'bookings' | 'documents' | 'maintenance' | 'financials' | 'inspections' | 'photos'
+    'overview' | 'availability' | 'bookings' | 'documents' | 'maintenance' | 'financials' | 'inspections' | 'photos' | 'notes'
   >('overview')
 
   const tabs: { id: typeof activeTab; label: string; icon: any }[] = [
@@ -85,6 +91,7 @@ export function VehicleProfileTabs({
     { id: 'financials', label: 'Financials', icon: DollarSign },
     { id: 'inspections', label: `Inspections (${returnChecks.length})`, icon: ClipboardCheck },
     { id: 'photos', label: `Photos (${photos.length})`, icon: ImageIcon },
+    { id: 'notes', label: `Notes (${notes.length})`, icon: FileText },
   ]
 
   const isFinanceAuthorized = ['owner', 'admin', 'manager', 'finance_staff'].includes(userRole)
@@ -596,15 +603,17 @@ export function VehicleProfileTabs({
                     <th className="py-2.5 px-3">Provider</th>
                     <th className="py-2.5 px-3">Expiry Date</th>
                     <th className="py-2.5 px-3">Health Status</th>
+                    <th className="py-2.5 px-3">Attachment / pCloud</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {documents.map((doc: any) => {
                     const health = calculateDocumentHealth(doc.expiry_date)
+                    const docLabel = getDocumentTypeLabel(doc.document_type || 'other')
                     return (
                       <tr key={doc.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-850/50">
-                        <td className="py-2.5 px-3 font-bold capitalize text-slate-900 dark:text-white">
-                          {(doc.document_type || 'document').replace('_', ' ')}
+                        <td className="py-2.5 px-3 font-bold text-slate-900 dark:text-white">
+                          {docLabel}
                         </td>
                         <td className="py-2.5 px-3 font-mono">{doc.document_number || 'N/A'}</td>
                         <td className="py-2.5 px-3">{doc.provider || 'N/A'}</td>
@@ -613,6 +622,14 @@ export function VehicleProfileTabs({
                           <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${health.badgeColor}`}>
                             {health.label}
                           </span>
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <DocumentFileCell
+                            fileUrl={doc.file_url}
+                            fileName={doc.file_name}
+                            pcloudPath={doc.pcloud_path}
+                            docLabel={docLabel}
+                          />
                         </td>
                       </tr>
                     )
@@ -816,6 +833,63 @@ export function VehicleProfileTabs({
             </div>
           ) : (
             <div className="py-8 text-center text-xs text-slate-400 italic">No photos uploaded for this vehicle.</div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 9: INTERNAL VEHICLE NOTES */}
+      {activeTab === 'notes' && (
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-4 shadow-xs">
+          <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-amber-500">
+              Internal Vehicle Notes &amp; Maintenance Observations ({notes.length})
+            </h3>
+            {onOpenNoteModal && (
+              <button
+                type="button"
+                onClick={onOpenNoteModal}
+                className="px-3 py-1 bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold rounded-lg text-xs flex items-center gap-1 shadow-2xs transition-all cursor-pointer"
+              >
+                <Plus size={13} />
+                <span>Add Note</span>
+              </button>
+            )}
+          </div>
+          {notes.length > 0 ? (
+            <div className="space-y-3 text-xs">
+              {notes.map((n: any) => (
+                <div
+                  key={n.id}
+                  className="p-4 rounded-xl bg-slate-50 dark:bg-slate-850 border border-slate-200/60 dark:border-slate-700 space-y-2"
+                >
+                  <div className="flex items-center justify-between flex-wrap gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/10 text-amber-500 uppercase">
+                        {String(n.note_type || 'general').replace('_', ' ')}
+                      </span>
+                      {n.is_important && (
+                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/10 text-rose-500 uppercase">
+                          Important
+                        </span>
+                      )}
+                      {n.author?.full_name && (
+                        <span className="text-[11px] font-semibold text-slate-500">by {n.author.full_name}</span>
+                      )}
+                    </div>
+                    <span className="text-[10px] text-slate-400 font-mono">
+                      {new Date(n.created_at).toLocaleString()}
+                    </span>
+                  </div>
+                  <p className="text-slate-800 dark:text-slate-200 font-medium leading-relaxed whitespace-pre-wrap">
+                    {n.note}
+                  </p>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="py-8 text-center text-xs text-slate-400 italic">
+              No internal vehicle notes recorded yet.
+            </div>
           )}
         </div>
       )}

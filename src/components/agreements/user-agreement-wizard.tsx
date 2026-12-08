@@ -18,12 +18,12 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react'
+import { apiRequestJson } from '@/lib/api/client-fetch'
 import { UserAgreementFormData, validateUserAgreementData } from '@/lib/agreements/user-agreement-service'
 import { DEFAULT_LESSOR_BRANCH_ADDRESS } from '@/lib/agreements/schedule-utils'
 import { USER_AGREEMENT_VERSION } from '@/lib/agreements/templates/user-agreement-v1'
 import { SignatureUploadField } from '@/components/ui/signature-upload-field'
 import { WitnessesEditorPanel } from '@/components/agreements/witnesses-editor-panel'
-import { generateAndLockUserAgreement, createOrUpdateUserAgreementDraft } from '@/app/(dashboard)/dashboard/agreements/user-agreement-actions'
 import {
   archiveJsPdfInBackground,
   buildPcloudPdfFilename,
@@ -48,7 +48,10 @@ export function UserAgreementWizard({ initialData }: UserAgreementWizardProps) {
     setSaving(true)
     setError('')
     try {
-      const res = await createOrUpdateUserAgreementDraft(form)
+      const res = await apiRequestJson<{ agreement?: any }>('/api/agreements', 'POST', {
+        action: 'draft',
+        formData: form,
+      })
       if (res.success && res.agreement) {
         toast.success('Agreement draft saved successfully.')
         router.refresh()
@@ -71,7 +74,10 @@ export function UserAgreementWizard({ initialData }: UserAgreementWizardProps) {
     setSaving(true)
     setError('')
     try {
-      const res = await generateAndLockUserAgreement(form)
+      const res = await apiRequestJson<{ agreement?: any }>('/api/agreements', 'POST', {
+        action: 'create_or_lock',
+        formData: form,
+      })
       if (res.success && res.agreement) {
         const agreementRec = res.agreement
         void import('@/lib/documents/agreement-pdf')

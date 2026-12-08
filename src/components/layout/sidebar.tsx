@@ -12,10 +12,11 @@ import { logout } from '@/app/auth-actions'
 interface SidebarProps {
   role: string
   fullName: string
+  isPrimaryOwner?: boolean
   onLogout?: () => Promise<void>
 }
 
-export function Sidebar({ role, fullName, onLogout }: SidebarProps) {
+export function Sidebar({ role, fullName, isPrimaryOwner = false, onLogout }: SidebarProps) {
   const handleLogout = async () => {
     if (onLogout) {
       await onLogout()
@@ -38,7 +39,7 @@ export function Sidebar({ role, fullName, onLogout }: SidebarProps) {
     localStorage.setItem('sidebar_collapsed', String(nextState))
   }
 
-  const sections = getFilteredNavigation(role)
+  const sections = getFilteredNavigation(role, isPrimaryOwner)
 
   const getRoleLabel = (roleName: string) => {
     return roleName.split('_').map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ')

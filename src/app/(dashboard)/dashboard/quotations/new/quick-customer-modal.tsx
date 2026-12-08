@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { createQuickCustomer } from '@/app/(dashboard)/dashboard/customers/quick-customer-action'
+import { apiRequestJson } from '@/lib/api/client-fetch'
 import { X, UserPlus, AlertCircle, Loader2 } from 'lucide-react'
 
 interface Props {
@@ -30,11 +30,12 @@ export default function QuickCustomerModal({ isOpen, onClose, onCustomerCreated 
     setLoading(true)
     setError(null)
 
-    const res = await createQuickCustomer(formData)
+    const res = await apiRequestJson<{ customer?: any; data?: any }>('/api/customers', 'POST', formData)
     setLoading(false)
 
-    if (res.success && res.customer) {
-      onCustomerCreated(res.customer)
+    const createdCustomer = res.customer || res.data
+    if (res.success && createdCustomer) {
+      onCustomerCreated(createdCustomer)
       onClose()
       setFormData({ full_name: '', mobile: '', nic: '', email: '', company_name: '', address: '' })
     } else {

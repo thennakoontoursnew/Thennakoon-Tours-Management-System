@@ -2,9 +2,42 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Users, Plus, Edit2, CheckCircle, XCircle, Building2, Phone, Banknote, Percent, ChevronRight, AlertCircle } from 'lucide-react'
-import { createVehicleOwnerAction, updateVehicleOwnerAction, toggleVehicleOwnerStatusAction } from './owner-actions'
+import {
+  Users,
+  Plus,
+  Edit2,
+  CheckCircle,
+  XCircle,
+  Building2,
+  Phone,
+  Banknote,
+  Percent,
+  ChevronRight,
+  AlertCircle,
+  FileText,
+  Trash2,
+  X,
+} from 'lucide-react'
 import { SignatureUploadField } from '@/components/ui/signature-upload-field'
+import { EntityDocumentModal } from '@/components/documents/entity-document-modal'
+import { DocumentFileCell } from '@/components/documents/document-file-cell'
+import { getDocumentTypeLabel } from '@/lib/documents/document-types'
+import { apiRequestJson } from '@/lib/api/client-fetch'
+import { toast } from '@/components/ui/app-toast'
+
+interface OwnerDocItem {
+  id: string
+  document_type: string
+  document_number?: string | null
+  issue_date?: string | null
+  expiry_date?: string | null
+  notes?: string | null
+  file_url?: string | null
+  file_name?: string | null
+  storage_path?: string | null
+  pcloud_path?: string | null
+  created_at?: string | null
+}
 
 interface VehicleOwner {
   id: string
@@ -18,9 +51,12 @@ interface VehicleOwner {
   email?: string
   address?: string
   bank_account_name?: string
+  account_holder_name?: string
   bank_name?: string
   bank_account_number?: string
+  account_number?: string
   bank_branch?: string
+  bank_swift_or_notes?: string
   revenue_share_pct: number
   flat_rate_per_day?: number
   monthly_km_quota?: number
@@ -30,6 +66,7 @@ interface VehicleOwner {
   notes?: string
   is_active: boolean
   vehicle_count?: number
+  documents?: OwnerDocItem[]
 }
 
 interface VehicleOwnersClientProps {
@@ -52,10 +89,11 @@ function OwnerFormModal({ isOpen, onClose, editOwner }: { isOpen: boolean; onClo
     whatsapp: editOwner?.whatsapp || '',
     email: editOwner?.email || '',
     address: editOwner?.address || '',
-    bank_account_name: editOwner?.bank_account_name || '',
+    bank_account_name: editOwner?.account_holder_name || editOwner?.bank_account_name || '',
     bank_name: editOwner?.bank_name || '',
-    bank_account_number: editOwner?.bank_account_number || '',
+    bank_account_number: editOwner?.account_number || editOwner?.bank_account_number || '',
     bank_branch: editOwner?.bank_branch || '',
+    bank_swift_or_notes: editOwner?.bank_swift_or_notes || '',
     revenue_share_pct: editOwner?.revenue_share_pct?.toString() || '0',
     flat_rate_per_day: editOwner?.flat_rate_per_day?.toString() || '',
     monthly_km_quota: editOwner?.monthly_km_quota?.toString() || '3000',
@@ -73,20 +111,35 @@ function OwnerFormModal({ isOpen, onClose, editOwner }: { isOpen: boolean; onClo
     setError('')
 
     try {
-      let result
-      if (editOwner) {
-        result = await updateVehicleOwnerAction(editOwner.id, form)
-      } else {
-        result = await createVehicleOwnerAction(form)
+      const payload = {
+        ...form,
+        account_holder_name: form.bank_account_name,
+        account_number: form.bank_account_number,
       }
-      if (result?.error) {
-        setError(result.error)
+      const result = editOwner
+        ? await apiRequestJson('/api/owners', 'PATCH', {
+            action: 'update',
+            id: editOwner.id,
+            ...payload,
+          })
+        : await apiRequestJson('/api/owners', 'POST', {
+            action: 'create',
+            ...payload,
+          })
+
+      if (!result.success) {
+        const msg = result.error || 'Failed to save vehicle owner.'
+        setError(msg)
+        toast.error(msg)
         return
       }
+      toast.success(editOwner ? 'Vehicle owner updated.' : 'Vehicle owner created.')
       router.refresh()
       onClose()
     } catch (err: any) {
-      setError(err.message || 'An error occurred')
+      const msg = err.message || 'An error occurred'
+      setError(msg)
+      toast.error(msg)
     } finally {
       setSaving(false)
     }
@@ -294,6 +347,16 @@ function OwnerFormModal({ isOpen, onClose, editOwner }: { isOpen: boolean; onClo
                 placeholder="Branch"
               />
             </div>
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-400 mb-1">SWIFT Code / Transfer Instructions (Optional)</label>
+              <input
+                type="text"
+                value={form.bank_swift_or_notes}
+                onChange={(e) => setForm({ ...form, bank_swift_or_notes: e.target.value })}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-amber-400"
+                placeholder="SWIFT code or payout instructions (used on Expense / Payout Vouchers)"
+              />
+            </div>
           </div>
 
           {/* Saved E-Signature */}
@@ -336,8 +399,13 @@ export function VehicleOwnersClient({ owners }: VehicleOwnersClientProps) {
   const router = useRouter()
   const [showModal, setShowModal] = useState(false)
   const [editOwner, setEditOwner] = useState<VehicleOwner | null>(null)
+  const [docsOwnerId, setDocsOwnerId] = useState<string | null>(null)
+  const [showDocUploadModal, setShowDocUploadModal] = useState(false)
+  const [deletingDocId, setDeletingDocId] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [togglingId, setTogglingId] = useState<string | null>(null)
+
+  const docsOwner = owners.find((o) => o.id === docsOwnerId) || null
 
   const filtered = owners.filter((o) => {
     const q = search.toLowerCase()
@@ -352,7 +420,16 @@ export function VehicleOwnersClient({ owners }: VehicleOwnersClientProps) {
   const handleToggleStatus = async (owner: VehicleOwner) => {
     setTogglingId(owner.id)
     try {
-      await toggleVehicleOwnerStatusAction(owner.id, !owner.is_active)
+      const res = await apiRequestJson('/api/owners', 'PATCH', {
+        action: 'toggle',
+        id: owner.id,
+        isActive: !owner.is_active,
+      })
+      if (!res.success) {
+        toast.error(res.error || 'Failed to update owner status.')
+        return
+      }
+      toast.success(owner.is_active ? 'Owner deactivated.' : 'Owner reactivated.')
       router.refresh()
     } finally {
       setTogglingId(null)
@@ -542,6 +619,14 @@ export function VehicleOwnersClient({ owners }: VehicleOwnersClientProps) {
                       <td className="px-4 py-3 text-right">
                         <div className="flex items-center justify-end gap-1">
                           <button
+                            onClick={() => setDocsOwnerId(owner.id)}
+                            className="px-2 py-1 text-purple-600 dark:text-purple-400 hover:bg-purple-50 dark:hover:bg-purple-900/20 rounded-lg transition-colors text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                            title="View & upload owner documents (NIC, Water/Electricity Bills, CR)"
+                          >
+                            <FileText size={13} />
+                            <span>Docs ({owner.documents?.length || 0})</span>
+                          </button>
+                          <button
                             onClick={() => handleEdit(owner)}
                             className="p-1.5 text-slate-400 hover:text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-900/20 rounded-lg transition-colors"
                             title="Edit owner"
@@ -571,6 +656,110 @@ export function VehicleOwnersClient({ owners }: VehicleOwnersClientProps) {
           )}
         </div>
       </div>
+
+      {/* Owner Documents Drawer / Modal */}
+      {docsOwner && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-2xl w-full max-h-[88vh] overflow-hidden flex flex-col shadow-2xl">
+            <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+              <div>
+                <h2 className="font-bold text-slate-900 dark:text-white text-sm">
+                  Owner Verification &amp; Utility Documents · {docsOwner.full_name}
+                </h2>
+                <p className="text-[11px] text-slate-400 font-mono">
+                  {docsOwner.owner_number} · Backed up under /Thennakoon_Tours_System/Owners/
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowDocUploadModal(true)}
+                  className="px-3 py-1.5 bg-purple-600 hover:bg-purple-500 text-white font-bold rounded-xl text-xs flex items-center gap-1 cursor-pointer"
+                >
+                  <Plus size={13} />
+                  <span>Upload Document</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDocsOwnerId(null)}
+                  className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            </div>
+
+            <div className="p-6 overflow-y-auto flex-1 space-y-3">
+              {docsOwner.documents && docsOwner.documents.length > 0 ? (
+                <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200/70 dark:border-slate-800 rounded-xl overflow-hidden">
+                  {docsOwner.documents.map((doc) => {
+                    const label = getDocumentTypeLabel(doc.document_type || 'other')
+                    return (
+                      <div key={doc.id} className="p-3.5 bg-white dark:bg-slate-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="space-y-0.5">
+                          <span className="font-bold text-xs text-slate-900 dark:text-white block">{label}</span>
+                          <div className="text-[11px] text-slate-500 font-mono flex flex-wrap gap-2">
+                            {doc.document_number && <span>No: {doc.document_number}</span>}
+                            {doc.expiry_date && <span>Exp: {doc.expiry_date}</span>}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-3">
+                          <DocumentFileCell
+                            fileUrl={doc.file_url}
+                            fileName={doc.file_name}
+                            pcloudPath={doc.pcloud_path}
+                            docLabel={label}
+                          />
+                          <button
+                            type="button"
+                            disabled={deletingDocId === doc.id}
+                            onClick={async () => {
+                              if (!confirm('Remove this owner document record?')) return
+                              setDeletingDocId(doc.id)
+                              const res = await apiRequestJson(
+                                `/api/documents?entityType=owner&id=${encodeURIComponent(doc.id)}&storagePath=${encodeURIComponent(doc.storage_path || '')}`,
+                                'DELETE',
+                                {}
+                              )
+                              setDeletingDocId(null)
+                              if (!res.success) {
+                                toast.error(res.error || 'Failed to delete owner document.')
+                                return
+                              }
+                              toast.success('Owner document removed.')
+                              router.refresh()
+                            }}
+                            className="p-1.5 text-slate-400 hover:text-rose-500 rounded-lg cursor-pointer disabled:opacity-40"
+                            title="Delete owner document"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              ) : (
+                <div className="py-10 text-center text-xs text-slate-400 italic">
+                  No documents uploaded yet for this owner (supports Water Bill, Electricity Bill, NIC, CR, Insurance &amp; Bank Proof).
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {docsOwner && (
+        <EntityDocumentModal
+          isOpen={showDocUploadModal}
+          entityType="owner"
+          entityId={docsOwner.id}
+          entityLabel={docsOwner.owner_number || docsOwner.full_name}
+          defaultDocumentType="nic_front"
+          onClose={() => setShowDocUploadModal(false)}
+          onSuccess={() => router.refresh()}
+        />
+      )}
     </>
   )
 }

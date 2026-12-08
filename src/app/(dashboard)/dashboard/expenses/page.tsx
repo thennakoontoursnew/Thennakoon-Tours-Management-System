@@ -28,7 +28,7 @@ export default async function ExpensesPage({ searchParams }: PageProps) {
   // Build query
   let query = supabase
     .from('expenses')
-    .select('*, vehicle:vehicles(id, vehicle_name, registration_number, owner:vehicle_owners(id, full_name, mobile, address, bank_name, bank_branch, bank_account_number))')
+    .select('*, vehicle:vehicles(id, vehicle_name, registration_number, owner:vehicle_owners(id, full_name, mobile, address, bank_name, bank_branch, bank_account_name, account_holder_name, bank_account_number, account_number))')
     .order('expense_date', { ascending: false })
 
   if (search) {

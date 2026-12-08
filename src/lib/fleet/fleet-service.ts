@@ -420,6 +420,17 @@ export async function getVehicleProfileData(supabase: any, vehicleId: string) {
       if (data) returnChecks = data
     } catch (e) {}
 
+    // 10b. Fetch Vehicle Notes safely
+    let notes: any[] = []
+    try {
+      const { data } = await supabase
+        .from('vehicle_notes')
+        .select('*, author:profiles(full_name)')
+        .eq('vehicle_id', vehicleId)
+        .order('created_at', { ascending: false })
+      if (data) notes = data
+    } catch (e) {}
+
     // 11. Financial Contribution Calculation
     const bookingIds = Array.from(new Set(allocations.map((bv: any) => bv.booking_id).filter(Boolean)))
     let collectedRevenue = 0
@@ -478,6 +489,7 @@ export async function getVehicleProfileData(supabase: any, vehicleId: string) {
       statusHistory: statusHistory || [],
       ownerPayouts: ownerPayouts || [],
       returnChecks: returnChecks || [],
+      notes: notes || [],
       healthScore,
       financials: {
         collectedRevenue,

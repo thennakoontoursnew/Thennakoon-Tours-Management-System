@@ -17,9 +17,7 @@ import {
   RefreshCw,
   ReceiptText,
 } from 'lucide-react'
-import { updateBookingStatus, archiveBookingAction } from '../booking-actions'
-import { createInvoiceFromBooking } from '../../invoices/invoice-actions'
-import { createAgreementFromBooking } from '../../agreements/agreement-actions'
+import { apiRequestJson } from '@/lib/api/client-fetch'
 
 interface BookingHeaderActionsProps {
   bookingId: string
@@ -97,7 +95,12 @@ export default function BookingHeaderActions({
     try {
       setLoadingAction('STATUS')
       setErrorMessage(null)
-      const res = await updateBookingStatus(bookingId, pendingStatus, statusReason)
+      const res = await apiRequestJson('/api/bookings', 'PATCH', {
+        action: 'status',
+        bookingId,
+        status: pendingStatus,
+        reason: statusReason,
+      })
       if (!res.success) {
         setErrorMessage(res.error || 'Failed to update status.')
         return
@@ -120,10 +123,18 @@ export default function BookingHeaderActions({
       setErrorMessage(null)
 
       const inputNumber = isEditingInvoiceNo ? customInvoiceNumber.trim().toUpperCase() : undefined
-      const res = await createInvoiceFromBooking(bookingId, inputNumber)
+      const res = await apiRequestJson<{ invoiceId?: string; existing?: boolean; invoiceNumber?: string }>(
+        '/api/invoices',
+        'POST',
+        {
+          action: 'from_booking',
+          bookingId,
+          customInvoiceNumber: inputNumber,
+        }
+      )
 
       if (!res.success || !res.invoiceId) {
-        setErrorMessage((res as any).error || 'Invoice Generation Failed.')
+        setErrorMessage(res.error || 'Invoice Generation Failed.')
         return
       }
 
@@ -144,7 +155,11 @@ export default function BookingHeaderActions({
     if (!window.confirm('Generate official rental agreement for this booking?')) return
     try {
       setLoadingAction('AGREEMENT')
-      const res = await createAgreementFromBooking(bookingId)
+      const res = await apiRequestJson<{ agreementId?: string; existing?: boolean; agreementNumber?: string }>(
+        '/api/agreements',
+        'POST',
+        { action: 'from_booking', bookingId }
+      )
 
       if (!res.success || !res.agreementId) {
         alert(`Agreement Generation Failed: ${res.error || 'Unknown error'}`)
@@ -183,7 +198,10 @@ export default function BookingHeaderActions({
     if (!window.confirm('Are you sure you want to archive this booking?')) return
     try {
       setLoadingAction('ARCHIVE')
-      const res = await archiveBookingAction(bookingId)
+      const res = await apiRequestJson('/api/bookings', 'PATCH', {
+        action: 'archive',
+        bookingId,
+      })
       if (!res.success) {
         alert(`Archive Failed: ${res.error}`)
         return

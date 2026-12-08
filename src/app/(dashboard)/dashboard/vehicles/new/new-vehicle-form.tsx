@@ -3,8 +3,9 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { createVehicleWithOptionalOwner, OwnershipMode } from '../vehicle-actions'
+import type { OwnershipMode } from '../vehicle-actions'
 import { ArrowLeft, Save, AlertCircle } from 'lucide-react'
+import { apiRequestJson } from '@/lib/api/client-fetch'
 import {
   VehicleOwnershipSection,
   InlineOwnerState,
@@ -133,7 +134,7 @@ export default function NewVehicleForm({ categories, owners }: Props) {
         return Number.isFinite(n) ? n : fallback
       }
 
-      const res = await createVehicleWithOptionalOwner({
+      const res = await apiRequestJson<{ vehicleId?: string }>('/api/vehicles', 'POST', {
         vehicle: {
           ...(formData as any),
           manufacture_year: formData.manufacture_year ? safeNum(formData.manufacture_year, new Date().getFullYear()) : null,

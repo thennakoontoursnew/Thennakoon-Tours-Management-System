@@ -5,12 +5,8 @@ import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { Plus, Printer, Loader2, Check, Pencil, CloudUpload } from 'lucide-react'
 import { NewExpenseModal } from '@/components/finance/new-expense-modal'
-import {
-  createExpenseAction,
-  updateExpenseAction,
-  approveExpenseVoucherAction,
-  getCompanySettingsAction,
-} from '../invoices/finance-actions'
+import { getCompanySettingsAction } from '../invoices/finance-actions'
+import { apiRequestJson } from '@/lib/api/client-fetch'
 import { generateExpenseVoucherPDF, ExpenseVoucherData } from '@/lib/documents/expense-voucher-pdf'
 import {
   archiveBlobToPcloudInBackground,
@@ -60,7 +56,10 @@ export function ExpensesClientWrapper({
   const handleApproveVoucher = async (expenseId: string) => {
     setApprovingId(expenseId)
     try {
-      const res = await approveExpenseVoucherAction(expenseId)
+      const res = await apiRequestJson('/api/expenses', 'PATCH', {
+        action: 'approve_expense',
+        id: expenseId,
+      })
       if (!res?.success) {
         toast.error(res?.error || 'Failed to approve voucher.')
         return
@@ -104,8 +103,16 @@ export function ExpensesClientWrapper({
         customer_name: expense.customer_name ? String(expense.customer_name) : (vObj?.owner?.full_name ? String(vObj.owner.full_name) : undefined),
         customer_phone: expense.customer_phone ? String(expense.customer_phone) : (vObj?.owner?.mobile ? String(vObj.owner.mobile) : undefined),
         owner_address: expense.owner_address ? String(expense.owner_address) : (vObj?.owner?.address ? String(vObj.owner.address) : undefined),
-        account_name: expense.account_name ? String(expense.account_name) : undefined,
-        account_number: expense.account_number ? String(expense.account_number) : (vObj?.owner?.bank_account_number ? String(vObj.owner.bank_account_number) : undefined),
+        account_name: expense.account_name
+          ? String(expense.account_name)
+          : vObj?.owner?.account_holder_name || vObj?.owner?.bank_account_name || vObj?.owner?.full_name
+            ? String(vObj?.owner?.account_holder_name || vObj?.owner?.bank_account_name || vObj?.owner?.full_name)
+            : undefined,
+        account_number: expense.account_number
+          ? String(expense.account_number)
+          : vObj?.owner?.account_number || vObj?.owner?.bank_account_number
+            ? String(vObj?.owner?.account_number || vObj?.owner?.bank_account_number)
+            : undefined,
         bank_name: expense.bank_name ? String(expense.bank_name) : (vObj?.owner?.bank_name ? String(vObj.owner.bank_name) : undefined),
         branch_name: expense.branch_name ? String(expense.branch_name) : (vObj?.owner?.bank_branch ? String(vObj.owner.bank_branch) : undefined),
         vehicle_name: vObj?.vehicle_name ? String(vObj.vehicle_name) : undefined,
@@ -309,11 +316,18 @@ export function ExpensesClientWrapper({
         }}
         onSubmit={async (expenseData) => {
           if (editingExpense && editingExpense.id) {
-            const res = await updateExpenseAction(String(editingExpense.id), expenseData)
+            const res = await apiRequestJson('/api/expenses', 'PATCH', {
+              action: 'update_expense',
+              id: String(editingExpense.id),
+              ...expenseData,
+            })
             if (!res?.success) return res
             toast.success('Expense / voucher updated successfully.')
           } else {
-            const res = await createExpenseAction(expenseData)
+            const res = await apiRequestJson('/api/expenses', 'POST', {
+              action: 'create_expense',
+              ...expenseData,
+            })
             if (!res?.success) return res
             toast.success('Expense / voucher recorded successfully.')
           }

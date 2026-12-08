@@ -12,10 +12,6 @@ import {
   RefreshCw,
   ShieldCheck,
 } from 'lucide-react'
-import {
-  savePcloudSessionTokenAction,
-  testPcloudConnectionAction,
-} from './settings-actions'
 import type {
   PcloudAuthMode,
   PcloudConfigStatus,
@@ -51,6 +47,9 @@ const MIRROR_FOLDERS = [
   'Agreements/Owner',
   'Vouchers',
   'Vehicles',
+  'Customers',
+  'Owners',
+  'Drivers',
   'Inspections',
   'Signatures',
 ]
@@ -71,10 +70,16 @@ export function PcloudBackupCard({ initialStatus }: PcloudBackupCardProps) {
         ? trimmed.slice(7).trim()
         : trimmed
 
-      const result =
-        normalized.length >= 20
-          ? await savePcloudSessionTokenAction(normalized)
-          : await testPcloudConnectionAction(trimmed || undefined)
+      const response = await fetch('/api/settings/pcloud', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(
+          normalized.length >= 20
+            ? { action: 'save_token', token: normalized }
+            : { action: 'test', code: trimmed || undefined }
+        ),
+      })
+      const result = (await response.json()) as PcloudConnectionTestResult
 
       setTestResult(result)
       setStatus((prev) => ({
@@ -305,7 +310,7 @@ export function PcloudBackupCard({ initialStatus }: PcloudBackupCardProps) {
             <div className="text-xs font-bold font-mono text-slate-900 dark:text-white truncate">
               {status.rootFolder}
             </div>
-            <div className="text-[11px] text-slate-500">Pre-creates all 9 backup directories</div>
+            <div className="text-[11px] text-slate-500">Pre-creates all {MIRROR_FOLDERS.length} backup directories</div>
           </div>
         </div>
 

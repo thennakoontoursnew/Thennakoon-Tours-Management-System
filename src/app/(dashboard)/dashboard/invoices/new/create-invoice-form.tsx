@@ -20,7 +20,7 @@ import {
   Info,
   ShieldAlert,
 } from 'lucide-react'
-import { createInvoice, updateInvoiceAction } from '../invoice-actions'
+import { apiRequestJson } from '@/lib/api/client-fetch'
 import { generateCommercialInvoicePDF } from '@/lib/documents/invoice-pdf-commercial'
 import {
   archiveJsPdfInBackground,
@@ -735,12 +735,17 @@ export function CreateInvoiceForm({
           })),
       }
 
-      let res
-      if (isEditing && initialInvoice?.id) {
-        res = await updateInvoiceAction(String(initialInvoice.id), payload)
-      } else {
-        res = await createInvoice(payload)
-      }
+      const res =
+        isEditing && initialInvoice?.id
+          ? await apiRequestJson<{ invoiceId?: string; invoiceNumber?: string }>('/api/invoices', 'PATCH', {
+              action: 'update',
+              id: String(initialInvoice.id),
+              ...payload,
+            })
+          : await apiRequestJson<{ invoiceId?: string; invoiceNumber?: string }>('/api/invoices', 'POST', {
+              action: 'create',
+              ...payload,
+            })
 
       if (!res.success) {
         setErrorMsg(res.error || 'Failed to save invoice.')
@@ -748,25 +753,27 @@ export function CreateInvoiceForm({
         return
       }
 
+      const savedInvoiceId = res.invoiceId || String(initialInvoice?.id || '')
       const savedInvoiceNo =
         'invoiceNumber' in res && typeof res.invoiceNumber === 'string'
           ? res.invoiceNumber
           : undefined
       const savedSnap = {
         ...getInvoiceDataSnapshot(),
-        id: res.invoiceId,
+        id: savedInvoiceId,
         invoice_number: savedInvoiceNo || getInvoiceDataSnapshot().invoice_number,
       }
       void generateCommercialInvoicePDF(savedSnap, companySettings)
         .then((pdfDoc) =>
           archiveJsPdfInBackground(pdfDoc, {
-            filename: buildPcloudPdfFilename('Invoice', savedSnap.invoice_number, res.invoiceId),
+            filename: buildPcloudPdfFilename('Invoice', savedSnap.invoice_number, savedInvoiceId),
             category: 'Invoices',
           })
         )
         .catch(() => {})
 
-      router.push(`/dashboard/invoices/${res.invoiceId}`)
+      router.push(`/dashboard/invoices/${savedInvoiceId}`)
+      router.refresh()
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'An error occurred while saving invoice.'
       setErrorMsg(msg)

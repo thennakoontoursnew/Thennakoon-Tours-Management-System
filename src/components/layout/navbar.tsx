@@ -13,10 +13,11 @@ import { logout } from '@/app/auth-actions'
 interface NavbarProps {
   role: string
   fullName: string
+  isPrimaryOwner?: boolean
   onLogout?: () => Promise<void>
 }
 
-export function Navbar({ role, fullName, onLogout }: NavbarProps) {
+export function Navbar({ role, fullName, isPrimaryOwner = false, onLogout }: NavbarProps) {
   const handleLogout = async () => {
     if (onLogout) {
       await onLogout()
@@ -132,7 +133,7 @@ export function Navbar({ role, fullName, onLogout }: NavbarProps) {
                   <span>My Signature & Profile</span>
                 </Link>
 
-                {role === 'owner' && (
+                {isPrimaryOwner && (
                   <Link
                     href="/dashboard/settings"
                     onClick={() => setIsUserMenuOpen(false)}
@@ -183,7 +184,7 @@ export function Navbar({ role, fullName, onLogout }: NavbarProps) {
             </div>
 
             <div className="h-full flex-1" onClick={() => setIsOpen(false)}>
-              <Sidebar role={role} fullName={fullName} onLogout={onLogout} />
+              <Sidebar role={role} fullName={fullName} isPrimaryOwner={isPrimaryOwner} onLogout={onLogout} />
             </div>
           </div>
         </div>

@@ -3,7 +3,8 @@
 import { useState, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { updateQuotation } from '../../quotation-actions'
+import { apiRequestJson } from '@/lib/api/client-fetch'
+import { toast } from '@/components/ui/app-toast'
 import { normalizeNewlines, calculateRentalDays, SUPPORTED_CURRENCIES, CURRENCY_SYMBOLS, DEFAULT_EXCHANGE_RATES } from '@/lib/utils/formatters'
 import { getSuggestedVehicleRate, ServiceRateMode } from '@/lib/fleet/rate-helpers'
 import { ArrowLeft, Save, Plus, Trash2, AlertCircle, FileText, Building2, User, Calculator, ShieldAlert, Eye } from 'lucide-react'
@@ -210,14 +211,22 @@ export default function EditQuotationForm({ quotation, customers, vehicles }: Pr
       })),
     }
 
-    const res = await updateQuotation(quotation.id, payload as any)
+    const res = await apiRequestJson('/api/quotations', 'PATCH', {
+      action: 'update',
+      id: quotation.id,
+      ...payload,
+    })
     if (!res.success) {
-      setError(res.error || 'Failed to update quotation.')
+      const msg = res.error || 'Failed to update quotation.'
+      setError(msg)
+      toast.error(msg)
       setLoading(false)
       return
     }
 
+    toast.success('Quotation updated.')
     router.push(`/dashboard/quotations/${quotation.id}`)
+    router.refresh()
   }
 
   return (

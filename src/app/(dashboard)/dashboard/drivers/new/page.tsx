@@ -3,8 +3,9 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { createDriver } from '../driver-actions'
 import { ArrowLeft, Save, AlertCircle } from 'lucide-react'
+import { apiRequestJson } from '@/lib/api/client-fetch'
+import { toast } from '@/components/ui/app-toast'
 
 export default function NewDriverPage() {
   const router = useRouter()
@@ -40,14 +41,18 @@ export default function NewDriverPage() {
     setLoading(true)
     setError(null)
 
-    const res = await createDriver(formData as any)
+    const res = await apiRequestJson<{ driverId?: string }>('/api/drivers', 'POST', formData)
     if (!res.success) {
-      setError(res.error || 'Failed to create driver.')
+      const msg = res.error || 'Failed to create driver.'
+      setError(msg)
+      toast.error(msg)
       setLoading(false)
       return
     }
 
-    router.push(`/dashboard/drivers/${res.driverId}`)
+    toast.success('Driver profile created.')
+    router.push(res.driverId ? `/dashboard/drivers/${res.driverId}` : '/dashboard/drivers')
+    router.refresh()
   }
 
   return (

@@ -56,6 +56,11 @@ export const customerSchema = z.object({
   preferred_vehicle_id: z.string().uuid().optional().nullable(),
   notes: z.string().optional().nullable(),
   signature_url: z.string().optional().nullable(),
+  bank_name: z.string().optional().nullable(),
+  bank_branch: z.string().optional().nullable(),
+  account_holder_name: z.string().optional().nullable(),
+  account_number: z.string().optional().nullable(),
+  bank_swift_or_notes: z.string().optional().nullable(),
   status: z.enum(['active', 'inactive', 'blacklisted']).default('active'),
 })
 
@@ -141,9 +146,12 @@ export const inlineOwnerSchema = z.object({
   monthly_km_quota: z.number().int().min(0).default(3000).optional().nullable(),
   owner_excess_km_rate: z.number().min(0).default(0).optional().nullable(),
   bank_account_name: z.string().optional().nullable(),
+  account_holder_name: z.string().optional().nullable(),
   bank_name: z.string().optional().nullable(),
   bank_account_number: z.string().optional().nullable(),
+  account_number: z.string().optional().nullable(),
   bank_branch: z.string().optional().nullable(),
+  bank_swift_or_notes: z.string().optional().nullable(),
   signature_url: z.string().optional().nullable(),
   notes: z.string().optional().nullable(),
 })

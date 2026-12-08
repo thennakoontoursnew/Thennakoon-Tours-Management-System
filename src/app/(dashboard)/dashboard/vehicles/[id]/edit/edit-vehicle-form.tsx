@@ -3,7 +3,9 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { updateVehicleWithOptionalOwner, archiveVehicle, OwnershipMode } from '../../vehicle-actions'
+import type { OwnershipMode } from '../../vehicle-actions'
+import { apiRequestJson } from '@/lib/api/client-fetch'
+import { toast } from '@/components/ui/app-toast'
 import { ArrowLeft, Save, AlertCircle, Archive } from 'lucide-react'
 import {
   VehicleOwnershipSection,
@@ -117,7 +119,9 @@ export default function EditVehicleForm({ vehicle, categories, owners }: Props) 
 
     setLoading(true)
 
-    const res = await updateVehicleWithOptionalOwner(vehicle.id, {
+    const res = await apiRequestJson('/api/vehicles', 'PATCH', {
+      action: 'update',
+      id: vehicle.id,
       vehicle: {
         ...(formData as any),
         ownership_type: ownershipMode === 'company' ? 'company' : 'owner_leased',
@@ -151,20 +155,31 @@ export default function EditVehicleForm({ vehicle, categories, owners }: Props) 
     })
 
     if (!res.success) {
-      setError(res.error || 'Failed to update vehicle.')
+      const msg = res.error || 'Failed to update vehicle.'
+      setError(msg)
+      toast.error(msg)
       setLoading(false)
       return
     }
 
+    toast.success('Vehicle updated successfully.')
     router.push(`/dashboard/vehicles/${vehicle.id}`)
     router.refresh()
   }
 
   const handleArchive = async () => {
     if (!confirm('Are you sure you want to archive this vehicle?')) return
-    const res = await archiveVehicle(vehicle.id)
-    if (res.success) router.push('/dashboard/vehicles')
-    else alert(res.error)
+    const res = await apiRequestJson('/api/vehicles', 'PATCH', {
+      action: 'archive',
+      id: vehicle.id,
+    })
+    if (res.success) {
+      toast.success('Vehicle archived.')
+      router.push('/dashboard/vehicles')
+      router.refresh()
+    } else {
+      toast.error(res.error || 'Failed to archive vehicle.')
+    }
   }
 
   return (

@@ -3,8 +3,9 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { updateDriver, archiveDriver } from '../../driver-actions'
 import { ArrowLeft, Save, AlertCircle, Archive } from 'lucide-react'
+import { apiRequestJson } from '@/lib/api/client-fetch'
+import { toast } from '@/components/ui/app-toast'
 
 interface Props {
   driver: any
@@ -44,21 +45,37 @@ export default function EditDriverForm({ driver }: Props) {
     setLoading(true)
     setError(null)
 
-    const res = await updateDriver(driver.id, formData as any)
+    const res = await apiRequestJson('/api/drivers', 'PATCH', {
+      action: 'update',
+      id: driver.id,
+      ...formData,
+    })
     if (!res.success) {
-      setError(res.error || 'Failed to update driver.')
+      const msg = res.error || 'Failed to update driver.'
+      setError(msg)
+      toast.error(msg)
       setLoading(false)
       return
     }
 
+    toast.success('Driver details updated.')
     router.push(`/dashboard/drivers/${driver.id}`)
+    router.refresh()
   }
 
   const handleArchive = async () => {
     if (!confirm('Are you sure you want to archive this driver?')) return
-    const res = await archiveDriver(driver.id)
-    if (res.success) router.push('/dashboard/drivers')
-    else alert(res.error)
+    const res = await apiRequestJson('/api/drivers', 'PATCH', {
+      action: 'archive',
+      id: driver.id,
+    })
+    if (res.success) {
+      toast.success('Driver archived.')
+      router.push('/dashboard/drivers')
+      router.refresh()
+    } else {
+      toast.error(res.error || 'Failed to archive driver.')
+    }
   }
 
   return (

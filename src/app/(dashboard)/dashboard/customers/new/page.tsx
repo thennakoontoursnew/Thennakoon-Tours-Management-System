@@ -3,9 +3,11 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { createCustomer } from '../customer-actions'
 import { ArrowLeft, Save, AlertCircle } from 'lucide-react'
 import { SignatureUploadField } from '@/components/ui/signature-upload-field'
+import { BankDetailsFields } from '@/components/crm/bank-details-fields'
+import { apiRequestJson } from '@/lib/api/client-fetch'
+import { toast } from '@/components/ui/app-toast'
 
 export default function NewCustomerPage() {
   const router = useRouter()
@@ -32,6 +34,11 @@ export default function NewCustomerPage() {
     driving_license_expiry: '',
     source: 'walk_in',
     signature_url: '',
+    bank_name: '',
+    bank_branch: '',
+    account_holder_name: '',
+    account_number: '',
+    bank_swift_or_notes: '',
     notes: '',
     status: 'active',
   })
@@ -46,14 +53,21 @@ export default function NewCustomerPage() {
     setLoading(true)
     setError(null)
 
-    const res = await createCustomer(formData as any)
+    const res = await apiRequestJson<{ customerId?: string; data?: { id?: string } }>('/api/customers', 'POST', {
+      ...formData,
+    })
     if (!res.success) {
-      setError(res.error || 'Failed to create customer.')
+      const msg = res.error || 'Failed to create customer.'
+      setError(msg)
+      toast.error(msg)
       setLoading(false)
       return
     }
 
-    router.push(`/dashboard/customers/${res.customerId}`)
+    const createdId = res.customerId || res.data?.id
+    toast.success('Customer record created.')
+    router.push(createdId ? `/dashboard/customers/${createdId}` : '/dashboard/customers')
+    router.refresh()
   }
 
   return (
@@ -265,6 +279,20 @@ export default function NewCustomerPage() {
           entityFolder="customers"
           entityId="new-customer"
           label="Customer Saved E-Signature (Optional)"
+        />
+
+        {/* Section 5: Bank Account Details */}
+        <BankDetailsFields
+          title="5. Customer Bank Account Details"
+          subtitle="Optional bank info used for Security Deposit refunds and transfers."
+          values={{
+            bank_name: formData.bank_name,
+            bank_branch: formData.bank_branch,
+            account_holder_name: formData.account_holder_name,
+            account_number: formData.account_number,
+            bank_swift_or_notes: formData.bank_swift_or_notes,
+          }}
+          onChange={(field, val) => setFormData((prev) => ({ ...prev, [field]: val }))}
         />
 
         {/* Form Action */}

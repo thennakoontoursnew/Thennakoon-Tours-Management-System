@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { uploadCompanySealAction, removeCompanySealAction } from './settings-actions'
+import { apiRequestJson, apiUploadFormData } from '@/lib/api/client-fetch'
 import { Loader2, Save, CheckCircle, Hash, Upload, AlertCircle, Stamp } from 'lucide-react'
 import { COMPANY_CONFIG } from '@/lib/company-config'
 
@@ -121,10 +121,11 @@ export function CompanySettingsForm({ initialValues, invoiceCounter }: CompanySe
     setSealStatus(null)
     try {
       const fd = new FormData()
+      fd.append('kind', 'seal')
       fd.append('file', sealFile)
-      const res = await uploadCompanySealAction(fd)
-      if (res.error) {
-        setSealStatus({ type: 'error', text: res.error })
+      const res = await apiUploadFormData<{ url?: string }>('/api/settings/letterhead', fd)
+      if (!res.success) {
+        setSealStatus({ type: 'error', text: res.error || 'Failed to upload company seal.' })
       } else if (res.url) {
         setCompanySealUrl(res.url)
         setSealFile(null)
@@ -142,9 +143,12 @@ export function CompanySettingsForm({ initialValues, invoiceCounter }: CompanySe
     setSealUploading(true)
     setSealStatus(null)
     try {
-      const res = await removeCompanySealAction()
-      if (res.error) {
-        setSealStatus({ type: 'error', text: res.error })
+      const res = await apiRequestJson('/api/settings/letterhead', 'POST', {
+        action: 'remove',
+        kind: 'seal',
+      })
+      if (!res.success) {
+        setSealStatus({ type: 'error', text: res.error || 'Failed to remove company seal.' })
       } else {
         setCompanySealUrl(null)
         setSealFile(null)

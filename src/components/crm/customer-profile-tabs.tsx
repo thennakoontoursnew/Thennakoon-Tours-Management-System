@@ -20,6 +20,8 @@ import {
   Clock,
 } from 'lucide-react'
 import { calculateDocumentHealth } from '@/lib/fleet/fleet-service'
+import { getDocumentTypeLabel } from '@/lib/documents/document-types'
+import { DocumentFileCell } from '@/components/documents/document-file-cell'
 
 interface CustomerProfileTabsProps {
   customer: any
@@ -158,6 +160,44 @@ export function CustomerProfileTabs({
                   <p className="text-slate-700 dark:text-slate-300 font-medium">
                     {customer.address_line_1} {customer.address_line_2} {customer.city} {customer.country}
                   </p>
+                </div>
+              )}
+
+              {(customer.bank_name ||
+                customer.bank_branch ||
+                customer.account_holder_name ||
+                customer.account_number ||
+                customer.bank_swift_or_notes) && (
+                <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                  <span className="text-amber-500 block text-[10px] uppercase font-bold tracking-wider">
+                    Bank Details (Security Deposit Refunds)
+                  </span>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
+                    <div>
+                      <span className="text-slate-400 block text-[10px] uppercase font-semibold">Account Holder</span>
+                      <span className="font-bold text-slate-800 dark:text-slate-200">
+                        {customer.account_holder_name || customer.full_name}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 block text-[10px] uppercase font-semibold">Bank &amp; Branch</span>
+                      <span className="font-bold text-slate-800 dark:text-slate-200">
+                        {[customer.bank_name, customer.bank_branch].filter(Boolean).join(' — ') || 'N/A'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 block text-[10px] uppercase font-semibold">Account Number</span>
+                      <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
+                        {customer.account_number || 'N/A'}
+                      </span>
+                    </div>
+                    {customer.bank_swift_or_notes && (
+                      <div className="col-span-2 sm:col-span-3">
+                        <span className="text-slate-400 block text-[10px] uppercase font-semibold">SWIFT / Notes</span>
+                        <span className="font-mono text-slate-700 dark:text-slate-300">{customer.bank_swift_or_notes}</span>
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
             </div>
@@ -371,15 +411,17 @@ export function CustomerProfileTabs({
                     <th className="py-2.5 px-3">Doc Number</th>
                     <th className="py-2.5 px-3">Expiry Date</th>
                     <th className="py-2.5 px-3">Health Status</th>
+                    <th className="py-2.5 px-3">Attachment / pCloud</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {documents.map((doc: any) => {
                     const health = calculateDocumentHealth(doc.expiry_date)
+                    const label = getDocumentTypeLabel(doc.document_type || 'other')
                     return (
                       <tr key={doc.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-850/50">
-                        <td className="py-2.5 px-3 font-bold capitalize text-slate-900 dark:text-white">
-                          {doc.document_type.replace('_', ' ')}
+                        <td className="py-2.5 px-3 font-bold text-slate-900 dark:text-white">
+                          {label}
                         </td>
                         <td className="py-2.5 px-3 font-mono">{doc.document_number || 'N/A'}</td>
                         <td className="py-2.5 px-3 font-mono">{doc.expiry_date || 'N/A'}</td>
@@ -387,6 +429,14 @@ export function CustomerProfileTabs({
                           <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${health.badgeColor}`}>
                             {health.label}
                           </span>
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <DocumentFileCell
+                            fileUrl={doc.file_url}
+                            fileName={doc.file_name}
+                            pcloudPath={doc.pcloud_path}
+                            docLabel={label}
+                          />
                         </td>
                       </tr>
                     )
@@ -418,14 +468,17 @@ export function CustomerProfileTabs({
 
           {notes.length > 0 ? (
             <div className="space-y-3 text-xs">
-              {notes.map((n: any) => (
+              {notes.map((n: any) => {
+                const isImp = Boolean(n.is_important || (typeof n.note === 'string' && n.note.startsWith('[IMPORTANT]')))
+                const badgeType = n.note_type || 'general'
+                return (
                 <div key={n.id} className="p-4 rounded-xl bg-slate-50 dark:bg-slate-850 border border-slate-200/60 dark:border-slate-700 space-y-2">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/10 text-amber-500 uppercase">
-                        {n.note_type}
+                        {String(badgeType).replace('_', ' ')}
                       </span>
-                      {n.is_important && (
+                      {isImp && (
                         <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/10 text-rose-500 uppercase">
                           Important
                         </span>
@@ -435,7 +488,8 @@ export function CustomerProfileTabs({
                   </div>
                   <p className="text-slate-800 dark:text-slate-200 font-medium leading-relaxed">{n.note}</p>
                 </div>
-              ))}
+                )
+              })}
             </div>
           ) : (
             <div className="py-8 text-center text-xs text-slate-400 italic">No internal staff notes recorded yet.</div>

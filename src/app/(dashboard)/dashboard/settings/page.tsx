@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import { RotateCcw } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
+import { isPrimarySystemOwner } from '@/lib/auth/owner-guard'
 import { CompanySettingsForm } from './company-settings-form'
 import { LetterheadManagementCard } from './letterhead-management-card'
 import { PcloudBackupCard } from './pcloud-backup-card'
@@ -23,11 +24,11 @@ export default async function CompanySettingsPage() {
   // Enforce owner-only access
   const { data: profile } = await supabase
     .from('profiles')
-    .select('role')
+    .select('id, full_name, role, is_active')
     .eq('id', user.id)
     .single()
 
-  if (!profile || profile.role !== 'owner') {
+  if (!isPrimarySystemOwner(profile, user)) {
     redirect('/unauthorized')
   }
 

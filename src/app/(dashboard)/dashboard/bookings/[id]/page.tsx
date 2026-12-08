@@ -21,6 +21,7 @@ import ActivityTimeline from './activity-timeline'
 import { BookingLifecycleProgress } from '@/components/bookings/booking-lifecycle-progress'
 import { BookingStatusActions } from '@/components/bookings/booking-status-actions'
 import { ExtraChargesSection } from '@/components/bookings/extra-charges-section'
+import { BookingNotesSection } from '@/components/bookings/booking-notes-section'
 import { BookingStatus } from '@/lib/bookings/booking-workflow'
 import { calculateSecurityDepositSettlement } from '@/lib/bookings/return-settlement-utils'
 
@@ -116,7 +117,7 @@ export default async function BookingDetailPage({ params }: PageProps) {
   if (vehicleIds.length > 0) {
     const { data: vData } = await supabase
       .from('vehicles')
-      .select('*, owner:vehicle_owners(id, full_name, mobile, address, bank_name, bank_branch, bank_account_number)')
+      .select('*, owner:vehicle_owners(id, full_name, mobile, address, bank_name, bank_branch, bank_account_name, account_holder_name, bank_account_number, account_number)')
       .in('id', vehicleIds)
     vehicleMap = new Map((vData || []).map((v: any) => [v.id, v]))
   }
@@ -170,6 +171,17 @@ export default async function BookingDetailPage({ params }: PageProps) {
   // STEP 11: Booking Charges Query
   const { data: chargeData } = await supabase.from('booking_charges').select('*').eq('booking_id', id).order('created_at', { ascending: true })
   const bookingCharges = chargeData || []
+
+  // STEP 12: Internal Booking Notes Query (defensive if booking_notes table not yet created)
+  let bookingNotes: any[] = []
+  try {
+    const { data: notesData } = await supabase
+      .from('booking_notes')
+      .select('id, note, note_type, is_important, created_at, author:profiles(full_name)')
+      .eq('booking_id', id)
+      .order('created_at', { ascending: false })
+    if (notesData) bookingNotes = notesData
+  } catch {}
 
   // Calculate rental days safely
   let rentalDays = 1
@@ -525,6 +537,20 @@ export default async function BookingDetailPage({ params }: PageProps) {
           unit_amount: Number(c.unit_amount),
           amount: Number(c.amount),
           status: String(c.status),
+        }))}
+      />
+
+      {/* Internal Booking Notes */}
+      <BookingNotesSection
+        bookingId={String(id)}
+        bookingNumber={String(booking.booking_number ?? '')}
+        notes={bookingNotes.map((n: any) => ({
+          id: String(n.id),
+          note: String(n.note ?? ''),
+          note_type: n.note_type ? String(n.note_type) : 'general',
+          is_important: Boolean(n.is_important),
+          created_at: String(n.created_at),
+          author_name: n.author?.full_name ? String(n.author.full_name) : null,
         }))}
       />
 

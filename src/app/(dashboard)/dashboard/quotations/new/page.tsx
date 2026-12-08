@@ -1,7 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import NewQuotationForm from './new-quotation-form'
 import { getDocumentTemplateByType } from '../../document-templates/template-actions'
-import { convertLeadToCustomerAction } from '../../leads/lead-actions'
+import { convertLeadToCustomerDirect } from '@/lib/crm/lead-conversion'
 
 interface PageProps {
   searchParams: Promise<{ lead_id?: string; customer_id?: string }>
@@ -27,13 +27,13 @@ export default async function NewQuotationPage({ searchParams }: PageProps) {
       if (l.customer_id) {
         preselectedCustomerId = l.customer_id
       } else {
-        // Auto convert lead to customer if not already linked so customer is immediately created
+        // Auto-convert lead to customer directly without calling revalidatePath during SSR render
         try {
-          const res = await convertLeadToCustomerAction(l.id)
+          const res = await convertLeadToCustomerDirect(supabase, l.id, user?.id)
           if (res?.customer_id) {
             preselectedCustomerId = res.customer_id
           }
-        } catch (_) {}
+        } catch {}
       }
     }
   }

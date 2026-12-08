@@ -5,6 +5,7 @@ export interface NavigationItem {
   iconName: string
   sectionId: string
   requiredRoles: string[]
+  primaryOwnerOnly?: boolean
   enabled: boolean
   comingSoon?: boolean
   badge?: string
@@ -444,6 +445,7 @@ export const NAVIGATION_CONFIG: NavigationSection[] = [
         iconName: 'Building2',
         sectionId: 'system',
         requiredRoles: ['owner'],
+        primaryOwnerOnly: true,
         enabled: true,
         keywords: ['settings', 'company', 'address', 'preferences'],
       },
@@ -453,7 +455,8 @@ export const NAVIGATION_CONFIG: NavigationSection[] = [
         href: '/dashboard/document-templates',
         iconName: 'Files',
         sectionId: 'system',
-        requiredRoles: ['owner', 'admin', 'manager'],
+        requiredRoles: ['owner'],
+        primaryOwnerOnly: true,
         enabled: true,
         keywords: ['templates', 'documents', 'pdf settings', 'bank details'],
       },
@@ -481,11 +484,12 @@ export const NAVIGATION_CONFIG: NavigationSection[] = [
   },
 ]
 
-export function getFilteredNavigation(role: string): NavigationSection[] {
+export function getFilteredNavigation(role: string, isPrimaryOwner = false): NavigationSection[] {
   return NAVIGATION_CONFIG.map((sec) => ({
     ...sec,
     items: sec.items.filter((item) => {
       if (!item.enabled) return false
+      if (item.primaryOwnerOnly && !isPrimaryOwner) return false
       if (!item.requiredRoles.includes(role)) return false
       return true
     }),

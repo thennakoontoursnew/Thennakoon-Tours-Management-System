@@ -6,8 +6,8 @@ import Link from 'next/link'
 import { Plus, Phone, MessageSquare, UserPlus, FileText, CheckCircle2 } from 'lucide-react'
 import { NewLeadModal } from '@/components/crm/new-lead-modal'
 import { normalizePhone } from '@/lib/crm/crm-service'
+import { apiRequestJson } from '@/lib/api/client-fetch'
 import { toast } from '@/components/ui/app-toast'
-import { createLeadAction, updateLeadStatusAction, convertLeadToCustomerAction } from './lead-actions'
 
 interface LeadsClientWrapperProps {
   leads: any[]
@@ -19,14 +19,19 @@ export function LeadsClientWrapper({ leads }: LeadsClientWrapperProps) {
 
   const handleStatusChange = async (leadId: string, newStatus: string) => {
     try {
-      let res
+      let reason: string | undefined
       if (newStatus === 'lost') {
-        const reason = prompt('Please enter the reason for marking this lead as LOST (e.g. Price, Vehicle Unavailable, Competitor):', 'Price')
-        if (!reason) return
-        res = await updateLeadStatusAction(leadId, 'lost', reason)
-      } else {
-        res = await updateLeadStatusAction(leadId, newStatus)
+        const promptReason = prompt('Please enter the reason for marking this lead as LOST (e.g. Price, Vehicle Unavailable, Competitor):', 'Price')
+        if (!promptReason) return
+        reason = promptReason
       }
+
+      const res = await apiRequestJson('/api/leads', 'PATCH', {
+        action: 'status',
+        leadId,
+        status: newStatus,
+        lostReason: reason,
+      })
 
       if (!res?.success) {
         toast.error(res?.error || 'Failed to update lead status.')
@@ -42,7 +47,10 @@ export function LeadsClientWrapper({ leads }: LeadsClientWrapperProps) {
 
   const handleConvert = async (leadId: string) => {
     try {
-      const res = await convertLeadToCustomerAction(leadId)
+      const res = await apiRequestJson<{ customer_id?: string }>('/api/leads', 'PATCH', {
+        action: 'convert',
+        leadId,
+      })
       if (!res?.success) {
         toast.error(res?.error || 'Failed to convert lead to customer.')
         return
@@ -213,7 +221,7 @@ export function LeadsClientWrapper({ leads }: LeadsClientWrapperProps) {
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         onSubmit={async (leadData) => {
-          const res = await createLeadAction(leadData)
+          const res = await apiRequestJson<{ lead?: { lead_number?: string } }>('/api/leads', 'POST', leadData)
           if (!res?.success) {
             toast.error(res?.error || 'Failed to create lead record.')
             return res

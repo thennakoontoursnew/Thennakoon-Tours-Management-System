@@ -25,7 +25,10 @@ export const PCLOUD_STANDARD_SUBFOLDERS = [
   'Agreements/User',
   'Agreements/Owner',
   'Vouchers',
+  'Customers',
+  'Owners',
   'Vehicles',
+  'Drivers',
   'Inspections',
   'Signatures',
 ] as const
@@ -200,6 +203,53 @@ function sanitizeFilename(filename: string): string {
   const base = filename.split(/[\\/]/).pop()?.trim() || ''
   const cleaned = base.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').trim()
   return cleaned && cleaned !== '.' && cleaned !== '..' ? cleaned : `file-${Date.now()}.bin`
+}
+
+function sanitizeEntitySegment(raw?: string | null, fallback = 'General'): string {
+  const trimmed = (raw || '').trim()
+  if (!trimmed) return fallback
+  const cleaned = trimmed
+    .replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_')
+    .replace(/\s+/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_+|_+$/g, '')
+  return cleaned && cleaned !== '.' && cleaned !== '..' ? cleaned : fallback
+}
+
+const ENTITY_ROOT_FOLDER_MAP = {
+  customer: 'Customers',
+  owner: 'Owners',
+  vehicle: 'Vehicles',
+  driver: 'Drivers',
+} as const
+
+/**
+ * Builds canonical per-entity pCloud subfolder and filename paths under `/Thennakoon_Tours_System/`:
+ * - Customers/<Customer_Code_or_Sanitized_Name>/<Document_Type>_<FileName>
+ * - Owners/<Owner_Code_or_Sanitized_Name>/<Document_Type>_<FileName>
+ * - Vehicles/<Registration_No>/<Document_Type>_<FileName>
+ * - Drivers/<Driver_Code_or_Sanitized_Name>/<Document_Type>_<FileName>
+ */
+export function buildEntityPcloudLocation(params: {
+  entityType: 'customer' | 'owner' | 'vehicle' | 'driver'
+  entityFolderLabel?: string | null
+  documentType: string
+  originalFilename: string
+}): { subfolder: string; filename: string; expectedPath: string } {
+  const topFolder = ENTITY_ROOT_FOLDER_MAP[params.entityType] || 'Documents'
+  const entitySegment = sanitizeEntitySegment(params.entityFolderLabel, params.entityType)
+  const docTypeSegment = sanitizeEntitySegment(params.documentType, 'document')
+  const safeOriginal = sanitizeFilename(params.originalFilename)
+  const filename = safeOriginal.toLowerCase().startsWith(`${docTypeSegment.toLowerCase()}_`)
+    ? safeOriginal
+    : `${docTypeSegment}_${safeOriginal}`
+  const subfolder = `${topFolder}/${entitySegment}`
+  const rootFolder = resolveRootFolder()
+  return {
+    subfolder,
+    filename,
+    expectedPath: `${rootFolder}/${subfolder}/${filename}`,
+  }
 }
 
 function normalizeSessionTokenInput(rawInput: string): string {

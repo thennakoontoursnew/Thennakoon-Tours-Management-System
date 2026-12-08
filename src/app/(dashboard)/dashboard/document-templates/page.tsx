@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
+import { isPrimarySystemOwner } from '@/lib/auth/owner-guard'
 import Link from 'next/link'
 import TemplateForm from './template-form'
 import {
@@ -30,19 +31,18 @@ export default async function DocumentTemplatesPage({ searchParams }: PageProps)
 
   const { data: profile } = await supabase
     .from('profiles')
-    .select('full_name, role, designation, signature_url, nic, address, is_active')
+    .select('id, full_name, role, designation, signature_url, nic, address, is_active')
     .eq('id', user.id)
     .single()
 
-  const allowedRoles = ['owner', 'admin', 'manager']
-  const isAuthorized = profile && profile.is_active && allowedRoles.includes(profile.role)
+  const isAuthorized = isPrimarySystemOwner(profile, user)
 
   if (!isAuthorized) {
     return (
       <div className="p-8 text-center space-y-3 max-w-md mx-auto my-12 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
         <Lock size={36} className="mx-auto text-rose-500" />
         <h2 className="text-base font-black text-slate-900 dark:text-white">Access Denied</h2>
-        <p className="text-xs text-slate-500">Only Owner, Admin, or Manager roles are authorized to edit document templates.</p>
+        <p className="text-xs text-slate-500">Only Senitha Anujaya (Owner) is authorized to access or edit Document Settings &amp; Templates.</p>
         <div className="pt-2">
           <Link href="/dashboard" className="px-4 py-2 bg-slate-900 text-white rounded-xl text-xs font-bold hover:bg-slate-800">
             Return to Dashboard

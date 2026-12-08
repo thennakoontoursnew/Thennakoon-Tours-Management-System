@@ -1,6 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
 import NewBookingForm from './new-booking-form'
-import { convertLeadToCustomerAction } from '../../leads/lead-actions'
+import { convertLeadToCustomerDirect } from '@/lib/crm/lead-conversion'
 
 interface PageProps {
   searchParams: Promise<{ lead_id?: string; customer_id?: string }>
@@ -9,6 +9,10 @@ interface PageProps {
 export default async function NewBookingPage({ searchParams }: PageProps) {
   const params = await searchParams
   const supabase = await createClient()
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser()
 
   let initialLead: any = null
   let preselectedCustomerId = params.customer_id || ''
@@ -21,11 +25,11 @@ export default async function NewBookingPage({ searchParams }: PageProps) {
         preselectedCustomerId = l.customer_id
       } else {
         try {
-          const res = await convertLeadToCustomerAction(l.id)
+          const res = await convertLeadToCustomerDirect(supabase, l.id, user?.id)
           if (res?.customer_id) {
             preselectedCustomerId = res.customer_id
           }
-        } catch (_) {}
+        } catch {}
       }
     }
   }

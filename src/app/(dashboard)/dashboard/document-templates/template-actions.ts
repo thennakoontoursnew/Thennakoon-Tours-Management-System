@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { documentTemplateSchema } from '@/lib/validations/templates'
 import { normalizeNewlines } from '@/lib/utils/formatters'
+import { isPrimarySystemOwner } from '@/lib/auth/owner-guard'
 import {
   DEFAULT_OWNER_AGREEMENT_TEMPLATE_BODY,
   DEFAULT_USER_AGREEMENT_TEMPLATE_BODY,
@@ -154,16 +155,17 @@ const DEFAULT_TEMPLATE_MAP: Record<string, any> = {
   owner_extension_letter: DEFAULT_OWNER_EXTENSION_LETTER_TEMPLATE,
 }
 
-async function verifyTemplateWritePermission(supabase: any, userId: string) {
+async function verifyTemplateWritePermission(
+  supabase: any,
+  user: { id: string; email?: string | null }
+) {
   const { data: profile } = await supabase
     .from('profiles')
-    .select('role, is_active')
-    .eq('id', userId)
+    .select('id, full_name, role, is_active')
+    .eq('id', user.id)
     .single()
 
-  if (!profile || !profile.is_active) return false
-  const allowed = ['owner', 'admin', 'manager']
-  return allowed.includes(profile.role)
+  return isPrimarySystemOwner(profile, user)
 }
 
 function cleanTemplateRecord(raw: any) {
@@ -246,9 +248,12 @@ export async function updateDocumentTemplate(type: string, values: Partial<Templ
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return { success: false, error: 'Not authenticated.' }
 
-    const hasPermission = await verifyTemplateWritePermission(supabase, user.id)
+    const hasPermission = await verifyTemplateWritePermission(supabase, user)
     if (!hasPermission) {
-      return { success: false, error: 'Unauthorized: Only owner, admin, or manager roles can edit document templates.' }
+      return {
+        success: false,
+        error: 'Forbidden: only Senitha Anujaya (Owner) is authorized to edit Document Settings & Templates.',
+      }
     }
 
     const defaultTitle = DEFAULT_TEMPLATE_MAP[normalizedType]?.title
@@ -284,21 +289,27 @@ export async function updateDocumentTemplate(type: string, values: Partial<Templ
       }
     }
 
-    const { error } = await supabase
+    const { data: savedRow, error } = await supabase
       .from('document_templates')
       .upsert(payload, { onConflict: 'document_type' })
+      .select()
+      .maybeSingle()
 
     if (error) return { success: false, error: error.message }
 
-    await supabase.rpc('log_audit_action_internal', {
-      p_action: 'UPDATE_DOCUMENT_TEMPLATE',
-      p_entity_type: 'document_template',
-      p_entity_id: normalizedType,
-      p_description: `Updated document template for ${normalizedType}`,
-    })
+    try {
+      await supabase.rpc('log_audit_action_internal', {
+        p_action: 'UPDATE_DOCUMENT_TEMPLATE',
+        p_entity_type: 'document_template',
+        p_entity_id: null,
+        p_description: `Updated document template for ${normalizedType}`,
+      })
+    } catch {
+      // Non-fatal audit logging failure
+    }
 
     revalidatePath('/dashboard/document-templates')
-    return { success: true }
+    return { success: true, template: cleanTemplateRecord(savedRow || payload) }
   } catch (err: any) {
     return { success: false, error: err.message || 'Failed to update template.' }
   }
@@ -311,9 +322,12 @@ export async function resetDocumentTemplateToDefault(type: string) {
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return { success: false, error: 'Not authenticated.' }
 
-    const hasPermission = await verifyTemplateWritePermission(supabase, user.id)
+    const hasPermission = await verifyTemplateWritePermission(supabase, user)
     if (!hasPermission) {
-      return { success: false, error: 'Unauthorized: Only owner, admin, or manager roles can edit document templates.' }
+      return {
+        success: false,
+        error: 'Forbidden: only Senitha Anujaya (Owner) is authorized to edit Document Settings & Templates.',
+      }
     }
 
     const defaultObj: any = DEFAULT_TEMPLATE_MAP[normalizedType] || DEFAULT_QUOTATION_TEMPLATE

@@ -16,7 +16,7 @@ import {
   ChevronLeft,
   AlertCircle,
 } from 'lucide-react'
-import { createOwnerAgreementAction } from '@/app/(dashboard)/dashboard/agreements/agreement-actions'
+import { apiRequestJson } from '@/lib/api/client-fetch'
 import {
   DEFAULT_OWNER_REGISTERED_OFFICE,
   type CompanySignatureMode,
@@ -573,7 +573,8 @@ function NewOwnerAgreementModalForm({
         special_remarks: specialRemarks || null,
       }
 
-      const res = await createOwnerAgreementAction({
+      const res = await apiRequestJson<{ agreement?: any }>('/api/agreements', 'POST', {
+        action: 'owner_agreement',
         vehicle_owner_id: selectedOwnerId,
         vehicle_ids: selectedVehicleIds,
         agreement_start_date: startDate,

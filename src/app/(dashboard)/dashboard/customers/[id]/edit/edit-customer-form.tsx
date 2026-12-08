@@ -3,9 +3,11 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { updateCustomer, archiveCustomer } from '../../customer-actions'
 import { ArrowLeft, Save, AlertCircle, Archive } from 'lucide-react'
 import { SignatureUploadField } from '@/components/ui/signature-upload-field'
+import { BankDetailsFields } from '@/components/crm/bank-details-fields'
+import { apiRequestJson } from '@/lib/api/client-fetch'
+import { toast } from '@/components/ui/app-toast'
 
 interface Props {
   customer: any
@@ -36,6 +38,11 @@ export default function EditCustomerForm({ customer }: Props) {
     driving_license_expiry: customer.driving_license_expiry || '',
     source: customer.source || 'walk_in',
     signature_url: customer.signature_url || '',
+    bank_name: customer.bank_name || '',
+    bank_branch: customer.bank_branch || '',
+    account_holder_name: customer.account_holder_name || '',
+    account_number: customer.account_number || '',
+    bank_swift_or_notes: customer.bank_swift_or_notes || '',
     status: customer.status || 'active',
   })
 
@@ -49,21 +56,37 @@ export default function EditCustomerForm({ customer }: Props) {
     setLoading(true)
     setError(null)
 
-    const res = await updateCustomer(customer.id, formData as any)
+    const res = await apiRequestJson(`/api/customers`, 'PATCH', {
+      action: 'update',
+      id: customer.id,
+      ...formData,
+    })
     if (!res.success) {
-      setError(res.error || 'Failed to update customer.')
+      const msg = res.error || 'Failed to update customer.'
+      setError(msg)
+      toast.error(msg)
       setLoading(false)
       return
     }
 
+    toast.success('Customer updated successfully.')
     router.push(`/dashboard/customers/${customer.id}`)
+    router.refresh()
   }
 
   const handleArchive = async () => {
     if (!confirm('Are you sure you want to archive this customer record?')) return
-    const res = await archiveCustomer(customer.id)
-    if (res.success) router.push('/dashboard/customers')
-    else alert(res.error)
+    const res = await apiRequestJson(`/api/customers`, 'PATCH', {
+      action: 'archive',
+      id: customer.id,
+    })
+    if (res.success) {
+      toast.success('Customer archived.')
+      router.push('/dashboard/customers')
+      router.refresh()
+    } else {
+      toast.error(res.error || 'Failed to archive customer.')
+    }
   }
 
   return (
@@ -221,6 +244,19 @@ export default function EditCustomerForm({ customer }: Props) {
           entityFolder="customers"
           entityId={customer.id}
           label="Customer Saved E-Signature (Optional)"
+        />
+
+        <BankDetailsFields
+          title="4. Customer Bank Account Details"
+          subtitle="Optional account info for automated Security Deposit refund transfers."
+          values={{
+            bank_name: formData.bank_name,
+            bank_branch: formData.bank_branch,
+            account_holder_name: formData.account_holder_name,
+            account_number: formData.account_number,
+            bank_swift_or_notes: formData.bank_swift_or_notes,
+          }}
+          onChange={(field, val) => setFormData((prev) => ({ ...prev, [field]: val }))}
         />
 
         <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex justify-end gap-3">

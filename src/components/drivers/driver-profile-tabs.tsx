@@ -1,7 +1,9 @@
 'use client'
 
 import { useState } from 'react'
+import { useRouter } from 'next/navigation'
 import Link from 'next/link'
+import { Trash2 } from 'lucide-react'
 import {
   UserSquare2,
   Calendar,
@@ -15,6 +17,11 @@ import {
   ShieldAlert,
 } from 'lucide-react'
 import { calculateDocumentHealth } from '@/lib/fleet/fleet-service'
+import { getDocumentTypeLabel } from '@/lib/documents/document-types'
+import { DocumentFileCell } from '@/components/documents/document-file-cell'
+import { EntityDocumentModal } from '@/components/documents/entity-document-modal'
+import { apiRequestJson } from '@/lib/api/client-fetch'
+import { toast } from '@/components/ui/app-toast'
 
 interface DriverProfileTabsProps {
   driver: any
@@ -50,6 +57,9 @@ export function DriverProfileTabs({
   onOpenLeaveModal,
   onOpenNoteModal,
 }: DriverProfileTabsProps) {
+  const router = useRouter()
+  const [isDocModalOpen, setIsDocModalOpen] = useState(false)
+  const [deletingDocId, setDeletingDocId] = useState<string | null>(null)
   const [activeTab, setActiveTab] = useState<
     'overview' | 'availability' | 'assignments' | 'documents' | 'leave' | 'incidents' | 'notes'
   >('overview')
@@ -362,6 +372,194 @@ export function DriverProfileTabs({
           )}
         </div>
       )}
+
+      {/* TAB 5: DOCUMENTS (Driving License, NIC, Water/Electricity Bills, Medical, Police) */}
+      {activeTab === 'documents' && (
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-4 shadow-xs">
+          <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-purple-500">
+              Driver Compliance &amp; Utility Documents ({documents.length})
+            </h3>
+            {['owner', 'manager', 'operations_staff'].includes(userRole) && (
+              <button
+                type="button"
+                onClick={() => setIsDocModalOpen(true)}
+                className="px-3 py-1 bg-purple-500 hover:bg-purple-600 text-white font-bold rounded-lg text-xs flex items-center gap-1 shadow-2xs transition-all cursor-pointer"
+              >
+                <Plus size={13} />
+                <span>Add Document</span>
+              </button>
+            )}
+          </div>
+
+          {documents.length > 0 ? (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="bg-slate-50 dark:bg-slate-850 text-slate-500 font-bold uppercase border-b border-slate-200 dark:border-slate-800">
+                    <th className="py-2.5 px-3">Document Type</th>
+                    <th className="py-2.5 px-3">Expiry Date</th>
+                    <th className="py-2.5 px-3">Health</th>
+                    <th className="py-2.5 px-3">Attachment / pCloud</th>
+                    <th className="py-2.5 px-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {documents.map((doc: any) => {
+                    const health = calculateDocumentHealth(doc.expiry_date)
+                    const label = getDocumentTypeLabel(doc.document_type || 'other')
+                    return (
+                      <tr key={doc.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-850/50">
+                        <td className="py-2.5 px-3 font-bold text-slate-900 dark:text-white">{label}</td>
+                        <td className="py-2.5 px-3 font-mono">{doc.expiry_date || 'N/A'}</td>
+                        <td className="py-2.5 px-3">
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${health.badgeColor}`}>
+                            {health.label}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <DocumentFileCell
+                            fileUrl={doc.file_url || doc.public_url}
+                            fileName={doc.file_name}
+                            pcloudPath={doc.pcloud_path}
+                            docLabel={label}
+                          />
+                        </td>
+                        <td className="py-2.5 px-3 text-right">
+                          {['owner', 'manager', 'operations_staff'].includes(userRole) && (
+                            <button
+                              type="button"
+                              disabled={deletingDocId === doc.id}
+                              onClick={async () => {
+                                if (!confirm('Delete this driver compliance document?')) return
+                                setDeletingDocId(doc.id)
+                                const res = await apiRequestJson(
+                                  `/api/documents?entityType=driver&id=${encodeURIComponent(doc.id)}&storagePath=${encodeURIComponent(doc.storage_path || '')}`,
+                                  'DELETE',
+                                  {}
+                                )
+                                setDeletingDocId(null)
+                                if (!res.success) {
+                                  toast.error(res.error || 'Failed to delete document.')
+                                  return
+                                }
+                                toast.success('Document deleted.')
+                                router.refresh()
+                              }}
+                              className="p-1.5 text-slate-400 hover:text-rose-500 rounded-lg cursor-pointer disabled:opacity-40"
+                              title="Delete document"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="py-8 text-center text-xs text-slate-400 italic">No driver compliance or utility documents uploaded yet.</div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 6: INCIDENTS & TRAFFIC VIOLATIONS */}
+      {activeTab === 'incidents' && (
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-4 shadow-xs">
+          <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-rose-500">
+              Driver Incident &amp; Conduct Log ({incidents.length})
+            </h3>
+          </div>
+          {incidents.length > 0 ? (
+            <div className="space-y-3 text-xs">
+              {incidents.map((inc: any) => (
+                <div key={inc.id} className="p-4 rounded-xl bg-slate-50 dark:bg-slate-850 border border-slate-200/60 dark:border-slate-700 space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/10 text-rose-500 uppercase">
+                        {String(inc.incident_type || 'incident').replace('_', ' ')}
+                      </span>
+                      {inc.booking?.booking_number && (
+                        <span className="font-mono text-[11px] font-semibold text-amber-500">
+                          {inc.booking.booking_number}
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-[10px] text-slate-400 font-mono">
+                      {inc.incident_date ? new Date(inc.incident_date).toLocaleDateString() : 'N/A'}
+                    </span>
+                  </div>
+                  <p className="text-slate-800 dark:text-slate-200 font-medium">{inc.description || 'No description provided.'}</p>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="py-8 text-center text-xs text-slate-400 italic">No incidents recorded for this driver.</div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 7: INTERNAL NOTES */}
+      {activeTab === 'notes' && (
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-4 shadow-xs">
+          <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-amber-500">
+              Internal Driver Notes &amp; Remarks ({notes.length})
+            </h3>
+            <button
+              type="button"
+              onClick={onOpenNoteModal}
+              className="px-3 py-1 bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold rounded-lg text-xs flex items-center gap-1 shadow-2xs transition-all cursor-pointer"
+            >
+              <Plus size={13} />
+              <span>Add Note</span>
+            </button>
+          </div>
+          {notes.length > 0 ? (
+            <div className="space-y-3 text-xs">
+              {notes.map((n: any) => (
+                <div key={n.id} className="p-4 rounded-xl bg-slate-50 dark:bg-slate-850 border border-slate-200/60 dark:border-slate-700 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/10 text-amber-500 uppercase">
+                        {String(n.note_type || 'general').replace('_', ' ')}
+                      </span>
+                      {n.is_important && (
+                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/10 text-rose-500 uppercase">
+                          Important
+                        </span>
+                      )}
+                      {n.author?.full_name && (
+                        <span className="text-[11px] font-semibold text-slate-500">by {n.author.full_name}</span>
+                      )}
+                    </div>
+                    <span className="text-[10px] text-slate-400 font-mono">
+                      {new Date(n.created_at).toLocaleString()}
+                    </span>
+                  </div>
+                  <p className="text-slate-800 dark:text-slate-200 font-medium leading-relaxed whitespace-pre-wrap">{n.note}</p>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="py-8 text-center text-xs text-slate-400 italic">No internal notes recorded for this driver.</div>
+          )}
+        </div>
+      )}
+
+      <EntityDocumentModal
+        isOpen={isDocModalOpen}
+        entityType="driver"
+        entityId={driver.id}
+        entityLabel={driver.driver_code || driver.full_name}
+        defaultDocumentType="driving_license_front"
+        requireFile={true}
+        onClose={() => setIsDocModalOpen(false)}
+        onSuccess={() => router.refresh()}
+      />
     </div>
   )
 }

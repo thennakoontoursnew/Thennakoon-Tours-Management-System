@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { createBooking, checkAvailabilityAction } from '../booking-actions'
+import { apiRequestJson } from '@/lib/api/client-fetch'
 import { ArrowLeft, Save, AlertCircle, CheckCircle, Phone, FileText, ExternalLink, ShieldCheck, DollarSign } from 'lucide-react'
 import { SUPPORTED_CURRENCIES, CURRENCY_SYMBOLS, DEFAULT_EXCHANGE_RATES } from '@/lib/utils/formatters'
 import { getSuggestedVehicleRate, ServiceRateMode } from '@/lib/fleet/rate-helpers'
@@ -75,7 +75,16 @@ export default function NewBookingForm({ customers, vehicles, initialCustomerId,
     if (!selectedVehicleId) return
     setAvailStatus('Checking availability...')
     try {
-      const res = await checkAvailabilityAction(selectedVehicleId, `${formData.rental_start_at}:00Z`, `${formData.rental_end_at}:00Z`)
+      const res = await apiRequestJson<{ isAvailable?: boolean; conflictReason?: string }>(
+        '/api/bookings',
+        'POST',
+        {
+          action: 'check_availability',
+          vehicleId: selectedVehicleId,
+          startAt: `${formData.rental_start_at}:00Z`,
+          endAt: `${formData.rental_end_at}:00Z`,
+        }
+      )
       if (res.isAvailable) {
         setAvailStatus('✓ Vehicle is AVAILABLE for selected rental period.')
       } else {
@@ -126,7 +135,7 @@ export default function NewBookingForm({ customers, vehicles, initialCustomerId,
         ],
       }
 
-      const res = await createBooking(payload as any)
+      const res = await apiRequestJson<{ bookingId?: string }>('/api/bookings', 'POST', payload)
       if (!res.success || !res.bookingId) {
         const msg = res.error || 'Failed to create booking.'
         setError(msg)

@@ -3,7 +3,7 @@
 import { useState, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { createQuotation } from '../quotation-actions'
+import { apiRequestJson } from '@/lib/api/client-fetch'
 import { normalizeNewlines, calculateRentalDays, SUPPORTED_CURRENCIES, CURRENCY_SYMBOLS, DEFAULT_EXCHANGE_RATES } from '@/lib/utils/formatters'
 import { getSuggestedVehicleRate, ServiceRateMode } from '@/lib/fleet/rate-helpers'
 import QuickCustomerModal from './quick-customer-modal'
@@ -287,7 +287,7 @@ export default function NewQuotationForm({ customers: initialCustomers, vehicles
         })),
       }
 
-      const res = await createQuotation(payload as any)
+      const res = await apiRequestJson<{ quotationId?: string }>('/api/quotations', 'POST', payload)
       if (!res.success || !res.quotationId) {
         const msg = res.error || 'Failed to create quotation.'
         setError(msg)

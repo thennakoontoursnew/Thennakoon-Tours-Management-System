@@ -3,10 +3,8 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { CustomerProfileTabs } from '@/components/crm/customer-profile-tabs'
-import { CustomerNoteModal } from '@/components/crm/customer-note-modal'
-import { CustomerDocumentModal } from '@/components/crm/customer-document-modal'
-import { toast } from '@/components/ui/app-toast'
-import { addCustomerNoteAction, addCustomerDocumentAction } from './crm-actions'
+import { EntityNoteModal } from '@/components/ui/entity-note-modal'
+import { EntityDocumentModal } from '@/components/documents/entity-document-modal'
 
 interface CustomerProfileClientWrapperProps {
   customer: any
@@ -41,36 +39,22 @@ export function CustomerProfileClientWrapper({
         onOpenDocumentModal={() => setModalType('document')}
       />
 
-      <CustomerNoteModal
+      <EntityNoteModal
         isOpen={modalType === 'note'}
-        customerId={customer.id}
+        entityType="customer"
+        entityId={customer.id}
+        entityLabel={customer.customer_code || customer.full_name}
         onClose={() => setModalType(null)}
-        onSubmit={async ({ note, note_type, is_important }) => {
-          const res = await addCustomerNoteAction(customer.id, note, note_type, is_important)
-          if (!res?.success) {
-            toast.error(res?.error || 'Failed to save customer note.')
-            return res
-          }
-          toast.success('Customer note saved.')
-          router.refresh()
-          return res
-        }}
+        onSuccess={() => router.refresh()}
       />
 
-      <CustomerDocumentModal
+      <EntityDocumentModal
         isOpen={modalType === 'document'}
-        customerId={customer.id}
+        entityType="customer"
+        entityId={customer.id}
+        entityLabel={customer.customer_code || customer.full_name}
         onClose={() => setModalType(null)}
-        onSubmit={async (docData) => {
-          const res = await addCustomerDocumentAction(customer.id, docData)
-          if (!res?.success) {
-            toast.error(res?.error || 'Failed to save verification document.')
-            return res
-          }
-          toast.success('Verification document recorded.')
-          router.refresh()
-          return res
-        }}
+        onSuccess={() => router.refresh()}
       />
     </>
   )

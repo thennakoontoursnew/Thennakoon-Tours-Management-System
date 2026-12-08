@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { BookingStatus, getValidNextTransitions, STATUS_LABELS } from '@/lib/bookings/booking-workflow'
-import { executeBookingTransitionAction } from '@/app/(dashboard)/dashboard/bookings/[id]/booking-actions'
+import { apiRequestJson } from '@/lib/api/client-fetch'
 import { VehicleReadyModal } from './vehicle-ready-modal'
 import { RecordReturnModal } from './record-return-modal'
 import { BookingCancellationModal } from './booking-cancellation-modal'
@@ -47,10 +47,15 @@ export function BookingStatusActions({
   ): Promise<{ success: boolean; error?: string }> => {
     setLoading(true)
     try {
-      const result = await executeBookingTransitionAction(bookingId, targetStatus, payload)
+      const result = await apiRequestJson<{ message?: string }>('/api/bookings', 'PATCH', {
+        action: 'transition',
+        bookingId,
+        targetStatus,
+        payload,
+      })
 
       if (!result.success) {
-        const msg = result.message || 'Failed to update booking status.'
+        const msg = result.error || result.message || 'Failed to update booking status.'
         toast.error(msg)
         return { success: false, error: msg }
       }

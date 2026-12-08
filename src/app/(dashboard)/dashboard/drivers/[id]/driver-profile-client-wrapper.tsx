@@ -4,8 +4,9 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { DriverProfileTabs } from '@/components/drivers/driver-profile-tabs'
 import { DriverLeaveModal } from '@/components/drivers/driver-leave-modal'
+import { EntityNoteModal } from '@/components/ui/entity-note-modal'
+import { apiRequestJson } from '@/lib/api/client-fetch'
 import { toast } from '@/components/ui/app-toast'
-import { addDriverLeaveAction } from './driver-actions'
 
 interface DriverProfileClientWrapperProps {
   driver: any
@@ -20,6 +21,7 @@ export function DriverProfileClientWrapper({
 }: DriverProfileClientWrapperProps) {
   const router = useRouter()
   const [isLeaveModalOpen, setIsLeaveModalOpen] = useState(false)
+  const [isNoteModalOpen, setIsNoteModalOpen] = useState(false)
 
   return (
     <>
@@ -35,7 +37,7 @@ export function DriverProfileClientWrapper({
         stats={profileData.stats}
         userRole={userRole}
         onOpenLeaveModal={() => setIsLeaveModalOpen(true)}
-        onOpenNoteModal={() => {}}
+        onOpenNoteModal={() => setIsNoteModalOpen(true)}
       />
 
       <DriverLeaveModal
@@ -43,7 +45,11 @@ export function DriverProfileClientWrapper({
         driverId={driver.id}
         onClose={() => setIsLeaveModalOpen(false)}
         onSubmit={async (leaveData) => {
-          const res = await addDriverLeaveAction(driver.id, leaveData)
+          const res = await apiRequestJson('/api/drivers', 'PATCH', {
+            action: 'leave',
+            id: driver.id,
+            ...leaveData,
+          })
           if (!res?.success) {
             toast.error(res?.error || 'Failed to set driver unavailability.')
             return res
@@ -52,6 +58,15 @@ export function DriverProfileClientWrapper({
           router.refresh()
           return res
         }}
+      />
+
+      <EntityNoteModal
+        isOpen={isNoteModalOpen}
+        entityType="driver"
+        entityId={driver.id}
+        entityLabel={driver.driver_code || driver.full_name}
+        onClose={() => setIsNoteModalOpen(false)}
+        onSuccess={() => router.refresh()}
       />
     </>
   )

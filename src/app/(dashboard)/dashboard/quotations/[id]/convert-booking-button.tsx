@@ -3,7 +3,8 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { ArrowRightLeft, Loader2, AlertCircle, CheckCircle2, X } from 'lucide-react'
-import { convertQuotationToBooking } from '../quotation-actions'
+import { apiRequestJson } from '@/lib/api/client-fetch'
+import { toast } from '@/components/ui/app-toast'
 
 interface ConvertBookingButtonProps {
   quotationId: string
@@ -21,13 +22,20 @@ export function ConvertBookingButton({ quotationId, quotationNumber }: ConvertBo
     try {
       setLoading(true)
       setError(null)
-      const res = await convertQuotationToBooking(quotationId)
+      const res = await apiRequestJson<{ bookingId?: string }>('/api/quotations', 'POST', {
+        action: 'convert',
+        quotationId,
+      })
 
       if (res.success && res.bookingId) {
+        toast.success('Booking converted from quotation.')
         setShowModal(false)
         router.push(`/dashboard/bookings/${res.bookingId}`)
+        router.refresh()
       } else {
-        setError(res.error || 'Booking conversion failed. No partial booking was created.')
+        const msg = res.error || 'Booking conversion failed. No partial booking was created.'
+        setError(msg)
+        toast.error(msg)
       }
     } catch (err: any) {
       setError(err.message || 'Unexpected error during conversion.')

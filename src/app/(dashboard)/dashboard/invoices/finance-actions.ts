@@ -458,7 +458,7 @@ export async function getVehiclesWithOwnerAction() {
   const { data, error } = await supabase
     .from('vehicles')
     .select(
-      'id, vehicle_name, registration_number, vehicle_owner_id, owner_monthly_rate_self, owner_daily_rate_self, agreed_payout_rate, owner:vehicle_owners(id, full_name, mobile, address, bank_name, bank_branch, bank_account_number, agreements:owner_agreements(agreement_start_date, agreement_end_date, status, fixed_monthly_amount, flat_rate_per_day, revenue_share_pct))'
+      'id, vehicle_name, registration_number, vehicle_owner_id, owner_monthly_rate_self, owner_daily_rate_self, agreed_payout_rate, owner:vehicle_owners(id, full_name, mobile, address, bank_name, bank_branch, bank_account_name, account_holder_name, bank_account_number, account_number, agreements:owner_agreements(agreement_start_date, agreement_end_date, status, fixed_monthly_amount, flat_rate_per_day, revenue_share_pct))'
     )
     .order('registration_number', { ascending: true })
 

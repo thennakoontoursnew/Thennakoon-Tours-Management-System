@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { Upload, RotateCcw, CheckCircle, AlertCircle, Image as ImageIcon, Loader2 } from 'lucide-react'
-import { uploadCompanyLetterheadAction, removeCompanyLetterheadAction } from './settings-actions'
+import { apiRequestJson, apiUploadFormData } from '@/lib/api/client-fetch'
 
 interface LetterheadManagementCardProps {
   currentLetterheadUrl?: string | null
@@ -53,11 +53,12 @@ export function LetterheadManagementCard({ currentLetterheadUrl }: LetterheadMan
 
     try {
       const formData = new FormData()
+      formData.append('kind', 'letterhead')
       formData.append('file', selectedFile)
 
-      const res = await uploadCompanyLetterheadAction(formData)
-      if (res.error) {
-        setErrorMsg(res.error)
+      const res = await apiUploadFormData<{ url?: string }>('/api/settings/letterhead', formData)
+      if (!res.success) {
+        setErrorMsg(res.error || 'Failed to upload letterhead image.')
       } else {
         setSuccessMsg('Letterhead updated successfully! All new PDFs and print views will now use this letterhead.')
         setSelectedFile(null)
@@ -77,9 +78,12 @@ export function LetterheadManagementCard({ currentLetterheadUrl }: LetterheadMan
     setSuccessMsg(null)
 
     try {
-      const res = await removeCompanyLetterheadAction()
-      if (res.error) {
-        setErrorMsg(res.error)
+      const res = await apiRequestJson('/api/settings/letterhead', 'POST', {
+        action: 'remove',
+        kind: 'letterhead',
+      })
+      if (!res.success) {
+        setErrorMsg(res.error || 'Failed to reset letterhead.')
       } else {
         setSuccessMsg('Company letterhead reset to built-in default asset successfully.')
         setSelectedFile(null)

@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Plus, AlertTriangle } from 'lucide-react'
 import { toast } from '@/components/ui/app-toast'
-import { addBookingExtraChargeAction } from '@/app/(dashboard)/dashboard/bookings/[id]/booking-actions'
+import { apiRequestJson } from '@/lib/api/client-fetch'
 
 interface BookingCharge {
   id: string
@@ -55,7 +55,11 @@ export function ExtraChargesSection({ bookingId, charges, onAddCharge }: ExtraCh
       }
       const res = onAddCharge
         ? await onAddCharge(chargePayload)
-        : await addBookingExtraChargeAction(bookingId, chargePayload)
+        : await apiRequestJson('/api/bookings', 'PATCH', {
+            action: 'extra_charge',
+            bookingId,
+            chargeData: chargePayload,
+          })
 
       if (res && res.success === false) {
         setErrorMsg(res.error || 'Failed to add extra charge.')

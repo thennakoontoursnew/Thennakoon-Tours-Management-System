@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { updateDocumentTemplate, resetDocumentTemplateToDefault } from './template-actions'
+import { apiRequestJson } from '@/lib/api/client-fetch'
 import { toast as appToast } from '@/components/ui/app-toast'
 import {
   Save,
@@ -106,7 +106,11 @@ function StandardDocumentTemplateForm({ template }: { template: DocumentTemplate
     setToast(null)
 
     try {
-      const res = await updateDocumentTemplate(template.document_type, { ...formData })
+      const res = await apiRequestJson('/api/settings/templates', 'POST', {
+        action: 'update',
+        documentType: template.document_type,
+        values: { ...formData },
+      })
       if (res.success) {
         const msg = `${template.display_name || 'Template'} saved successfully!`
         setToast({ type: 'success', text: msg })
@@ -133,7 +137,25 @@ function StandardDocumentTemplateForm({ template }: { template: DocumentTemplate
     setToast(null)
 
     try {
-      const res = await resetDocumentTemplateToDefault(template.document_type)
+      const res = await apiRequestJson<{
+        template?: {
+          display_name?: string
+          special_notes?: string
+          important_message?: string
+          bank_account_name?: string
+          bank_name?: string
+          bank_branch?: string
+          bank_account_number?: string
+          bank_swift_code?: string
+          payment_instructions?: string
+          prepared_by_designation?: string
+          company_name?: string
+          default_terms_and_conditions?: string
+        }
+      }>('/api/settings/templates', 'POST', {
+        action: 'reset',
+        documentType: template.document_type,
+      })
       if (res.success && res.template) {
         setFormData({
           display_name: res.template.display_name || '',
