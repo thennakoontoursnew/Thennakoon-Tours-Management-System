@@ -249,6 +249,7 @@ function NewOwnerAgreementModalForm({
   // 2. Term & Dates
   const [todayIso] = useState(() => new Date().toISOString().slice(0, 10))
   const [executionDate, setExecutionDate] = useState(todayIso)
+  const [vehicleSearch, setVehicleSearch] = useState('')
   const [executionDateFormatted, setExecutionDateFormatted] = useState(() =>
     formatToOrdinalDate(todayIso)
   )
@@ -866,30 +867,49 @@ function NewOwnerAgreementModalForm({
                       No vehicles are currently linked to this owner. Please assign or register a vehicle under this owner first.
                     </div>
                   ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {availableVehicles.map((v) => {
-                        const isSelected = selectedVehicleIds.includes(v.id)
-                        return (
-                          <button
-                            key={v.id}
-                            type="button"
-                            onClick={() => toggleVehicleSelection(v.id)}
-                            className={`p-3 rounded-xl border text-left flex items-center justify-between transition-all cursor-pointer ${
-                              isSelected
-                                ? 'bg-amber-500/10 border-amber-400 text-amber-700 dark:text-amber-300 font-bold shadow-xs'
-                                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-300'
-                            }`}
-                          >
-                            <div>
-                              <div className="font-black text-xs">{v.registration_number || 'NO REG'}</div>
-                              <div className="text-[11px] text-slate-500 font-normal">
-                                {v.brand} {v.model || v.vehicle_name}
-                              </div>
-                            </div>
-                            {isSelected && <CheckCircle size={16} className="text-amber-500 shrink-0" />}
-                          </button>
-                        )
-                      })}
+                    <div className="space-y-2.5">
+                      {availableVehicles.length > 3 && (
+                        <input
+                          type="text"
+                          value={vehicleSearch}
+                          onChange={(e) => setVehicleSearch(e.target.value)}
+                          placeholder="Filter owner vehicles by Reg No or Model..."
+                          className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-xs"
+                        />
+                      )}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {availableVehicles
+                          .filter((v) => {
+                            const q = vehicleSearch.trim().toLowerCase()
+                            if (!q) return true
+                            return `${v.registration_number || ''} ${v.brand || ''} ${v.model || ''} ${v.vehicle_name || ''}`
+                              .toLowerCase()
+                              .includes(q)
+                          })
+                          .map((v) => {
+                            const isSelected = selectedVehicleIds.includes(v.id)
+                            return (
+                              <button
+                                key={v.id}
+                                type="button"
+                                onClick={() => toggleVehicleSelection(v.id)}
+                                className={`p-3 rounded-xl border text-left flex items-center justify-between transition-all cursor-pointer ${
+                                  isSelected
+                                    ? 'bg-amber-500/10 border-amber-400 text-amber-700 dark:text-amber-300 font-bold shadow-xs'
+                                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-300'
+                                }`}
+                              >
+                                <div>
+                                  <div className="font-black text-xs">{v.registration_number || 'NO REG'}</div>
+                                  <div className="text-[11px] text-slate-500 font-normal">
+                                    {v.brand} {v.model || v.vehicle_name}
+                                  </div>
+                                </div>
+                                {isSelected && <CheckCircle size={16} className="text-amber-500 shrink-0" />}
+                              </button>
+                            )
+                          })}
+                      </div>
                     </div>
                   )}
                 </div>

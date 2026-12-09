@@ -21,9 +21,14 @@ export default async function RemindersPage({ searchParams }: PageProps) {
   if (status && status !== 'all') query = query.eq('status', status)
   if (type && type !== 'all') query = query.eq('reminder_type', type)
 
-  const [kpis, { data: reminders }] = await Promise.all([
+  const [kpis, { data: reminders }, { data: vehicles }] = await Promise.all([
     getReminderCenterSummary(supabase),
     query,
+    supabase
+      .from('vehicles')
+      .select('id, vehicle_code, vehicle_name, brand, model, registration_number, status, fuel_type, transmission')
+      .eq('is_archived', false)
+      .order('registration_number', { ascending: true }),
   ])
 
   return (
@@ -79,6 +84,7 @@ export default async function RemindersPage({ searchParams }: PageProps) {
       {/* Interactive Filter + Alerts List + Quick Actions */}
       <RemindersClientWrapper
         reminders={reminders || []}
+        vehicles={vehicles || []}
         initialStatus={status || 'all'}
         initialType={type || 'all'}
       />

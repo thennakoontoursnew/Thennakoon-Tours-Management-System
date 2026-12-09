@@ -2,10 +2,14 @@
 
 import { useState } from 'react'
 import { Wrench, X, AlertTriangle } from 'lucide-react'
+import {
+  SearchableVehicleCombobox,
+  type SearchableVehicleOption,
+} from '@/components/shared/searchable-vehicle-combobox'
 
 interface NewTaskModalProps {
   isOpen: boolean
-  vehicles: { id: string; vehicle_name: string; registration_number: string; vehicle_code?: string }[]
+  vehicles: SearchableVehicleOption[]
   onClose: () => void
   onSubmit: (taskData: Record<string, unknown>) => Promise<{ success?: boolean; error?: string } | void>
 }
@@ -93,18 +97,16 @@ export function NewTaskModal({ isOpen, vehicles, onClose, onSubmit }: NewTaskMod
           )}
           <div>
             <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">Select Vehicle <span className="text-rose-500">*</span></label>
-            <select
+            <SearchableVehicleCombobox
+              vehicles={vehicles}
               value={vehicleId}
-              onChange={(e) => setVehicleId(e.target.value)}
-              className="w-full p-2.5 bg-slate-50 dark:bg-slate-850 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-white font-semibold"
+              onChange={setVehicleId}
+              availableOnly={false}
               required
-            >
-              {vehicles.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.vehicle_name} ({v.registration_number}) - {v.vehicle_code}
-                </option>
-              ))}
-            </select>
+              placeholder="Search vehicle by Reg No, Model, or Code..."
+              triggerPlaceholder="-- Select Fleet Vehicle --"
+              emptyOptionLabel="-- Clear Vehicle Selection --"
+            />
           </div>
 
           <div className="grid grid-cols-2 gap-3">

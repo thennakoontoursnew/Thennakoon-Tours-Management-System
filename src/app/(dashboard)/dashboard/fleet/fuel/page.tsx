@@ -18,7 +18,7 @@ export default async function FuelTrackingPage() {
       .limit(200),
     supabase
       .from('vehicles')
-      .select('id, vehicle_name, registration_number, fuel_type, current_mileage')
+      .select('id, vehicle_code, vehicle_name, brand, model, registration_number, fuel_type, current_mileage')
       .eq('is_archived', false)
       .order('vehicle_name', { ascending: true }),
     supabase

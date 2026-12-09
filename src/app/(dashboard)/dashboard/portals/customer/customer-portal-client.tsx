@@ -14,6 +14,7 @@ import {
   ExternalLink,
 } from 'lucide-react'
 import { createCustomerPortalLeadAction, approveSelfBookingRequestAction } from '../portal-actions'
+import { SearchableVehicleCombobox } from '@/components/shared/searchable-vehicle-combobox'
 
 interface CustomerPortalClientProps {
   portalData: any
@@ -210,18 +211,25 @@ export function CustomerPortalClient({
                   <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
                     Vehicle / Preference
                   </label>
-                  <select
-                    value={interestedVehicle}
-                    onChange={(e) => setInterestedVehicle(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none"
-                  >
-                    <option value="">Any Available Vehicle</option>
-                    {vehicles.map((v) => (
-                      <option key={v.id} value={`${v.vehicle_name} (${v.registration_number})`}>
-                        {v.vehicle_name} ({v.registration_number})
-                      </option>
-                    ))}
-                  </select>
+                  <SearchableVehicleCombobox
+                    vehicles={vehicles}
+                    value={
+                      vehicles.find((v) => `${v.vehicle_name} (${v.registration_number})` === interestedVehicle)
+                        ?.id || ''
+                    }
+                    onChange={(vid) => {
+                      if (!vid) {
+                        setInterestedVehicle('')
+                        return
+                      }
+                      const match = vehicles.find((v) => v.id === vid)
+                      setInterestedVehicle(match ? `${match.vehicle_name} (${match.registration_number})` : '')
+                    }}
+                    availableOnly={false}
+                    placeholder="Search vehicle by Reg No or Name..."
+                    triggerPlaceholder="Any Available Vehicle"
+                    emptyOptionLabel="Any Available Vehicle"
+                  />
                 </div>
               </div>
 

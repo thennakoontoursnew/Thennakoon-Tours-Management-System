@@ -21,7 +21,14 @@ import {
 import { SignatureUploadField } from '@/components/ui/signature-upload-field'
 import { EntityDocumentModal } from '@/components/documents/entity-document-modal'
 import { DocumentFileCell } from '@/components/documents/document-file-cell'
+import { InlineMultiDocumentUploader } from '@/components/documents/inline-multi-document-uploader'
 import { getDocumentTypeLabel } from '@/lib/documents/document-types'
+import {
+  reportBatchDocumentUploadToast,
+  revokeQueuedDocumentPreviews,
+  uploadQueuedEntityDocuments,
+  type QueuedEntityDocument,
+} from '@/lib/documents/inline-upload-client'
 import { apiRequestJson } from '@/lib/api/client-fetch'
 import { toast } from '@/components/ui/app-toast'
 
@@ -80,6 +87,7 @@ function OwnerFormModal({ isOpen, onClose, editOwner }: { isOpen: boolean; onClo
   const router = useRouter()
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [queuedDocs, setQueuedDocs] = useState<QueuedEntityDocument[]>([])
   const [form, setForm] = useState({
     full_name: editOwner?.full_name || '',
     company_name: editOwner?.company_name || '',
@@ -117,12 +125,12 @@ function OwnerFormModal({ isOpen, onClose, editOwner }: { isOpen: boolean; onClo
         account_number: form.bank_account_number,
       }
       const result = editOwner
-        ? await apiRequestJson('/api/owners', 'PATCH', {
+        ? await apiRequestJson<{ owner?: { id?: string } }>('/api/owners', 'PATCH', {
             action: 'update',
             id: editOwner.id,
             ...payload,
           })
-        : await apiRequestJson('/api/owners', 'POST', {
+        : await apiRequestJson<{ owner?: { id?: string } }>('/api/owners', 'POST', {
             action: 'create',
             ...payload,
           })
@@ -133,7 +141,30 @@ function OwnerFormModal({ isOpen, onClose, editOwner }: { isOpen: boolean; onClo
         toast.error(msg)
         return
       }
-      toast.success(editOwner ? 'Vehicle owner updated.' : 'Vehicle owner created.')
+
+      const savedOwnerId = editOwner?.id || result.owner?.id || (result.data as { id?: string } | undefined)?.id
+      if (savedOwnerId && queuedDocs.length > 0) {
+        const count = queuedDocs.length
+        const uploadSummary = await uploadQueuedEntityDocuments({
+          entityType: 'owner',
+          entityId: savedOwnerId,
+          queuedDocs,
+          fallbackDocNumbers: {
+            nic_front: form.national_id,
+            nic_back: form.national_id,
+          },
+        })
+        revokeQueuedDocumentPreviews(queuedDocs)
+        setQueuedDocs([])
+        reportBatchDocumentUploadToast(
+          editOwner ? 'Vehicle owner updated' : 'Vehicle owner created',
+          count,
+          uploadSummary
+        )
+      } else {
+        toast.success(editOwner ? 'Vehicle owner updated.' : 'Vehicle owner created.')
+      }
+
       router.refresh()
       onClose()
     } catch (err: any) {
@@ -358,6 +389,16 @@ function OwnerFormModal({ isOpen, onClose, editOwner }: { isOpen: boolean; onClo
               />
             </div>
           </div>
+
+          {/* Owner Verification & Utility Documents Uploader */}
+          <InlineMultiDocumentUploader
+            entityType="owner"
+            queuedDocs={queuedDocs}
+            onChange={setQueuedDocs}
+            existingDocuments={editOwner?.documents || []}
+            entityFolderPreview={editOwner?.owner_number || form.full_name || 'Owner_Name'}
+            compact
+          />
 
           {/* Saved E-Signature */}
           <SignatureUploadField

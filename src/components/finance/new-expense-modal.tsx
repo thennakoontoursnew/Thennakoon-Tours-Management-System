@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { Plus, X, Trash2, FileText, ChevronDown, ChevronUp, AlertCircle, RefreshCw } from 'lucide-react'
 import { DocumentPdfPreviewModal } from '@/components/shared/document-pdf-preview-modal'
+import { SearchableVehicleCombobox } from '@/components/shared/searchable-vehicle-combobox'
 import { usePdfPreview } from '@/hooks/use-pdf-preview'
 import { generateExpenseVoucherPDF } from '@/lib/documents/expense-voucher-pdf'
 import {
@@ -700,43 +701,44 @@ function formatRangeFromIso(startIso: string, endIso: string): string {
             />
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
+          <div className="space-y-3">
             <div>
-              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">Vehicle (Auto-Fills Owner)</label>
-              <select
+              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                Vehicle (Auto-Fills Owner &amp; Bank Details)
+              </label>
+              <SearchableVehicleCombobox
+                vehicles={vehicles}
                 value={vehicleId}
-                onChange={(e) => handleVehicleChange(e.target.value)}
-                className="w-full p-2.5 bg-slate-50 dark:bg-slate-850 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-white font-medium"
-              >
-                <option value="">-- Select Vehicle --</option>
-                {vehicles.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.registration_number} {v.vehicle_name ? `(${v.vehicle_name})` : ''}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">Supplier / Payee</label>
-              <input
-                type="text"
-                value={supplierName}
-                onChange={(e) => setSupplierName(e.target.value)}
-                placeholder="e.g. Ceypetco Station"
-                className="w-full p-2.5 bg-slate-50 dark:bg-slate-850 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-white"
+                onChange={(vid) => handleVehicleChange(vid)}
+                availableOnly={false}
+                placeholder="Search vehicle by Reg No, Model, or Code..."
+                triggerPlaceholder="-- Optional: Select Vehicle (Auto-Fills Owner) --"
+                emptyOptionLabel="-- No Vehicle / General Expense --"
               />
             </div>
 
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">Bill / Receipt Ref</label>
-              <input
-                type="text"
-                value={referenceNumber}
-                onChange={(e) => setReferenceNumber(e.target.value)}
-                placeholder="e.g. REC-8877"
-                className="w-full p-2.5 bg-slate-50 dark:bg-slate-850 border border-slate-200 dark:border-slate-700 rounded-xl font-mono text-xs text-slate-900 dark:text-white"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">Supplier / Payee</label>
+                <input
+                  type="text"
+                  value={supplierName}
+                  onChange={(e) => setSupplierName(e.target.value)}
+                  placeholder="e.g. Ceypetco Station"
+                  className="w-full p-2.5 bg-slate-50 dark:bg-slate-850 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">Bill / Receipt Ref</label>
+                <input
+                  type="text"
+                  value={referenceNumber}
+                  onChange={(e) => setReferenceNumber(e.target.value)}
+                  placeholder="e.g. REC-8877"
+                  className="w-full p-2.5 bg-slate-50 dark:bg-slate-850 border border-slate-200 dark:border-slate-700 rounded-xl font-mono text-xs text-slate-900 dark:text-white"
+                />
+              </div>
             </div>
           </div>
 

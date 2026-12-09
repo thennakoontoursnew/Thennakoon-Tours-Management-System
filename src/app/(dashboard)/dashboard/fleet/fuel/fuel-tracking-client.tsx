@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Fuel, Plus, Trash2, Pencil, Filter, AlertCircle, Car, Gauge, Search, RotateCcw, TrendingUp } from 'lucide-react'
 import { createFuelLogAction, updateFuelLogAction, deleteFuelLogAction } from './fuel-actions'
+import { SearchableVehicleCombobox } from '@/components/shared/searchable-vehicle-combobox'
 
 interface FuelLog {
   id: string
@@ -29,7 +30,10 @@ interface FuelLog {
 
 interface Vehicle {
   id: string
+  vehicle_code?: string | null
   vehicle_name: string
+  brand?: string | null
+  model?: string | null
   registration_number: string
   fuel_type?: string
   current_mileage?: number | null
@@ -185,20 +189,16 @@ function FuelLogModal({
               <label className="block text-xs font-bold text-slate-600 dark:text-slate-400 mb-1">
                 Vehicle <span className="text-rose-500">*</span>
               </label>
-              <select
-                required
+              <SearchableVehicleCombobox
+                vehicles={vehicles}
                 value={form.vehicle_id}
-                onChange={(e) => handleVehicleChange(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400"
-              >
-                <option value="">Select vehicle...</option>
-                {vehicles.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.vehicle_name} ({v.registration_number})
-                    {v.current_mileage ? ` — ${Number(v.current_mileage).toLocaleString()} KM` : ''}
-                  </option>
-                ))}
-              </select>
+                onChange={(vid) => handleVehicleChange(vid)}
+                availableOnly={false}
+                required
+                placeholder="Search vehicle by Reg No, Model, Code, or Fuel..."
+                triggerPlaceholder="-- Select Vehicle --"
+                emptyOptionLabel="-- Clear Vehicle Selection --"
+              />
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 dark:text-slate-400 mb-1">
@@ -577,18 +577,16 @@ export function FuelTrackingClient({ fuelLogs, vehicles, drivers, analytics }: F
               className="w-full pl-8 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-850 text-slate-900 dark:text-white text-xs focus:outline-none focus:ring-2 focus:ring-emerald-400"
             />
           </div>
-          <select
+          <SearchableVehicleCombobox
+            vehicles={vehicles}
             value={vehicleFilter}
-            onChange={(e) => setVehicleFilter(e.target.value)}
-            className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-850 text-slate-900 dark:text-white text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-400"
-          >
-            <option value="">All Vehicles</option>
-            {vehicles.map((v) => (
-              <option key={v.id} value={v.id}>
-                {v.vehicle_name} ({v.registration_number})
-              </option>
-            ))}
-          </select>
+            onChange={setVehicleFilter}
+            availableOnly={false}
+            placeholder="Filter by vehicle Reg No or Model..."
+            triggerPlaceholder="All Vehicles"
+            emptyOptionLabel="All Vehicles"
+            className="w-full sm:w-60"
+          />
           <select
             value={fuelTypeFilter}
             onChange={(e) => setFuelTypeFilter(e.target.value)}

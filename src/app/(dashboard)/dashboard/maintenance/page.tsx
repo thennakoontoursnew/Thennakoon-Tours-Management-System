@@ -30,7 +30,7 @@ export default async function MaintenancePage({ searchParams }: PageProps) {
     getMaintenanceCenterSummary(supabase),
     supabase
       .from('vehicles')
-      .select('id, vehicle_code, vehicle_name, registration_number')
+      .select('id, vehicle_code, vehicle_name, brand, model, registration_number, status, fuel_type, transmission')
       .eq('is_archived', false),
     query,
   ])

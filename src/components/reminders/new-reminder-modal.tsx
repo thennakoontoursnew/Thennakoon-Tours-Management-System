@@ -2,26 +2,34 @@
 
 import { useState } from 'react'
 import { Bell, X, AlertTriangle } from 'lucide-react'
+import {
+  SearchableVehicleCombobox,
+  type SearchableVehicleOption,
+} from '@/components/shared/searchable-vehicle-combobox'
 
 interface NewReminderModalProps {
   isOpen: boolean
+  vehicles?: SearchableVehicleOption[]
   onClose: () => void
   onSubmit: (reminderData: {
     title: string
     message: string
     reminder_type: string
+    entity_type?: string
+    entity_id?: string | null
     priority: string
     due_at: string
     metadata?: Record<string, unknown>
   }) => Promise<{ success?: boolean; error?: string } | void>
 }
 
-export function NewReminderModal({ isOpen, onClose, onSubmit }: NewReminderModalProps) {
+export function NewReminderModal({ isOpen, vehicles = [], onClose, onSubmit }: NewReminderModalProps) {
   const [loading, setLoading] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [title, setTitle] = useState('')
   const [message, setMessage] = useState('')
   const [reminderType, setReminderType] = useState('general')
+  const [vehicleId, setVehicleId] = useState('')
   const [priority, setPriority] = useState('normal')
   const [dueAt, setDueAt] = useState(new Date().toISOString().slice(0, 10))
   const [contactName, setContactName] = useState('')
@@ -45,15 +53,24 @@ export function NewReminderModal({ isOpen, onClose, onSubmit }: NewReminderModal
 
     setLoading(true)
     try {
+      const selectedVehicle = vehicleId ? vehicles.find((v) => v.id === vehicleId) || null : null
       const res = await onSubmit({
         title: title.trim(),
         message: message.trim() || title.trim(),
         reminder_type: reminderType,
+        ...(selectedVehicle ? { entity_type: 'vehicle', entity_id: selectedVehicle.id } : {}),
         priority,
         due_at: `${dueAt}T09:00:00.000Z`,
         metadata: {
           ...(contactName.trim() ? { contact_name: contactName.trim() } : {}),
           ...(contactPhone.trim() ? { contact_phone: contactPhone.trim() } : {}),
+          ...(selectedVehicle
+            ? {
+                vehicle_id: selectedVehicle.id,
+                vehicle_reg_no: selectedVehicle.registration_number || '',
+                vehicle_name: selectedVehicle.vehicle_name || '',
+              }
+            : {}),
         },
       })
       if (res && res.success === false) {
@@ -62,6 +79,7 @@ export function NewReminderModal({ isOpen, onClose, onSubmit }: NewReminderModal
       }
       setTitle('')
       setMessage('')
+      setVehicleId('')
       setContactName('')
       setContactPhone('')
       onClose()
@@ -110,6 +128,23 @@ export function NewReminderModal({ isOpen, onClose, onSubmit }: NewReminderModal
               required
             />
           </div>
+
+          {vehicles.length > 0 && (
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                Link Fleet Vehicle (Optional)
+              </label>
+              <SearchableVehicleCombobox
+                vehicles={vehicles}
+                value={vehicleId}
+                onChange={setVehicleId}
+                availableOnly={false}
+                placeholder="Search vehicle by Reg No, Model, or Code..."
+                triggerPlaceholder="-- Optional: Link a Fleet Vehicle --"
+                emptyOptionLabel="-- No Specific Vehicle --"
+              />
+            </div>
+          )}
 
           <div className="grid grid-cols-2 gap-3">
             <div>

@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { FileText, X } from 'lucide-react'
+import { SearchableVehicleCombobox } from '@/components/shared/searchable-vehicle-combobox'
 
 export interface ContentFormValues {
   title: string
@@ -191,18 +192,25 @@ function NewContentModalForm({
               <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                 Vehicle Tag
               </label>
-              <select
-                value={vehicleTag}
-                onChange={(e) => setVehicleTag(e.target.value)}
-                className="w-full p-2.5 bg-slate-50 dark:bg-slate-850 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold"
-              >
-                <option value="">General Fleet / Brand</option>
-                {vehicles.map((v) => (
-                  <option key={v.id} value={`${v.vehicle_name} (${v.registration_number})`}>
-                    {v.vehicle_name} ({v.registration_number})
-                  </option>
-                ))}
-              </select>
+              <SearchableVehicleCombobox
+                vehicles={vehicles}
+                value={
+                  vehicles.find((v) => `${v.vehicle_name} (${v.registration_number})` === vehicleTag)?.id ||
+                  ''
+                }
+                onChange={(vid) => {
+                  if (!vid) {
+                    setVehicleTag('')
+                    return
+                  }
+                  const match = vehicles.find((v) => v.id === vid)
+                  setVehicleTag(match ? `${match.vehicle_name} (${match.registration_number})` : '')
+                }}
+                availableOnly={false}
+                placeholder="Search fleet vehicle by Reg No or Name..."
+                triggerPlaceholder="General Fleet / Brand"
+                emptyOptionLabel="General Fleet / Brand"
+              />
             </div>
 
             <div>

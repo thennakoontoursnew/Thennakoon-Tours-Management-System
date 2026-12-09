@@ -23,6 +23,8 @@ export interface SearchableVehicleOption {
   daily_rate?: number | null
   monthly_rate?: number | null
   selling_daily_rate_with_driver?: number | null
+  current_mileage?: number | null
+  tracker_id?: string | null
 }
 
 interface SearchableVehicleComboboxProps {
@@ -33,6 +35,7 @@ interface SearchableVehicleComboboxProps {
   availableOnly?: boolean
   showUnavailable?: boolean
   placeholder?: string
+  triggerPlaceholder?: string
   emptyOptionLabel?: string
   required?: boolean
   disabled?: boolean
@@ -68,6 +71,7 @@ function matchesVehicleTokens(v: SearchableVehicleOption, query: string): boolea
     v.category,
     v.fuel_type,
     v.transmission,
+    v.tracker_id,
   ]
     .filter(Boolean)
     .join(' ')
@@ -84,6 +88,7 @@ export function SearchableVehicleCombobox({
   availableOnly,
   showUnavailable = false,
   placeholder = 'Search vehicle by Reg No, Model, Code, Fuel...',
+  triggerPlaceholder = '-- Choose Fleet Vehicle --',
   emptyOptionLabel = '-- Custom / Clear Vehicle --',
   required = false,
   disabled = false,
@@ -253,7 +258,7 @@ export function SearchableVehicleCombobox({
             </div>
           ) : (
             <span className="text-slate-400 truncate font-medium">
-              -- Choose Fleet Vehicle --
+              {triggerPlaceholder}
             </span>
           )}
         </div>

@@ -15,14 +15,20 @@ import {
   type VehicleInspectionPayload,
 } from '@/app/(dashboard)/dashboard/maintenance/maintenance-actions'
 import { UserDeductionItemsEditor } from '@/components/bookings/user-deduction-items-editor'
+import { SearchableVehicleCombobox } from '@/components/shared/searchable-vehicle-combobox'
 import type { UserDamageDeductionItem } from '@/lib/bookings/return-settlement-utils'
 
 export interface ModalVehicleOption {
   id: string
   vehicle_name: string
   registration_number: string
-  vehicle_code?: string
-  status?: string
+  vehicle_code?: string | null
+  brand?: string | null
+  make?: string | null
+  model?: string | null
+  fuel_type?: string | null
+  transmission?: string | null
+  status?: string | null
 }
 
 export interface ModalCategoryOption {
@@ -500,18 +506,16 @@ function NewInspectionModalInner({
                   <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                     Select Fleet Vehicle <span className="text-rose-500">*</span>
                   </label>
-                  <select
+                  <SearchableVehicleCombobox
+                    vehicles={vehicles}
                     value={vehicleId}
-                    onChange={(e) => setVehicleId(e.target.value)}
-                    className="w-full p-2.5 bg-slate-50 dark:bg-slate-850 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-white font-semibold"
+                    onChange={setVehicleId}
+                    availableOnly={false}
                     required
-                  >
-                    {vehicles.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        {v.vehicle_name} ({v.registration_number}) {v.vehicle_code ? `- ${v.vehicle_code}` : ''}
-                      </option>
-                    ))}
-                  </select>
+                    placeholder="Search vehicle by Reg No, Model, or Code..."
+                    triggerPlaceholder="-- Select Fleet Vehicle --"
+                    emptyOptionLabel="-- Clear Vehicle Selection --"
+                  />
                 </div>
               )}
 

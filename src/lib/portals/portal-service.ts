@@ -111,7 +111,7 @@ export async function getDriverPortalData(supabase: SupabaseClient, driverId?: s
       .order('full_name', { ascending: true }),
     supabase
       .from('vehicles')
-      .select('id, vehicle_name, registration_number, current_mileage, fuel_type')
+      .select('id, vehicle_code, vehicle_name, brand, model, registration_number, current_mileage, fuel_type')
       .eq('is_archived', false)
       .order('vehicle_name', { ascending: true }),
   ])
@@ -168,14 +168,23 @@ export async function getDriverPortalData(supabase: SupabaseClient, driverId?: s
   const trips = tripsRes.data || []
   const selectedDriver = driverId ? driversList.find((d) => d.id === driverId) || null : null
 
+  const getBookingInfo = (trip: Record<string, unknown>) => {
+    const raw = trip.booking
+    const obj = Array.isArray(raw) ? raw[0] : raw
+    return (obj && typeof obj === 'object' ? obj : null) as {
+      status?: string | null
+      rental_start_at?: string | null
+    } | null
+  }
+
   return {
     drivers: driversList,
     driver: selectedDriver,
     vehicles: vehiclesList,
     assignedTrips: trips,
-    activeTrips: trips.filter((t: any) => !['closed', 'completed', 'cancelled'].includes(t.booking?.status || '')),
-    pastTrips: trips.filter((t: any) => ['closed', 'completed', 'cancelled'].includes(t.booking?.status || '')),
-    todayTrips: trips.filter((t: any) => t.booking?.rental_start_at?.slice(0, 10) === todayStr),
+    activeTrips: trips.filter((t) => !['closed', 'completed', 'cancelled'].includes(getBookingInfo(t)?.status || '')),
+    pastTrips: trips.filter((t) => ['closed', 'completed', 'cancelled'].includes(getBookingInfo(t)?.status || '')),
+    todayTrips: trips.filter((t) => getBookingInfo(t)?.rental_start_at?.slice(0, 10) === todayStr),
     fuelLogs: fuelRes.data || [],
     odometerLogs: odoRes.data || [],
     leaveRequests: leaveRes.data || [],

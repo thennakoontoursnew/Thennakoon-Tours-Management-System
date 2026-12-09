@@ -5,12 +5,20 @@ import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { ArrowLeft, Save, AlertCircle } from 'lucide-react'
 import { apiRequestJson } from '@/lib/api/client-fetch'
+import { InlineMultiDocumentUploader } from '@/components/documents/inline-multi-document-uploader'
+import {
+  reportBatchDocumentUploadToast,
+  revokeQueuedDocumentPreviews,
+  uploadQueuedEntityDocuments,
+  type QueuedEntityDocument,
+} from '@/lib/documents/inline-upload-client'
 import { toast } from '@/components/ui/app-toast'
 
 export default function NewDriverPage() {
   const router = useRouter()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [queuedDocs, setQueuedDocs] = useState<QueuedEntityDocument[]>([])
 
   const [formData, setFormData] = useState({
     full_name: '',
@@ -38,21 +46,56 @@ export default function NewDriverPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (loading) return
     setLoading(true)
     setError(null)
 
-    const res = await apiRequestJson<{ driverId?: string }>('/api/drivers', 'POST', formData)
-    if (!res.success) {
-      const msg = res.error || 'Failed to create driver.'
+    try {
+      const res = await apiRequestJson<{ driverId?: string }>('/api/drivers', 'POST', formData)
+      if (!res.success) {
+        const msg = res.error || 'Failed to create driver.'
+        setError(msg)
+        toast.error(msg)
+        return
+      }
+
+      if (res.driverId && queuedDocs.length > 0) {
+        const count = queuedDocs.length
+        const uploadSummary = await uploadQueuedEntityDocuments({
+          entityType: 'driver',
+          entityId: res.driverId,
+          queuedDocs,
+          fallbackExpiries: {
+            driving_license: formData.license_expiry,
+            driving_license_front: formData.license_expiry,
+            driving_license_back: formData.license_expiry,
+            police_clearance: formData.police_clearance_expiry,
+            medical_certificate: formData.medical_expiry,
+          },
+          fallbackDocNumbers: {
+            driving_license: formData.license_number,
+            driving_license_front: formData.license_number,
+            driving_license_back: formData.license_number,
+            nic_front: formData.nic,
+            nic_back: formData.nic,
+          },
+        })
+        revokeQueuedDocumentPreviews(queuedDocs)
+        setQueuedDocs([])
+        reportBatchDocumentUploadToast('Driver registered', count, uploadSummary)
+      } else {
+        toast.success('Driver profile created.')
+      }
+
+      router.push(res.driverId ? `/dashboard/drivers/${res.driverId}` : '/dashboard/drivers')
+      router.refresh()
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unexpected error while saving driver.'
       setError(msg)
       toast.error(msg)
+    } finally {
       setLoading(false)
-      return
     }
-
-    toast.success('Driver profile created.')
-    router.push(res.driverId ? `/dashboard/drivers/${res.driverId}` : '/dashboard/drivers')
-    router.refresh()
   }
 
   return (
@@ -205,6 +248,20 @@ export default function NewDriverPage() {
               />
             </div>
           </div>
+
+          <InlineMultiDocumentUploader
+            entityType="driver"
+            queuedDocs={queuedDocs}
+            onChange={setQueuedDocs}
+            entityFolderPreview={formData.full_name || 'Driver_Name'}
+            defaultFallbackExpiries={{
+              driving_license: formData.license_expiry,
+              driving_license_front: formData.license_expiry,
+              driving_license_back: formData.license_expiry,
+              police_clearance: formData.police_clearance_expiry,
+              medical_certificate: formData.medical_expiry,
+            }}
+          />
         </div>
 
         {/* Submit Action */}

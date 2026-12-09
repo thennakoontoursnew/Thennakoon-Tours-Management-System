@@ -5,16 +5,26 @@ import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { ArrowLeft, Save, AlertCircle, Archive } from 'lucide-react'
 import { apiRequestJson } from '@/lib/api/client-fetch'
+import { InlineMultiDocumentUploader } from '@/components/documents/inline-multi-document-uploader'
+import {
+  reportBatchDocumentUploadToast,
+  revokeQueuedDocumentPreviews,
+  uploadQueuedEntityDocuments,
+  type ExistingEntityDocumentSummary,
+  type QueuedEntityDocument,
+} from '@/lib/documents/inline-upload-client'
 import { toast } from '@/components/ui/app-toast'
 
 interface Props {
   driver: any
+  existingDocuments?: ExistingEntityDocumentSummary[]
 }
 
-export default function EditDriverForm({ driver }: Props) {
+export default function EditDriverForm({ driver, existingDocuments = [] }: Props) {
   const router = useRouter()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [queuedDocs, setQueuedDocs] = useState<QueuedEntityDocument[]>([])
 
   const [formData, setFormData] = useState({
     full_name: driver.full_name || '',
@@ -42,25 +52,60 @@ export default function EditDriverForm({ driver }: Props) {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (loading) return
     setLoading(true)
     setError(null)
 
-    const res = await apiRequestJson('/api/drivers', 'PATCH', {
-      action: 'update',
-      id: driver.id,
-      ...formData,
-    })
-    if (!res.success) {
-      const msg = res.error || 'Failed to update driver.'
+    try {
+      const res = await apiRequestJson('/api/drivers', 'PATCH', {
+        action: 'update',
+        id: driver.id,
+        ...formData,
+      })
+      if (!res.success) {
+        const msg = res.error || 'Failed to update driver.'
+        setError(msg)
+        toast.error(msg)
+        return
+      }
+
+      if (queuedDocs.length > 0) {
+        const count = queuedDocs.length
+        const uploadSummary = await uploadQueuedEntityDocuments({
+          entityType: 'driver',
+          entityId: driver.id,
+          queuedDocs,
+          fallbackExpiries: {
+            driving_license: formData.license_expiry,
+            driving_license_front: formData.license_expiry,
+            driving_license_back: formData.license_expiry,
+            police_clearance: formData.police_clearance_expiry,
+            medical_certificate: formData.medical_expiry,
+          },
+          fallbackDocNumbers: {
+            driving_license: formData.license_number,
+            driving_license_front: formData.license_number,
+            driving_license_back: formData.license_number,
+            nic_front: formData.nic,
+            nic_back: formData.nic,
+          },
+        })
+        revokeQueuedDocumentPreviews(queuedDocs)
+        setQueuedDocs([])
+        reportBatchDocumentUploadToast('Driver updated', count, uploadSummary)
+      } else {
+        toast.success('Driver details updated.')
+      }
+
+      router.push(`/dashboard/drivers/${driver.id}`)
+      router.refresh()
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unexpected error while updating driver.'
       setError(msg)
       toast.error(msg)
+    } finally {
       setLoading(false)
-      return
     }
-
-    toast.success('Driver details updated.')
-    router.push(`/dashboard/drivers/${driver.id}`)
-    router.refresh()
   }
 
   const handleArchive = async () => {
@@ -231,6 +276,21 @@ export default function EditDriverForm({ driver }: Props) {
               />
             </div>
           </div>
+
+          <InlineMultiDocumentUploader
+            entityType="driver"
+            queuedDocs={queuedDocs}
+            onChange={setQueuedDocs}
+            existingDocuments={existingDocuments}
+            entityFolderPreview={driver.driver_code || formData.full_name}
+            defaultFallbackExpiries={{
+              driving_license: formData.license_expiry,
+              driving_license_front: formData.license_expiry,
+              driving_license_back: formData.license_expiry,
+              police_clearance: formData.police_clearance_expiry,
+              medical_certificate: formData.medical_expiry,
+            }}
+          />
         </div>
 
         <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex justify-end gap-3">

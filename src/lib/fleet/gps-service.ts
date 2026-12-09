@@ -67,7 +67,7 @@ export async function getLiveFleetGPSLocations(supabase: SupabaseClient): Promis
     supabase
       .from('vehicles')
       .select(
-        'id, vehicle_name, registration_number, status, tracker_id, gps_installed, current_latitude, current_longitude, current_speed, current_battery, telemetry_status, last_telemetry_at'
+        'id, vehicle_code, vehicle_name, brand, model, registration_number, status, tracker_id, gps_installed, current_latitude, current_longitude, current_speed, current_battery, telemetry_status, last_telemetry_at'
       )
       .eq('is_archived', false)
       .order('vehicle_name', { ascending: true }),
@@ -219,7 +219,7 @@ export async function getGPSWorkspaceData(supabase: SupabaseClient) {
     supabase
       .from('vehicles')
       .select(
-        'id, vehicle_name, registration_number, status, tracker_id, gps_installed, current_latitude, current_longitude, current_speed, current_battery, telemetry_status, last_telemetry_at'
+        'id, vehicle_code, vehicle_name, brand, model, registration_number, status, tracker_id, gps_installed, current_latitude, current_longitude, current_speed, current_battery, telemetry_status, last_telemetry_at'
       )
       .eq('is_archived', false)
       .order('vehicle_name', { ascending: true }),

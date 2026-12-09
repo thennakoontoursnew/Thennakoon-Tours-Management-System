@@ -31,10 +31,14 @@ import {
 } from './gps-actions'
 import { SRI_LANKA_LANDMARKS } from '@/lib/telemetry/geofence-utils'
 import type { GPSLocationPoint } from '@/lib/fleet/gps-service'
+import { SearchableVehicleCombobox } from '@/components/shared/searchable-vehicle-combobox'
 
 interface VehicleGpsRecord {
   id: string
+  vehicle_code?: string | null
   vehicle_name: string
+  brand?: string | null
+  model?: string | null
   registration_number: string
   status: string
   tracker_id?: string | null
@@ -258,19 +262,16 @@ export function GPSClientWrapper({
             <form onSubmit={handleSendTelemetryPing} className="space-y-3 text-xs">
               <div>
                 <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Select Vehicle *</label>
-                <select
-                  required
+                <SearchableVehicleCombobox
+                  vehicles={vehicles}
                   value={simVehicleId}
-                  onChange={(e) => setSimVehicleId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none"
-                >
-                  <option value="">Choose Vehicle...</option>
-                  {vehicles.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.vehicle_name} ({v.registration_number}) {v.tracker_id ? `[${v.tracker_id}]` : ''}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setSimVehicleId}
+                  availableOnly={false}
+                  required
+                  placeholder="Search vehicle by Reg No, Model, Code, or Tracker..."
+                  triggerPlaceholder="Choose Vehicle..."
+                  emptyOptionLabel="-- Clear Vehicle Selection --"
+                />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -503,18 +504,16 @@ export function GPSClientWrapper({
                 <option value="linked">Hardware Linked ({linkedTrackersCount})</option>
                 <option value="awaiting">Awaiting Signal</option>
               </select>
-              <select
+              <SearchableVehicleCombobox
+                vehicles={vehicles}
                 value={selectedVehicleId}
-                onChange={(e) => setSelectedVehicleId(e.target.value)}
-                className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-xs font-bold focus:outline-none"
-              >
-                <option value="">All Fleet Vehicles</option>
-                {vehicles.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.vehicle_name} ({v.registration_number}) {v.tracker_id ? `[${v.tracker_id}]` : ''}
-                  </option>
-                ))}
-              </select>
+                onChange={setSelectedVehicleId}
+                availableOnly={false}
+                placeholder="Filter by vehicle Reg No, Model, or Tracker..."
+                triggerPlaceholder="All Fleet Vehicles"
+                emptyOptionLabel="All Fleet Vehicles"
+                className="w-56"
+              />
             </div>
           </div>
 

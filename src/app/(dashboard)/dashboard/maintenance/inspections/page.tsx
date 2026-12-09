@@ -26,7 +26,10 @@ export default async function InspectionsPage({ searchParams }: PageProps) {
 
   const [kpis, vehiclesRes, categoriesRes, bookingsRes, agreementsRes, inspectionsRes] = await Promise.all([
     getInspectionCenterSummary(supabase),
-    supabase.from('vehicles').select('id, vehicle_code, vehicle_name, registration_number, status').eq('is_archived', false),
+    supabase
+      .from('vehicles')
+      .select('id, vehicle_code, vehicle_name, brand, model, registration_number, status, fuel_type, transmission')
+      .eq('is_archived', false),
     supabase.from('vehicle_categories').select('id, name').order('name'),
     supabase
       .from('bookings')

@@ -13,17 +13,27 @@ import {
   INITIAL_INLINE_OWNER,
 } from '@/components/fleet/vehicle-ownership-section'
 import { VehiclePricingMarginSection } from '@/components/fleet/vehicle-pricing-margin-section'
+import { InlineMultiDocumentUploader } from '@/components/documents/inline-multi-document-uploader'
+import {
+  reportBatchDocumentUploadToast,
+  revokeQueuedDocumentPreviews,
+  uploadQueuedEntityDocuments,
+  type ExistingEntityDocumentSummary,
+  type QueuedEntityDocument,
+} from '@/lib/documents/inline-upload-client'
 
 interface Props {
   vehicle: any
   categories: { id: string; name: string }[]
   owners: any[]
+  existingDocuments?: ExistingEntityDocumentSummary[]
 }
 
-export default function EditVehicleForm({ vehicle, categories, owners }: Props) {
+export default function EditVehicleForm({ vehicle, categories, owners, existingDocuments = [] }: Props) {
   const router = useRouter()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [queuedDocs, setQueuedDocs] = useState<QueuedEntityDocument[]>([])
 
   const initialMode: OwnershipMode = vehicle.vehicle_owner_id ? 'existing' : 'company'
   const [ownershipMode, setOwnershipMode] = useState<OwnershipMode>(initialMode)
@@ -118,53 +128,77 @@ export default function EditVehicleForm({ vehicle, categories, owners }: Props) 
     }
 
     setLoading(true)
+    try {
+      const res = await apiRequestJson('/api/vehicles', 'PATCH', {
+        action: 'update',
+        id: vehicle.id,
+        vehicle: {
+          ...(formData as any),
+          ownership_type: ownershipMode === 'company' ? 'company' : 'owner_leased',
+          vehicle_owner_id: ownershipMode === 'existing' ? existingOwnerId : null,
+        },
+        ownershipMode,
+        existingOwnerId: ownershipMode === 'existing' ? existingOwnerId : null,
+        newOwner:
+          ownershipMode === 'new'
+            ? {
+                full_name: newOwner.full_name,
+                owner_type: newOwner.owner_type,
+                company_name: newOwner.company_name || null,
+                national_id: newOwner.national_id || null,
+                mobile: newOwner.mobile || null,
+                whatsapp: newOwner.whatsapp || null,
+                email: newOwner.email || null,
+                address: newOwner.address || null,
+                payment_terms: newOwner.payment_terms,
+                revenue_share_pct: Number(newOwner.revenue_share_pct || 0),
+                monthly_km_quota: Number(formData.monthly_km_quota || 3000),
+                owner_excess_km_rate: Number(formData.owner_excess_km_rate || 0),
+                bank_account_name: newOwner.bank_account_name || null,
+                bank_name: newOwner.bank_name || null,
+                bank_account_number: newOwner.bank_account_number || null,
+                bank_branch: newOwner.bank_branch || null,
+                signature_url: newOwner.signature_url || null,
+                notes: newOwner.notes || null,
+              }
+            : null,
+      })
 
-    const res = await apiRequestJson('/api/vehicles', 'PATCH', {
-      action: 'update',
-      id: vehicle.id,
-      vehicle: {
-        ...(formData as any),
-        ownership_type: ownershipMode === 'company' ? 'company' : 'owner_leased',
-        vehicle_owner_id: ownershipMode === 'existing' ? existingOwnerId : null,
-      },
-      ownershipMode,
-      existingOwnerId: ownershipMode === 'existing' ? existingOwnerId : null,
-      newOwner:
-        ownershipMode === 'new'
-          ? {
-              full_name: newOwner.full_name,
-              owner_type: newOwner.owner_type,
-              company_name: newOwner.company_name || null,
-              national_id: newOwner.national_id || null,
-              mobile: newOwner.mobile || null,
-              whatsapp: newOwner.whatsapp || null,
-              email: newOwner.email || null,
-              address: newOwner.address || null,
-              payment_terms: newOwner.payment_terms,
-              revenue_share_pct: Number(newOwner.revenue_share_pct || 0),
-              monthly_km_quota: Number(formData.monthly_km_quota || 3000),
-              owner_excess_km_rate: Number(formData.owner_excess_km_rate || 0),
-              bank_account_name: newOwner.bank_account_name || null,
-              bank_name: newOwner.bank_name || null,
-              bank_account_number: newOwner.bank_account_number || null,
-              bank_branch: newOwner.bank_branch || null,
-              signature_url: newOwner.signature_url || null,
-              notes: newOwner.notes || null,
-            }
-          : null,
-    })
+      if (!res.success) {
+        const msg = res.error || 'Failed to update vehicle.'
+        setError(msg)
+        toast.error(msg)
+        return
+      }
 
-    if (!res.success) {
-      const msg = res.error || 'Failed to update vehicle.'
+      if (queuedDocs.length > 0) {
+        const count = queuedDocs.length
+        const uploadSummary = await uploadQueuedEntityDocuments({
+          entityType: 'vehicle',
+          entityId: vehicle.id,
+          queuedDocs,
+          fallbackExpiries: {
+            insurance: formData.insurance_expiry,
+            revenue_license: formData.revenue_license_expiry,
+            emission_test: formData.emission_test_expiry,
+          },
+        })
+        revokeQueuedDocumentPreviews(queuedDocs)
+        setQueuedDocs([])
+        reportBatchDocumentUploadToast('Vehicle updated', count, uploadSummary)
+      } else {
+        toast.success('Vehicle updated successfully.')
+      }
+
+      router.push(`/dashboard/vehicles/${vehicle.id}`)
+      router.refresh()
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unexpected error while updating vehicle.'
       setError(msg)
       toast.error(msg)
+    } finally {
       setLoading(false)
-      return
     }
-
-    toast.success('Vehicle updated successfully.')
-    router.push(`/dashboard/vehicles/${vehicle.id}`)
-    router.refresh()
   }
 
   const handleArchive = async () => {
@@ -441,6 +475,20 @@ export default function EditVehicleForm({ vehicle, categories, owners }: Props) 
               />
             </div>
           </div>
+
+          <InlineMultiDocumentUploader
+            entityType="vehicle"
+            queuedDocs={queuedDocs}
+            onChange={setQueuedDocs}
+            existingDocuments={existingDocuments}
+            entityFolderPreview={formData.registration_number || vehicle.vehicle_code || formData.vehicle_name}
+            defaultFallbackExpiries={{
+              insurance: formData.insurance_expiry,
+              revenue_license: formData.revenue_license_expiry,
+              emission_test: formData.emission_test_expiry,
+            }}
+            showProviderField
+          />
         </div>
 
         {/* Section 4: GPS Telematics & Tracking */}

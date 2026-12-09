@@ -14,6 +14,7 @@ import {
   MessageCircle,
 } from 'lucide-react'
 import { formatWhatsAppPhone } from '@/lib/utils/whatsapp'
+import { SearchableVehicleCombobox } from '@/components/shared/searchable-vehicle-combobox'
 import {
   submitDriverOdometerAction,
   submitDriverFuelLogAction,
@@ -325,19 +326,16 @@ export function DriverPortalClient({ portalData, selectedDriverId }: DriverPorta
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">Vehicle *</label>
-              <select
-                required
+              <SearchableVehicleCombobox
+                vehicles={vehicles}
                 value={odoVehicleId}
-                onChange={(e) => setOdoVehicleId(e.target.value)}
-                className="w-full p-2.5 rounded-xl bg-slate-50 dark:bg-slate-850 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
-              >
-                <option value="">Select Vehicle...</option>
-                {vehicles.map((v: any) => (
-                  <option key={v.id} value={v.id}>
-                    {v.registration_number} ({v.vehicle_name}) — {Number(v.current_mileage || 0).toLocaleString()} Km
-                  </option>
-                ))}
-              </select>
+                onChange={setOdoVehicleId}
+                availableOnly={false}
+                required
+                placeholder="Search vehicle by Reg No, Model, or Code..."
+                triggerPlaceholder="Select Vehicle..."
+                emptyOptionLabel="-- Clear Selection --"
+              />
             </div>
             <div>
               <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">Stage *</label>
@@ -410,19 +408,16 @@ export function DriverPortalClient({ portalData, selectedDriverId }: DriverPorta
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">Vehicle *</label>
-              <select
-                required
+              <SearchableVehicleCombobox
+                vehicles={vehicles}
                 value={fuelVehicleId}
-                onChange={(e) => setFuelVehicleId(e.target.value)}
-                className="w-full p-2.5 rounded-xl bg-slate-50 dark:bg-slate-850 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
-              >
-                <option value="">Select Vehicle...</option>
-                {vehicles.map((v: any) => (
-                  <option key={v.id} value={v.id}>
-                    {v.registration_number} ({v.vehicle_name})
-                  </option>
-                ))}
-              </select>
+                onChange={setFuelVehicleId}
+                availableOnly={false}
+                required
+                placeholder="Search vehicle by Reg No, Model, or Code..."
+                triggerPlaceholder="Select Vehicle..."
+                emptyOptionLabel="-- Clear Selection --"
+              />
             </div>
             <div>
               <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">Refill Date *</label>

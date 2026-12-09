@@ -12,6 +12,13 @@ import {
   INITIAL_INLINE_OWNER,
 } from '@/components/fleet/vehicle-ownership-section'
 import { VehiclePricingMarginSection } from '@/components/fleet/vehicle-pricing-margin-section'
+import { InlineMultiDocumentUploader } from '@/components/documents/inline-multi-document-uploader'
+import {
+  reportBatchDocumentUploadToast,
+  revokeQueuedDocumentPreviews,
+  uploadQueuedEntityDocuments,
+  type QueuedEntityDocument,
+} from '@/lib/documents/inline-upload-client'
 import { toast } from '@/components/ui/app-toast'
 
 interface Props {
@@ -27,6 +34,7 @@ export default function NewVehicleForm({ categories, owners }: Props) {
   const [ownershipMode, setOwnershipMode] = useState<OwnershipMode>('company')
   const [existingOwnerId, setExistingOwnerId] = useState<string>('')
   const [newOwner, setNewOwner] = useState<InlineOwnerState>(INITIAL_INLINE_OWNER)
+  const [queuedDocs, setQueuedDocs] = useState<QueuedEntityDocument[]>([])
 
   const [formData, setFormData] = useState({
     vehicle_name: '',
@@ -186,7 +194,25 @@ export default function NewVehicleForm({ categories, owners }: Props) {
         return
       }
 
-      toast.success('Vehicle registered successfully.')
+      if (res.vehicleId && queuedDocs.length > 0) {
+        const count = queuedDocs.length
+        const uploadSummary = await uploadQueuedEntityDocuments({
+          entityType: 'vehicle',
+          entityId: res.vehicleId,
+          queuedDocs,
+          fallbackExpiries: {
+            insurance: formData.insurance_expiry,
+            revenue_license: formData.revenue_license_expiry,
+            emission_test: formData.emission_test_expiry,
+          },
+        })
+        revokeQueuedDocumentPreviews(queuedDocs)
+        setQueuedDocs([])
+        reportBatchDocumentUploadToast('Vehicle registered', count, uploadSummary)
+      } else {
+        toast.success('Vehicle registered successfully.')
+      }
+
       router.refresh()
       if (res.vehicleId) {
         router.push(`/dashboard/vehicles/${res.vehicleId}`)
@@ -446,6 +472,19 @@ export default function NewVehicleForm({ categories, owners }: Props) {
               />
             </div>
           </div>
+
+          <InlineMultiDocumentUploader
+            entityType="vehicle"
+            queuedDocs={queuedDocs}
+            onChange={setQueuedDocs}
+            entityFolderPreview={formData.registration_number || formData.vehicle_name || 'Registration_No'}
+            defaultFallbackExpiries={{
+              insurance: formData.insurance_expiry,
+              revenue_license: formData.revenue_license_expiry,
+              emission_test: formData.emission_test_expiry,
+            }}
+            showProviderField
+          />
         </div>
 
         {/* Section 4: GPS Telematics & Tracking */}

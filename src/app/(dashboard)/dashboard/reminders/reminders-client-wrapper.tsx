@@ -15,6 +15,7 @@ import {
   BellRing,
 } from 'lucide-react'
 import { NewReminderModal } from '@/components/reminders/new-reminder-modal'
+import type { SearchableVehicleOption } from '@/components/shared/searchable-vehicle-combobox'
 import { formatWhatsAppPhone } from '@/lib/utils/whatsapp'
 import type { FleetAlertCategory } from '@/lib/utils/whatsapp'
 import { toast } from '@/components/ui/app-toast'
@@ -48,6 +49,7 @@ interface ReminderRecord {
 
 interface RemindersClientWrapperProps {
   reminders: ReminderRecord[]
+  vehicles?: SearchableVehicleOption[]
   initialStatus?: string
   initialType?: string
 }
@@ -70,6 +72,7 @@ const REMINDER_TYPE_LABELS: Record<string, string> = {
 
 export function RemindersClientWrapper({
   reminders,
+  vehicles = [],
   initialStatus = 'all',
   initialType = 'all',
 }: RemindersClientWrapperProps) {
@@ -499,6 +502,7 @@ export function RemindersClientWrapper({
 
       <NewReminderModal
         isOpen={isModalOpen}
+        vehicles={vehicles}
         onClose={() => setIsModalOpen(false)}
         onSubmit={async (reminderData) => {
           const res = await createManualReminderAction(reminderData)
