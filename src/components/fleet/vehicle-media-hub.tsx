@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import {
   Camera,
@@ -31,6 +31,8 @@ import {
   type QueuedVehicleMediaItem,
 } from '@/lib/fleet/vehicle-media-client'
 import { VehicleMediaStagingUploader } from '@/components/fleet/vehicle-media-staging-uploader'
+import { UploadProgressPanel } from '@/components/shared/upload-progress-panel'
+import type { BatchUploadProgressState } from '@/lib/api/upload-with-progress'
 import { apiRequestJson } from '@/lib/api/client-fetch'
 import { toast } from '@/components/ui/app-toast'
 
@@ -69,7 +71,8 @@ export function VehicleMediaHub({
   const [showUploader, setShowUploader] = useState(false)
   const [queuedMedia, setQueuedMedia] = useState<QueuedVehicleMediaItem[]>([])
   const [uploading, setUploading] = useState(false)
-  const [uploadProgressText, setUploadProgressText] = useState<string | null>(null)
+  const [uploadProgress, setUploadProgress] = useState<BatchUploadProgressState | null>(null)
+  const abortControllerRef = useRef<AbortController | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [lightboxItem, setLightboxItem] = useState<VehicleMediaRecord | null>(null)
 
@@ -100,12 +103,15 @@ export function VehicleMediaHub({
     if (uploading || queuedMedia.length === 0) return
     setUploading(true)
     const count = queuedMedia.length
+    const controller = new AbortController()
+    abortControllerRef.current = controller
     try {
       const result = await uploadQueuedVehicleMediaBatch({
         vehicleId,
         queuedMedia,
-        onFileProgress: (idx, total, fileName) => {
-          setUploadProgressText(`Uploading ${idx}/${total}: ${fileName}...`)
+        signal: controller.signal,
+        onBatchProgress: (progress) => {
+          setUploadProgress(progress)
         },
       })
 
@@ -114,15 +120,22 @@ export function VehicleMediaHub({
       }
 
       reportBatchVehicleMediaToast('Upload finished', count, result)
-      revokeQueuedVehicleMediaPreviews(queuedMedia)
-      setQueuedMedia([])
-      if (result.uploaded.length > 0) {
-        setShowUploader(false)
+      if (!result.aborted && result.errors.length === 0) {
+        revokeQueuedVehicleMediaPreviews(queuedMedia)
+        setQueuedMedia([])
+        setUploadProgress(null)
+        if (result.uploaded.length > 0) {
+          setShowUploader(false)
+          router.refresh()
+        }
+      } else if (result.uploaded.length > 0) {
+        const uploadedNames = new Set(result.uploaded.map((u) => u.file_name))
+        setQueuedMedia((prev) => prev.filter((item) => !uploadedNames.has(item.file.name)))
         router.refresh()
       }
     } finally {
+      abortControllerRef.current = null
       setUploading(false)
-      setUploadProgressText(null)
     }
   }
 
@@ -187,12 +200,22 @@ export function VehicleMediaHub({
             entityFolderPreview={folderSegment}
             existingMedia={mediaList}
             defaultCategory={activeFilter === 'all' ? 'raw_photo' : activeFilter}
+            uploadProgress={uploadProgress}
+            onCancelUpload={() => abortControllerRef.current?.abort()}
           />
+          {uploadProgress && queuedMedia.length === 0 && (
+            <UploadProgressPanel
+              progress={uploadProgress}
+              onCancel={() => abortControllerRef.current?.abort()}
+              compact
+            />
+          )}
           {queuedMedia.length > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-3 px-1">
               <span className="text-xs font-semibold text-slate-500">
-                {uploadProgressText ||
-                  `Ready to transfer ${queuedMedia.length} file(s) directly to pCloud (0 KB in Supabase Storage)`}
+                {uploading && uploadProgress
+                  ? `Transferring File ${uploadProgress.currentFileIndex} of ${uploadProgress.totalFiles} (${uploadProgress.overallPercent}%)...`
+                  : `Ready to transfer ${queuedMedia.length} file(s) directly to pCloud (0 KB in Supabase Storage)`}
               </span>
               <button
                 type="button"
@@ -202,9 +225,11 @@ export function VehicleMediaHub({
               >
                 <Upload size={14} />
                 <span>
-                  {uploading
-                    ? uploadProgressText || 'Uploading to pCloud...'
-                    : `Upload ${queuedMedia.length} File${queuedMedia.length === 1 ? '' : 's'} to pCloud`}
+                  {uploading && uploadProgress
+                    ? `Uploading ${uploadProgress.overallPercent}%...`
+                    : uploading
+                      ? 'Uploading to pCloud...'
+                      : `Upload ${queuedMedia.length} File${queuedMedia.length === 1 ? '' : 's'} to pCloud`}
                 </span>
               </button>
             </div>

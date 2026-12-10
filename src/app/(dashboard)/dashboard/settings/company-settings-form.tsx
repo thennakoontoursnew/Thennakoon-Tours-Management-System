@@ -1,8 +1,14 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { apiRequestJson, apiUploadFormData } from '@/lib/api/client-fetch'
+import { apiRequestJson } from '@/lib/api/client-fetch'
+import {
+  buildSingleFileBatchProgress,
+  uploadFormDataWithProgress,
+  type BatchUploadProgressState,
+} from '@/lib/api/upload-with-progress'
+import { UploadProgressPanel } from '@/components/shared/upload-progress-panel'
 import { Loader2, Save, CheckCircle, Hash, Upload, AlertCircle, Stamp } from 'lucide-react'
 import { COMPANY_CONFIG } from '@/lib/company-config'
 
@@ -92,6 +98,8 @@ export function CompanySettingsForm({ initialValues, invoiceCounter }: CompanySe
   const [sealFile, setSealFile] = useState<File | null>(null)
   const [sealPreview, setSealPreview] = useState<string | null>(null)
   const [sealUploading, setSealUploading] = useState(false)
+  const [sealUploadProgress, setSealUploadProgress] = useState<BatchUploadProgressState | null>(null)
+  const sealAbortRef = useRef<AbortController | null>(null)
   const [sealStatus, setSealStatus] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
 
   const handleSignatureUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -119,19 +127,45 @@ export function CompanySettingsForm({ initialValues, invoiceCounter }: CompanySe
     if (!sealFile) return
     setSealUploading(true)
     setSealStatus(null)
+    const controller = new AbortController()
+    sealAbortRef.current = controller
+    setSealUploadProgress(
+      buildSingleFileBatchProgress(
+        sealFile,
+        { loadedBytes: 0, totalBytes: sealFile.size, percent: 0, phase: 'uploading' },
+        'Company Seal'
+      )
+    )
     try {
       const fd = new FormData()
       fd.append('kind', 'seal')
       fd.append('file', sealFile)
-      const res = await apiUploadFormData<{ url?: string }>('/api/settings/letterhead', fd)
-      if (!res.success) {
-        setSealStatus({ type: 'error', text: res.error || 'Failed to upload company seal.' })
-      } else if (res.url) {
-        setCompanySealUrl(res.url)
+      const res = await uploadFormDataWithProgress<{ url?: string }>('/api/settings/letterhead', fd, {
+        method: 'POST',
+        signal: controller.signal,
+        hasCloudSync: true,
+        onProgress: (evt) => {
+          setSealUploadProgress(buildSingleFileBatchProgress(sealFile, evt, 'Company Seal'))
+        },
+      })
+      if (!res.ok) {
+        const errMsg = res.error || 'Failed to upload company seal.'
+        setSealUploadProgress(
+          buildSingleFileBatchProgress(
+            sealFile,
+            { loadedBytes: 0, totalBytes: sealFile.size, percent: 0, phase: 'error', error: errMsg },
+            'Company Seal'
+          )
+        )
+        setSealStatus({ type: 'error', text: errMsg })
+      } else if (res.data?.url) {
+        setCompanySealUrl(res.data.url)
         setSealFile(null)
         setSealPreview(null)
+        setSealUploadProgress(null)
         setSealStatus({ type: 'success', text: 'Company seal uploaded & saved!' })
       }
+      sealAbortRef.current = null
     } catch (err: unknown) {
       setSealStatus({ type: 'error', text: err instanceof Error ? err.message : 'Failed to upload company seal.' })
     } finally {
@@ -538,6 +572,13 @@ export function CompanySettingsForm({ initialValues, invoiceCounter }: CompanySe
                     </button>
                   )}
                 </div>
+                {sealUploadProgress && (
+                  <UploadProgressPanel
+                    progress={sealUploadProgress}
+                    onCancel={() => sealAbortRef.current?.abort()}
+                    compact
+                  />
+                )}
               </div>
             </div>
           </div>

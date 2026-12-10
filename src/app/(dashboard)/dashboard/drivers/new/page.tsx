@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { ArrowLeft, Save, AlertCircle } from 'lucide-react'
@@ -12,6 +12,8 @@ import {
   uploadQueuedEntityDocuments,
   type QueuedEntityDocument,
 } from '@/lib/documents/inline-upload-client'
+import { UploadProgressPanel } from '@/components/shared/upload-progress-panel'
+import type { BatchUploadProgressState } from '@/lib/api/upload-with-progress'
 import { toast } from '@/components/ui/app-toast'
 
 export default function NewDriverPage() {
@@ -19,6 +21,8 @@ export default function NewDriverPage() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [queuedDocs, setQueuedDocs] = useState<QueuedEntityDocument[]>([])
+  const [docUploadProgress, setDocUploadProgress] = useState<BatchUploadProgressState | null>(null)
+  const uploadAbortRef = useRef<AbortController | null>(null)
 
   const [formData, setFormData] = useState({
     full_name: '',
@@ -61,10 +65,14 @@ export default function NewDriverPage() {
 
       if (res.driverId && queuedDocs.length > 0) {
         const count = queuedDocs.length
+        const controller = new AbortController()
+        uploadAbortRef.current = controller
         const uploadSummary = await uploadQueuedEntityDocuments({
           entityType: 'driver',
           entityId: res.driverId,
           queuedDocs,
+          signal: controller.signal,
+          onBatchProgress: setDocUploadProgress,
           fallbackExpiries: {
             driving_license: formData.license_expiry,
             driving_license_front: formData.license_expiry,
@@ -80,8 +88,10 @@ export default function NewDriverPage() {
             nic_back: formData.nic,
           },
         })
+        uploadAbortRef.current = null
         revokeQueuedDocumentPreviews(queuedDocs)
         setQueuedDocs([])
+        setDocUploadProgress(null)
         reportBatchDocumentUploadToast('Driver registered', count, uploadSummary)
       } else {
         toast.success('Driver profile created.')
@@ -261,8 +271,17 @@ export default function NewDriverPage() {
               police_clearance: formData.police_clearance_expiry,
               medical_certificate: formData.medical_expiry,
             }}
+            uploadProgress={docUploadProgress}
+            onCancelUpload={() => uploadAbortRef.current?.abort()}
           />
         </div>
+
+        {docUploadProgress && (
+          <UploadProgressPanel
+            progress={docUploadProgress}
+            onCancel={() => uploadAbortRef.current?.abort()}
+          />
+        )}
 
         {/* Submit Action */}
         <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex justify-end gap-3">

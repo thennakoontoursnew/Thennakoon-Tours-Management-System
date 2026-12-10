@@ -2,7 +2,12 @@
 
 import { useRef, useState } from 'react'
 import { PenTool, Upload, Trash2, Loader2, AlertCircle, Check, RotateCcw } from 'lucide-react'
-import { uploadSignatureFileClient } from '@/lib/storage/signature-client-upload'
+import {
+  buildSingleFileBatchProgress,
+  uploadFormDataWithProgress,
+  type BatchUploadProgressState,
+} from '@/lib/api/upload-with-progress'
+import { UploadProgressPanel } from '@/components/shared/upload-progress-panel'
 
 interface SignatureUploadFieldProps {
   label?: string
@@ -28,6 +33,7 @@ export function SignatureUploadField({
   const inputRef = useRef<HTMLInputElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [uploading, setUploading] = useState(false)
+  const [uploadProgress, setUploadProgress] = useState<BatchUploadProgressState | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [drawMode, setDrawMode] = useState(false)
   const [isDrawing, setIsDrawing] = useState(false)
@@ -85,19 +91,54 @@ export function SignatureUploadField({
   const uploadFile = async (file: File): Promise<boolean> => {
     setError(null)
     setUploading(true)
+    setUploadProgress(
+      buildSingleFileBatchProgress(
+        file,
+        { loadedBytes: 0, totalBytes: file.size, percent: 0, phase: 'uploading' },
+        'E-Signature'
+      )
+    )
     try {
-      const res = await uploadSignatureFileClient(file, {
-        entityFolder,
-        entityId,
-      })
-      if (res.success && res.signatureUrl) {
-        onChange(res.signatureUrl)
+      const fd = new FormData()
+      fd.append('signature_file', file)
+      fd.append('entity_folder', entityFolder)
+      if (entityId) fd.append('entity_id', entityId)
+      const res = await uploadFormDataWithProgress<{ signatureUrl?: string }>(
+        '/api/signatures/upload',
+        fd,
+        {
+          method: 'POST',
+          hasCloudSync: false,
+          onProgress: (evt) => {
+            setUploadProgress(buildSingleFileBatchProgress(file, evt, 'E-Signature'))
+          },
+        }
+      )
+      if (res.ok && res.data?.signatureUrl) {
+        onChange(res.data.signatureUrl)
+        setUploadProgress(null)
         return true
       }
-      setError(res.error || 'Failed to upload E-signature.')
+      const errMsg = res.error || 'Failed to upload E-signature.'
+      setUploadProgress(
+        buildSingleFileBatchProgress(
+          file,
+          { loadedBytes: 0, totalBytes: file.size, percent: 0, phase: 'error', error: errMsg },
+          'E-Signature'
+        )
+      )
+      setError(errMsg)
       return false
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Upload failed.')
+      const errMsg = err instanceof Error ? err.message : 'Upload failed.'
+      setUploadProgress(
+        buildSingleFileBatchProgress(
+          file,
+          { loadedBytes: 0, totalBytes: file.size, percent: 0, phase: 'error', error: errMsg },
+          'E-Signature'
+        )
+      )
+      setError(errMsg)
       return false
     } finally {
       setUploading(false)
@@ -194,6 +235,10 @@ export function SignatureUploadField({
           )}
         </div>
       </div>
+
+      {uploadProgress && (
+        <UploadProgressPanel progress={uploadProgress} compact />
+      )}
 
       {error && (
         <div className="text-[11px] text-rose-600 dark:text-rose-400 flex items-center gap-1.5 font-medium">

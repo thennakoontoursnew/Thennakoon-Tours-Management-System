@@ -1,6 +1,11 @@
 'use client'
 
-import { apiUploadFormData } from '@/lib/api/client-fetch'
+import {
+  createInitialBatchProgress,
+  updateBatchItemProgress,
+  uploadFormDataWithProgress,
+  type BatchUploadProgressState,
+} from '@/lib/api/upload-with-progress'
 import type { DocumentEntityType } from '@/lib/documents/document-types'
 import { toast } from '@/components/ui/app-toast'
 
@@ -98,11 +103,12 @@ export interface BatchDocumentUploadResult {
   pcloudSyncedCount: number
   warnings: string[]
   errors: string[]
+  aborted?: boolean
 }
 
 /**
  * Sequentially uploads queued files to `/api/documents` (Supabase Storage + DB table + pCloud entity folder).
- * Sequential execution avoids concurrent first-time folder creation races in pCloud for new entities.
+ * Emits real-time XHR byte transfer progress + pCloud sync status per item and overall batch.
  */
 export async function uploadQueuedEntityDocuments(params: {
   entityType: DocumentEntityType
@@ -110,14 +116,52 @@ export async function uploadQueuedEntityDocuments(params: {
   queuedDocs: QueuedEntityDocument[]
   fallbackExpiries?: Partial<Record<string, string>>
   fallbackDocNumbers?: Partial<Record<string, string>>
+  onBatchProgress?: (progress: BatchUploadProgressState) => void
+  syncTargetLabel?: string
+  signal?: AbortSignal
 }): Promise<BatchDocumentUploadResult> {
-  const { entityType, entityId, queuedDocs, fallbackExpiries, fallbackDocNumbers } = params
+  const {
+    entityType,
+    entityId,
+    queuedDocs,
+    fallbackExpiries,
+    fallbackDocNumbers,
+    onBatchProgress,
+    syncTargetLabel,
+    signal,
+  } = params
   let uploaded = 0
   let pcloudSyncedCount = 0
   const warnings: string[] = []
   const errors: string[] = []
+  let aborted = false
 
-  for (const item of queuedDocs) {
+  if (queuedDocs.length === 0) {
+    return { uploaded, pcloudSyncedCount, warnings, errors }
+  }
+
+  let batchState = createInitialBatchProgress(
+    queuedDocs.map((d) => ({ id: d.localId, file: d.file })),
+    syncTargetLabel || `${entityType} pCloud`
+  )
+  onBatchProgress?.(batchState)
+
+  for (let i = 0; i < queuedDocs.length; i += 1) {
+    if (signal?.aborted) {
+      aborted = true
+      errors.push(`${queuedDocs[i].file.name}: Cancelled by user`)
+      break
+    }
+
+    const item = queuedDocs[i]
+    batchState = updateBatchItemProgress(
+      batchState,
+      item.localId,
+      { phase: 'uploading', percent: 0, loadedBytes: 0 },
+      { currentFileIndex: i + 1 }
+    )
+    onBatchProgress?.(batchState)
+
     try {
       const fd = new FormData()
       fd.append('entityType', entityType)
@@ -136,24 +180,71 @@ export async function uploadQueuedEntityDocuments(params: {
       if (item.notes.trim()) fd.append('notes', item.notes.trim())
       fd.append('file', item.file)
 
-      const res = await apiUploadFormData('/api/documents', fd, 'POST')
-      if (!res.success) {
-        errors.push(`${item.file.name}: ${res.error || 'Upload failed'}`)
+      const res = await uploadFormDataWithProgress<{ pcloudSynced?: boolean }>('/api/documents', fd, {
+        method: 'POST',
+        signal,
+        hasCloudSync: true,
+        onProgress: (evt) => {
+          batchState = updateBatchItemProgress(
+            batchState,
+            item.localId,
+            {
+              loadedBytes: evt.loadedBytes,
+              totalBytes: evt.totalBytes,
+              percent: evt.percent,
+              phase: evt.phase,
+            },
+            { currentFileIndex: i + 1 }
+          )
+          onBatchProgress?.(batchState)
+        },
+      })
+
+      if (!res.ok) {
+        const errMsg = res.error || 'Upload failed'
+        batchState = updateBatchItemProgress(
+          batchState,
+          item.localId,
+          { phase: 'error', error: errMsg },
+          { currentFileIndex: i + 1 }
+        )
+        onBatchProgress?.(batchState)
+        errors.push(`${item.file.name}: ${errMsg}`)
+        if (res.aborted) {
+          aborted = true
+          break
+        }
         continue
       }
 
       uploaded += 1
-      if (res.pcloudSynced) {
+      if (res.data?.pcloudSynced) {
         pcloudSyncedCount += 1
-      } else if (typeof res.warning === 'string' && res.warning) {
-        warnings.push(`${item.file.name}: ${res.warning}`)
+      } else if (typeof res.data?.warning === 'string' && res.data.warning) {
+        warnings.push(`${item.file.name}: ${res.data.warning}`)
       }
+
+      batchState = updateBatchItemProgress(
+        batchState,
+        item.localId,
+        { phase: 'done', percent: 100, loadedBytes: Math.max(item.file.size, 1) },
+        { currentFileIndex: i + 1 }
+      )
+      onBatchProgress?.(batchState)
     } catch (err: unknown) {
-      errors.push(`${item.file.name}: ${err instanceof Error ? err.message : 'Upload failed'}`)
+      const errMsg = err instanceof Error ? err.message : 'Upload failed'
+      batchState = updateBatchItemProgress(
+        batchState,
+        item.localId,
+        { phase: 'error', error: errMsg },
+        { currentFileIndex: i + 1 }
+      )
+      onBatchProgress?.(batchState)
+      errors.push(`${item.file.name}: ${errMsg}`)
     }
   }
 
-  return { uploaded, pcloudSyncedCount, warnings, errors }
+  return { uploaded, pcloudSyncedCount, warnings, errors, aborted }
 }
 
 export function reportBatchDocumentUploadToast(
@@ -161,7 +252,9 @@ export function reportBatchDocumentUploadToast(
   queuedCount: number,
   summary: BatchDocumentUploadResult
 ): void {
-  if (summary.errors.length > 0) {
+  if (summary.aborted) {
+    toast.info(`${entityActionLabel}: upload cancelled (${summary.uploaded}/${queuedCount} doc(s) saved).`)
+  } else if (summary.errors.length > 0) {
     toast.error(
       `${entityActionLabel}, uploaded ${summary.uploaded}/${queuedCount} doc(s). Some uploads failed: ${summary.errors[0]}`
     )

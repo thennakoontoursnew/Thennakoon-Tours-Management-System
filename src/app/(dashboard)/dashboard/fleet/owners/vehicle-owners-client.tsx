@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import {
   Users,
@@ -10,7 +10,6 @@ import {
   XCircle,
   Building2,
   Phone,
-  Banknote,
   Percent,
   ChevronRight,
   AlertCircle,
@@ -29,6 +28,8 @@ import {
   uploadQueuedEntityDocuments,
   type QueuedEntityDocument,
 } from '@/lib/documents/inline-upload-client'
+import { UploadProgressPanel } from '@/components/shared/upload-progress-panel'
+import type { BatchUploadProgressState } from '@/lib/api/upload-with-progress'
 import { apiRequestJson } from '@/lib/api/client-fetch'
 import { toast } from '@/components/ui/app-toast'
 
@@ -88,6 +89,8 @@ function OwnerFormModal({ isOpen, onClose, editOwner }: { isOpen: boolean; onClo
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [queuedDocs, setQueuedDocs] = useState<QueuedEntityDocument[]>([])
+  const [docUploadProgress, setDocUploadProgress] = useState<BatchUploadProgressState | null>(null)
+  const uploadAbortRef = useRef<AbortController | null>(null)
   const [form, setForm] = useState({
     full_name: editOwner?.full_name || '',
     company_name: editOwner?.company_name || '',
@@ -145,17 +148,23 @@ function OwnerFormModal({ isOpen, onClose, editOwner }: { isOpen: boolean; onClo
       const savedOwnerId = editOwner?.id || result.owner?.id || (result.data as { id?: string } | undefined)?.id
       if (savedOwnerId && queuedDocs.length > 0) {
         const count = queuedDocs.length
+        const controller = new AbortController()
+        uploadAbortRef.current = controller
         const uploadSummary = await uploadQueuedEntityDocuments({
           entityType: 'owner',
           entityId: savedOwnerId,
           queuedDocs,
+          signal: controller.signal,
+          onBatchProgress: setDocUploadProgress,
           fallbackDocNumbers: {
             nic_front: form.national_id,
             nic_back: form.national_id,
           },
         })
+        uploadAbortRef.current = null
         revokeQueuedDocumentPreviews(queuedDocs)
         setQueuedDocs([])
+        setDocUploadProgress(null)
         reportBatchDocumentUploadToast(
           editOwner ? 'Vehicle owner updated' : 'Vehicle owner created',
           count,
@@ -167,8 +176,8 @@ function OwnerFormModal({ isOpen, onClose, editOwner }: { isOpen: boolean; onClo
 
       router.refresh()
       onClose()
-    } catch (err: any) {
-      const msg = err.message || 'An error occurred'
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'An error occurred'
       setError(msg)
       toast.error(msg)
     } finally {
@@ -398,6 +407,8 @@ function OwnerFormModal({ isOpen, onClose, editOwner }: { isOpen: boolean; onClo
             existingDocuments={editOwner?.documents || []}
             entityFolderPreview={editOwner?.owner_number || form.full_name || 'Owner_Name'}
             compact
+            uploadProgress={docUploadProgress}
+            onCancelUpload={() => uploadAbortRef.current?.abort()}
           />
 
           {/* Saved E-Signature */}
@@ -421,6 +432,14 @@ function OwnerFormModal({ isOpen, onClose, editOwner }: { isOpen: boolean; onClo
               placeholder="Internal notes about this owner"
             />
           </div>
+
+          {docUploadProgress && (
+            <UploadProgressPanel
+              progress={docUploadProgress}
+              onCancel={() => uploadAbortRef.current?.abort()}
+              compact
+            />
+          )}
 
           <div className="flex justify-end gap-3 pt-2">
             <button type="button" onClick={onClose} className="px-4 py-2 rounded-xl text-sm font-bold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition-all">

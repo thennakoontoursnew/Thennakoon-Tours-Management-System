@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import type { OwnershipMode } from '../vehicle-actions'
@@ -26,11 +26,24 @@ import {
   uploadQueuedVehicleMediaBatch,
   type QueuedVehicleMediaItem,
 } from '@/lib/fleet/vehicle-media-client'
+import { UploadProgressPanel } from '@/components/shared/upload-progress-panel'
+import type { BatchUploadProgressState } from '@/lib/api/upload-with-progress'
 import { toast } from '@/components/ui/app-toast'
+
+interface VehicleOwnerOption {
+  id: string
+  full_name?: string | null
+  owner_number?: string | null
+  mobile?: string | null
+  monthly_km_quota?: number | null
+  owner_excess_km_rate?: number | null
+  flat_rate_per_day?: number | null
+  [key: string]: unknown
+}
 
 interface Props {
   categories: { id: string; name: string }[]
-  owners: any[]
+  owners: VehicleOwnerOption[]
 }
 
 export default function NewVehicleForm({ categories, owners }: Props) {
@@ -43,6 +56,9 @@ export default function NewVehicleForm({ categories, owners }: Props) {
   const [newOwner, setNewOwner] = useState<InlineOwnerState>(INITIAL_INLINE_OWNER)
   const [queuedDocs, setQueuedDocs] = useState<QueuedEntityDocument[]>([])
   const [queuedMedia, setQueuedMedia] = useState<QueuedVehicleMediaItem[]>([])
+  const [docUploadProgress, setDocUploadProgress] = useState<BatchUploadProgressState | null>(null)
+  const [mediaUploadProgress, setMediaUploadProgress] = useState<BatchUploadProgressState | null>(null)
+  const uploadAbortRef = useRef<AbortController | null>(null)
 
   const [formData, setFormData] = useState({
     vehicle_name: '',
@@ -105,7 +121,7 @@ export default function NewVehicleForm({ categories, owners }: Props) {
     }
   }
 
-  const handleExistingOwnerChange = (ownerId: string, ownerObj?: any) => {
+  const handleExistingOwnerChange = (ownerId: string, ownerObj?: VehicleOwnerOption) => {
     setExistingOwnerId(ownerId)
     if (ownerObj) {
       setFormData((prev) => ({
@@ -152,7 +168,7 @@ export default function NewVehicleForm({ categories, owners }: Props) {
 
       const res = await apiRequestJson<{ vehicleId?: string }>('/api/vehicles', 'POST', {
         vehicle: {
-          ...(formData as any),
+          ...formData,
           manufacture_year: formData.manufacture_year ? safeNum(formData.manufacture_year, new Date().getFullYear()) : null,
           seat_count: formData.seat_count ? Math.max(1, safeNum(formData.seat_count, 5)) : null,
           current_mileage: safeNum(formData.current_mileage, 0),
@@ -204,10 +220,14 @@ export default function NewVehicleForm({ categories, owners }: Props) {
 
       if (res.vehicleId && queuedDocs.length > 0) {
         const count = queuedDocs.length
+        const docController = new AbortController()
+        uploadAbortRef.current = docController
         const uploadSummary = await uploadQueuedEntityDocuments({
           entityType: 'vehicle',
           entityId: res.vehicleId,
           queuedDocs,
+          signal: docController.signal,
+          onBatchProgress: setDocUploadProgress,
           fallbackExpiries: {
             insurance: formData.insurance_expiry,
             revenue_license: formData.revenue_license_expiry,
@@ -216,6 +236,7 @@ export default function NewVehicleForm({ categories, owners }: Props) {
         })
         revokeQueuedDocumentPreviews(queuedDocs)
         setQueuedDocs([])
+        setDocUploadProgress(null)
         reportBatchDocumentUploadToast('Vehicle registered', count, uploadSummary)
       } else if (queuedMedia.length === 0) {
         toast.success('Vehicle registered successfully.')
@@ -223,15 +244,21 @@ export default function NewVehicleForm({ categories, owners }: Props) {
 
       if (res.vehicleId && queuedMedia.length > 0) {
         const mediaCount = queuedMedia.length
+        const mediaController = new AbortController()
+        uploadAbortRef.current = mediaController
         const mediaSummary = await uploadQueuedVehicleMediaBatch({
           vehicleId: res.vehicleId,
           queuedMedia,
+          signal: mediaController.signal,
+          onBatchProgress: setMediaUploadProgress,
         })
         revokeQueuedVehicleMediaPreviews(queuedMedia)
         setQueuedMedia([])
+        setMediaUploadProgress(null)
         reportBatchVehicleMediaToast('Vehicle registered', mediaCount, mediaSummary)
       }
 
+      uploadAbortRef.current = null
       router.refresh()
       if (res.vehicleId) {
         router.push(`/dashboard/vehicles/${res.vehicleId}`)
@@ -503,6 +530,8 @@ export default function NewVehicleForm({ categories, owners }: Props) {
               emission_test: formData.emission_test_expiry,
             }}
             showProviderField
+            uploadProgress={docUploadProgress}
+            onCancelUpload={() => uploadAbortRef.current?.abort()}
           />
         </div>
 
@@ -552,8 +581,17 @@ export default function NewVehicleForm({ categories, owners }: Props) {
             queuedMedia={queuedMedia}
             onChange={setQueuedMedia}
             entityFolderPreview={formData.registration_number || formData.vehicle_name || 'Registration_No'}
+            uploadProgress={mediaUploadProgress}
+            onCancelUpload={() => uploadAbortRef.current?.abort()}
           />
         </div>
+
+        {(mediaUploadProgress || docUploadProgress) && (
+          <UploadProgressPanel
+            progress={mediaUploadProgress || docUploadProgress}
+            onCancel={() => uploadAbortRef.current?.abort()}
+          />
+        )}
 
         {/* Submit Button */}
         <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex justify-end gap-3">

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import type { OwnershipMode } from '../../vehicle-actions'
@@ -29,11 +29,68 @@ import {
   type QueuedVehicleMediaItem,
 } from '@/lib/fleet/vehicle-media-client'
 import type { VehicleMediaRecord } from '@/lib/fleet/vehicle-media-types'
+import { UploadProgressPanel } from '@/components/shared/upload-progress-panel'
+import type { BatchUploadProgressState } from '@/lib/api/upload-with-progress'
+
+interface VehicleOwnerOption {
+  id: string
+  full_name?: string | null
+  owner_number?: string | null
+  mobile?: string | null
+  monthly_km_quota?: number | null
+  owner_excess_km_rate?: number | null
+  flat_rate_per_day?: number | null
+  [key: string]: unknown
+}
+
+interface EditableVehicleRecord {
+  id: string
+  vehicle_code?: string | null
+  vehicle_owner_id?: string | null
+  vehicle_name?: string | null
+  brand?: string | null
+  model?: string | null
+  manufacture_year?: number | null
+  category_id?: string | null
+  registration_number?: string | null
+  chassis_number?: string | null
+  engine_number?: string | null
+  transmission?: string | null
+  fuel_type?: string | null
+  seat_count?: number | null
+  colour?: string | null
+  current_mileage?: number | null
+  daily_rate?: number | null
+  weekly_rate?: number | null
+  monthly_rate?: number | null
+  refundable_deposit?: number | null
+  allowed_km_per_day?: number | null
+  extra_km_charge?: number | null
+  owner_daily_rate_self?: number | null
+  owner_flat_rate_per_day?: number | null
+  owner_monthly_rate_self?: number | null
+  owner_daily_rate_with_driver?: number | null
+  owner_monthly_rate_with_driver?: number | null
+  selling_daily_rate_with_driver?: number | null
+  selling_monthly_rate_with_driver?: number | null
+  driver_bata_per_day?: number | null
+  monthly_km_quota?: number | null
+  owner_excess_km_rate?: number | null
+  service_interval_km?: number | null
+  insurance_expiry?: string | null
+  revenue_license_expiry?: string | null
+  emission_test_expiry?: string | null
+  gps_installed?: boolean | null
+  tracker_id?: string | null
+  status?: string | null
+  description?: string | null
+  notes?: string | null
+}
 
 interface Props {
-  vehicle: any
+  vehicle: EditableVehicleRecord
   categories: { id: string; name: string }[]
-  owners: any[]
+  owners: VehicleOwnerOption[]
   existingDocuments?: ExistingEntityDocumentSummary[]
   existingMedia?: VehicleMediaRecord[]
 }
@@ -44,6 +101,9 @@ export default function EditVehicleForm({ vehicle, categories, owners, existingD
   const [error, setError] = useState<string | null>(null)
   const [queuedDocs, setQueuedDocs] = useState<QueuedEntityDocument[]>([])
   const [queuedMedia, setQueuedMedia] = useState<QueuedVehicleMediaItem[]>([])
+  const [docUploadProgress, setDocUploadProgress] = useState<BatchUploadProgressState | null>(null)
+  const [mediaUploadProgress, setMediaUploadProgress] = useState<BatchUploadProgressState | null>(null)
+  const uploadAbortRef = useRef<AbortController | null>(null)
 
   const initialMode: OwnershipMode = vehicle.vehicle_owner_id ? 'existing' : 'company'
   const [ownershipMode, setOwnershipMode] = useState<OwnershipMode>(initialMode)
@@ -109,7 +169,7 @@ export default function EditVehicleForm({ vehicle, categories, owners, existingD
     }
   }
 
-  const handleExistingOwnerChange = (ownerId: string, ownerObj?: any) => {
+  const handleExistingOwnerChange = (ownerId: string, ownerObj?: VehicleOwnerOption) => {
     setExistingOwnerId(ownerId)
     if (ownerObj) {
       setFormData((prev) => ({
@@ -143,7 +203,7 @@ export default function EditVehicleForm({ vehicle, categories, owners, existingD
         action: 'update',
         id: vehicle.id,
         vehicle: {
-          ...(formData as any),
+          ...formData,
           ownership_type: ownershipMode === 'company' ? 'company' : 'owner_leased',
           vehicle_owner_id: ownershipMode === 'existing' ? existingOwnerId : null,
         },
@@ -183,10 +243,14 @@ export default function EditVehicleForm({ vehicle, categories, owners, existingD
 
       if (queuedDocs.length > 0) {
         const count = queuedDocs.length
+        const docController = new AbortController()
+        uploadAbortRef.current = docController
         const uploadSummary = await uploadQueuedEntityDocuments({
           entityType: 'vehicle',
           entityId: vehicle.id,
           queuedDocs,
+          signal: docController.signal,
+          onBatchProgress: setDocUploadProgress,
           fallbackExpiries: {
             insurance: formData.insurance_expiry,
             revenue_license: formData.revenue_license_expiry,
@@ -195,6 +259,7 @@ export default function EditVehicleForm({ vehicle, categories, owners, existingD
         })
         revokeQueuedDocumentPreviews(queuedDocs)
         setQueuedDocs([])
+        setDocUploadProgress(null)
         reportBatchDocumentUploadToast('Vehicle updated', count, uploadSummary)
       } else if (queuedMedia.length === 0) {
         toast.success('Vehicle updated successfully.')
@@ -202,15 +267,21 @@ export default function EditVehicleForm({ vehicle, categories, owners, existingD
 
       if (queuedMedia.length > 0) {
         const mediaCount = queuedMedia.length
+        const mediaController = new AbortController()
+        uploadAbortRef.current = mediaController
         const mediaSummary = await uploadQueuedVehicleMediaBatch({
           vehicleId: vehicle.id,
           queuedMedia,
+          signal: mediaController.signal,
+          onBatchProgress: setMediaUploadProgress,
         })
         revokeQueuedVehicleMediaPreviews(queuedMedia)
         setQueuedMedia([])
+        setMediaUploadProgress(null)
         reportBatchVehicleMediaToast('Vehicle updated', mediaCount, mediaSummary)
       }
 
+      uploadAbortRef.current = null
       router.push(`/dashboard/vehicles/${vehicle.id}`)
       router.refresh()
     } catch (err: unknown) {
@@ -509,6 +580,8 @@ export default function EditVehicleForm({ vehicle, categories, owners, existingD
               emission_test: formData.emission_test_expiry,
             }}
             showProviderField
+            uploadProgress={docUploadProgress}
+            onCancelUpload={() => uploadAbortRef.current?.abort()}
           />
         </div>
 
@@ -559,8 +632,17 @@ export default function EditVehicleForm({ vehicle, categories, owners, existingD
             onChange={setQueuedMedia}
             existingMedia={existingMedia}
             entityFolderPreview={formData.registration_number || vehicle.vehicle_code || formData.vehicle_name}
+            uploadProgress={mediaUploadProgress}
+            onCancelUpload={() => uploadAbortRef.current?.abort()}
           />
         </div>
+
+        {(mediaUploadProgress || docUploadProgress) && (
+          <UploadProgressPanel
+            progress={mediaUploadProgress || docUploadProgress}
+            onCancel={() => uploadAbortRef.current?.abort()}
+          />
+        )}
 
         <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex justify-end gap-3">
           <Link

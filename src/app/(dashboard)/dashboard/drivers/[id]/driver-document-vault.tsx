@@ -1,7 +1,14 @@
 'use client'
 
-import { useState } from 'react'
-import { uploadDriverDocument, deleteDriverDocument } from '../driver-actions'
+import { useRef, useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { deleteDriverDocument } from '../driver-actions'
+import {
+  buildSingleFileBatchProgress,
+  uploadFormDataWithProgress,
+  type BatchUploadProgressState,
+} from '@/lib/api/upload-with-progress'
+import { UploadProgressPanel } from '@/components/shared/upload-progress-panel'
 import { Upload, FileText, Trash2, ExternalLink, Shield } from 'lucide-react'
 
 interface DocumentItem {
@@ -20,11 +27,14 @@ interface Props {
 }
 
 export default function DriverDocumentVault({ driverId, documents, canEdit }: Props) {
+  const router = useRouter()
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [documentType, setDocumentType] = useState('driving_license_front')
   const [expiryDate, setExpiryDate] = useState('')
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
+  const [uploadProgress, setUploadProgress] = useState<BatchUploadProgressState | null>(null)
+  const uploadAbortRef = useRef<AbortController | null>(null)
 
   const handleUpload = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -32,23 +42,52 @@ export default function DriverDocumentVault({ driverId, documents, canEdit }: Pr
 
     setUploading(true)
     setError(null)
+    const controller = new AbortController()
+    uploadAbortRef.current = controller
+    setUploadProgress(
+      buildSingleFileBatchProgress(
+        selectedFile,
+        { loadedBytes: 0, totalBytes: selectedFile.size, percent: 0, phase: 'uploading' },
+        'Driver pCloud'
+      )
+    )
 
     const formData = new FormData()
-    formData.append('driver_id', driverId)
+    formData.append('entityType', 'driver')
+    formData.append('entityId', driverId)
     formData.append('document_type', documentType)
-    formData.append('expiry_date', expiryDate)
+    if (expiryDate) formData.append('expiry_date', expiryDate)
     formData.append('file', selectedFile)
 
-    const res = await uploadDriverDocument(formData)
-    if (!res.success) {
-      setError(res.error || 'Document upload failed.')
+    const xhrRes = await uploadFormDataWithProgress('/api/documents', formData, {
+      method: 'POST',
+      signal: controller.signal,
+      hasCloudSync: true,
+      onProgress: (evt) => {
+        setUploadProgress(buildSingleFileBatchProgress(selectedFile, evt, 'Driver pCloud'))
+      },
+    })
+    uploadAbortRef.current = null
+
+    if (!xhrRes.ok) {
+      const errMsg = xhrRes.error || 'Document upload failed.'
+      setUploadProgress(
+        buildSingleFileBatchProgress(
+          selectedFile,
+          { loadedBytes: 0, totalBytes: selectedFile.size, percent: 0, phase: 'error', error: errMsg },
+          'Driver pCloud'
+        )
+      )
+      setError(errMsg)
       setUploading(false)
       return
     }
 
+    setUploadProgress(null)
     setSelectedFile(null)
     setExpiryDate('')
     setUploading(false)
+    router.refresh()
   }
 
   return (
@@ -65,6 +104,13 @@ export default function DriverDocumentVault({ driverId, documents, canEdit }: Pr
 
       {canEdit && (
         <form onSubmit={handleUpload} className="bg-slate-50 dark:bg-slate-850 p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3">
+          {uploadProgress && (
+            <UploadProgressPanel
+              progress={uploadProgress}
+              onCancel={() => uploadAbortRef.current?.abort()}
+              compact
+            />
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Document Type *</label>

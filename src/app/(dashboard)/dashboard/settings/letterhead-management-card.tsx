@@ -1,8 +1,14 @@
 'use client'
 
 import { useState } from 'react'
-import { Upload, RotateCcw, CheckCircle, AlertCircle, Image as ImageIcon, Loader2 } from 'lucide-react'
-import { apiRequestJson, apiUploadFormData } from '@/lib/api/client-fetch'
+import { Upload, RotateCcw, CheckCircle, AlertCircle, Loader2 } from 'lucide-react'
+import { apiRequestJson } from '@/lib/api/client-fetch'
+import {
+  buildSingleFileBatchProgress,
+  uploadFormDataWithProgress,
+  type BatchUploadProgressState,
+} from '@/lib/api/upload-with-progress'
+import { UploadProgressPanel } from '@/components/shared/upload-progress-panel'
 
 interface LetterheadManagementCardProps {
   currentLetterheadUrl?: string | null
@@ -12,11 +18,19 @@ export function LetterheadManagementCard({ currentLetterheadUrl }: LetterheadMan
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
+  const [uploadProgress, setUploadProgress] = useState<BatchUploadProgressState | null>(null)
   const [resetting, setResetting] = useState(false)
   const [successMsg, setSuccessMsg] = useState<string | null>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [cacheBust, setCacheBust] = useState(0)
 
-  const activeImageSrc = previewUrl || (currentLetterheadUrl ? `${currentLetterheadUrl}${currentLetterheadUrl.includes('?') ? '&' : '?'}v=${Date.now()}` : '/documents/thennakoon-tours-letterhead.png?v=20260909_seal')
+  const activeImageSrc =
+    previewUrl ||
+    (currentLetterheadUrl
+      ? cacheBust > 0
+        ? `${currentLetterheadUrl}${currentLetterheadUrl.includes('?') ? '&' : '?'}v=${cacheBust}`
+        : currentLetterheadUrl
+      : '/documents/thennakoon-tours-letterhead.png?v=20260909_seal')
   const isCustomAsset = Boolean(currentLetterheadUrl || previewUrl)
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -50,22 +64,61 @@ export function LetterheadManagementCard({ currentLetterheadUrl }: LetterheadMan
     setUploading(true)
     setErrorMsg(null)
     setSuccessMsg(null)
+    setUploadProgress(
+      buildSingleFileBatchProgress(
+        selectedFile,
+        { loadedBytes: 0, totalBytes: selectedFile.size, percent: 0, phase: 'uploading' },
+        'Letterhead'
+      )
+    )
 
     try {
       const formData = new FormData()
       formData.append('kind', 'letterhead')
       formData.append('file', selectedFile)
 
-      const res = await apiUploadFormData<{ url?: string }>('/api/settings/letterhead', formData)
+      const xhrRes = await uploadFormDataWithProgress<{ url?: string }>(
+        '/api/settings/letterhead',
+        formData,
+        {
+          method: 'POST',
+          hasCloudSync: true,
+          onProgress: (evt) => {
+            setUploadProgress(buildSingleFileBatchProgress(selectedFile, evt, 'Letterhead'))
+          },
+        }
+      )
+      const res = xhrRes.ok
+        ? { success: true as const, url: xhrRes.data?.url }
+        : { success: false as const, error: xhrRes.error || xhrRes.data?.error }
+
+      if (xhrRes.ok) {
+        setUploadProgress(null)
+      } else {
+        setUploadProgress(
+          buildSingleFileBatchProgress(
+            selectedFile,
+            {
+              loadedBytes: 0,
+              totalBytes: selectedFile.size,
+              percent: 0,
+              phase: 'error',
+              error: res.error || 'Failed to upload letterhead image.',
+            },
+            'Letterhead'
+          )
+        )
+      }
       if (!res.success) {
         setErrorMsg(res.error || 'Failed to upload letterhead image.')
       } else {
         setSuccessMsg('Letterhead updated successfully! All new PDFs and print views will now use this letterhead.')
         setSelectedFile(null)
         setPreviewUrl(null)
+        setCacheBust((v) => v + 1)
       }
-    } catch (err: any) {
-      setErrorMsg(err.message || 'An unexpected error occurred while uploading.')
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'An unexpected error occurred while uploading.')
     } finally {
       setUploading(false)
     }
@@ -88,9 +141,10 @@ export function LetterheadManagementCard({ currentLetterheadUrl }: LetterheadMan
         setSuccessMsg('Company letterhead reset to built-in default asset successfully.')
         setSelectedFile(null)
         setPreviewUrl(null)
+        setCacheBust((v) => v + 1)
       }
-    } catch (err: any) {
-      setErrorMsg(err.message || 'An unexpected error occurred while resetting.')
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'An unexpected error occurred while resetting.')
     } finally {
       setResetting(false)
     }
@@ -208,6 +262,11 @@ export function LetterheadManagementCard({ currentLetterheadUrl }: LetterheadMan
                 <span className="text-[9px] font-bold text-amber-500 bg-amber-500/10 px-1.5 py-0.5 rounded">Unsaved Draft</span>
               )}
             </div>
+            {uploadProgress && (
+              <div className="mb-3">
+                <UploadProgressPanel progress={uploadProgress} compact />
+              </div>
+            )}
             <div className="border-2 border-amber-400/30 rounded-xl overflow-hidden shadow-md bg-slate-50 dark:bg-slate-950 p-1.5">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import Image from 'next/image'
 import { ClipboardCheck, X, PlusCircle, Info, Camera, Trash2, AlertTriangle } from 'lucide-react'
 import {
@@ -9,11 +9,17 @@ import {
   InspectionPhotoItem,
   createDefaultChecklist,
 } from './inspection-checklist'
-import {
-  uploadInspectionPhotoAction,
-  type OnboardingInspectionInput,
-  type VehicleInspectionPayload,
+import type {
+  OnboardingInspectionInput,
+  VehicleInspectionPayload,
 } from '@/app/(dashboard)/dashboard/maintenance/maintenance-actions'
+import {
+  createInitialBatchProgress,
+  updateBatchItemProgress,
+  uploadFormDataWithProgress,
+  type BatchUploadProgressState,
+} from '@/lib/api/upload-with-progress'
+import { UploadProgressPanel } from '@/components/shared/upload-progress-panel'
 import { UserDeductionItemsEditor } from '@/components/bookings/user-deduction-items-editor'
 import { SearchableVehicleCombobox } from '@/components/shared/searchable-vehicle-combobox'
 import {
@@ -98,6 +104,8 @@ function NewInspectionModalInner({
   )
   const [loading, setLoading] = useState(false)
   const [uploadingPhotos, setUploadingPhotos] = useState(false)
+  const [photoUploadProgress, setPhotoUploadProgress] = useState<BatchUploadProgressState | null>(null)
+  const photoAbortRef = useRef<AbortController | null>(null)
 
   // Existing / edit mode state
   const [vehicleId, setVehicleId] = useState(
@@ -161,24 +169,91 @@ function NewInspectionModalInner({
 
   const handlePhotoUpload = async (files: FileList | null) => {
     if (!files || files.length === 0) return
+    const fileList = Array.from(files)
+    const targetId = mode === 'onboarding' ? 'onboarding' : vehicleId || 'general'
+    const batchItems = fileList.map((file, idx) => ({ id: `insp-${idx}-${file.name}`, file }))
+    let batchState = createInitialBatchProgress(batchItems, 'Inspections pCloud')
+    const controller = new AbortController()
+    photoAbortRef.current = controller
+
     setUploadingPhotos(true)
+    setPhotoUploadProgress(batchState)
+
     try {
-      const targetId = mode === 'onboarding' ? 'onboarding' : vehicleId || 'general'
       const uploaded: InspectionPhotoItem[] = []
-      for (const file of Array.from(files)) {
+      for (let i = 0; i < fileList.length; i += 1) {
+        if (controller.signal.aborted) break
+        const file = fileList[i]
+        const itemId = batchItems[i].id
+
+        batchState = updateBatchItemProgress(
+          batchState,
+          itemId,
+          { phase: 'uploading', percent: 0, loadedBytes: 0 },
+          { currentFileIndex: i + 1 }
+        )
+        setPhotoUploadProgress(batchState)
+
         const fd = new FormData()
         fd.append('file', file)
         fd.append('vehicleId', targetId)
-        const res = await uploadInspectionPhotoAction(fd)
-        if (!res.success || !res.url) {
-          throw new Error(res.error || `Failed to upload ${file.name}`)
+
+        const res = await uploadFormDataWithProgress<{ url?: string; name?: string }>(
+          '/api/inspections/upload',
+          fd,
+          {
+            method: 'POST',
+            signal: controller.signal,
+            hasCloudSync: true,
+            onProgress: (evt) => {
+              batchState = updateBatchItemProgress(
+                batchState,
+                itemId,
+                {
+                  loadedBytes: evt.loadedBytes,
+                  totalBytes: evt.totalBytes,
+                  percent: evt.percent,
+                  phase: evt.phase,
+                },
+                { currentFileIndex: i + 1 }
+              )
+              setPhotoUploadProgress(batchState)
+            },
+          }
+        )
+
+        if (!res.ok || !res.data?.url) {
+          const errMsg = res.error || `Failed to upload ${file.name}`
+          batchState = updateBatchItemProgress(
+            batchState,
+            itemId,
+            { phase: 'error', error: errMsg },
+            { currentFileIndex: i + 1 }
+          )
+          setPhotoUploadProgress(batchState)
+          throw new Error(errMsg)
         }
-        uploaded.push({ url: res.url, name: res.name })
+
+        batchState = updateBatchItemProgress(
+          batchState,
+          itemId,
+          { phase: 'done', percent: 100, loadedBytes: Math.max(file.size, 1) },
+          { currentFileIndex: i + 1 }
+        )
+        setPhotoUploadProgress(batchState)
+        uploaded.push({ url: res.data.url, name: res.data.name || file.name })
       }
-      setPhotos((prev) => [...prev, ...uploaded])
+
+      if (uploaded.length > 0) {
+        setPhotos((prev) => [...prev, ...uploaded])
+      }
+      setPhotoUploadProgress(null)
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : 'Photo upload failed.')
+      if (!controller.signal.aborted) {
+        alert(err instanceof Error ? err.message : 'Photo upload failed.')
+      }
     } finally {
+      photoAbortRef.current = null
       setUploadingPhotos(false)
     }
   }
@@ -727,6 +802,14 @@ function NewInspectionModalInner({
                 />
               </label>
             </div>
+            {photoUploadProgress && (
+              <UploadProgressPanel
+                progress={photoUploadProgress}
+                onCancel={() => photoAbortRef.current?.abort()}
+                compact
+              />
+            )}
+
             {photos.length > 0 && (
               <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
                 {photos.map((photo, idx) => (

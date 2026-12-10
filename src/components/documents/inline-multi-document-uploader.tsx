@@ -25,6 +25,8 @@ import {
   type ExistingEntityDocumentSummary,
   type QueuedEntityDocument,
 } from '@/lib/documents/inline-upload-client'
+import type { BatchUploadProgressState } from '@/lib/api/upload-with-progress'
+import { InlineItemProgressBar, UploadProgressPanel } from '@/components/shared/upload-progress-panel'
 
 interface PresetButton {
   value: string
@@ -81,6 +83,8 @@ interface InlineMultiDocumentUploaderProps {
   title?: string
   subtitle?: string
   compact?: boolean
+  uploadProgress?: BatchUploadProgressState | null
+  onCancelUpload?: () => void
 }
 
 function sanitizePreviewSegment(raw?: string): string {
@@ -99,6 +103,8 @@ export function InlineMultiDocumentUploader({
   title,
   subtitle,
   compact = false,
+  uploadProgress = null,
+  onCancelUpload,
 }: InlineMultiDocumentUploaderProps) {
   const [validationError, setValidationError] = useState<string | null>(null)
   const [isDragging, setIsDragging] = useState(false)
@@ -367,26 +373,37 @@ export function InlineMultiDocumentUploader({
       {/* Staged Queue List */}
       {queuedDocs.length > 0 && (
         <div className="space-y-2.5">
+          {uploadProgress && (
+            <UploadProgressPanel
+              progress={uploadProgress}
+              onCancel={onCancelUpload}
+              compact
+            />
+          )}
+
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
               Ready to Upload &amp; Sync ({queuedDocs.length} file{queuedDocs.length === 1 ? '' : 's'})
             </span>
             <button
               type="button"
+              disabled={Boolean(uploadProgress && uploadProgress.phase !== 'done' && uploadProgress.phase !== 'error')}
               onClick={() => {
                 for (const item of queuedDocs) {
                   if (item.previewUrl) URL.revokeObjectURL(item.previewUrl)
                 }
                 onChange([])
               }}
-              className="text-[11px] font-semibold text-rose-500 hover:underline cursor-pointer"
+              className="text-[11px] font-semibold text-rose-500 hover:underline cursor-pointer disabled:opacity-40"
             >
               Clear Queue
             </button>
           </div>
 
           <div className="space-y-2">
-            {queuedDocs.map((item) => (
+            {queuedDocs.map((item) => {
+              const itemProg = uploadProgress?.itemStates[item.localId]
+              return (
               <div
                 key={item.localId}
                 className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-start gap-3 shadow-2xs"
@@ -431,8 +448,9 @@ export function InlineMultiDocumentUploader({
                     </div>
                     <button
                       type="button"
+                      disabled={Boolean(itemProg && (itemProg.phase === 'uploading' || itemProg.phase === 'syncing_pcloud'))}
                       onClick={() => removeItem(item.localId)}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer shrink-0"
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer shrink-0 disabled:opacity-40"
                       title="Remove from upload queue"
                     >
                       <Trash2 size={14} />
@@ -494,9 +512,12 @@ export function InlineMultiDocumentUploader({
                       />
                     </div>
                   )}
+
+                  <InlineItemProgressBar item={itemProg} syncLabel="Synced to pCloud ✓" />
                 </div>
               </div>
-            ))}
+            )
+            })}
           </div>
         </div>
       )}

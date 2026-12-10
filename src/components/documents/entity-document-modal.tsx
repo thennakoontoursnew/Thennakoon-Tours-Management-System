@@ -18,7 +18,12 @@ import {
   MAX_DOCUMENT_FILE_BYTES,
   type DocumentEntityType,
 } from '@/lib/documents/document-types'
-import { apiUploadFormData } from '@/lib/api/client-fetch'
+import {
+  buildSingleFileBatchProgress,
+  uploadFormDataWithProgress,
+  type BatchUploadProgressState,
+} from '@/lib/api/upload-with-progress'
+import { UploadProgressPanel } from '@/components/shared/upload-progress-panel'
 import { toast } from '@/components/ui/app-toast'
 
 interface EntityDocumentModalProps {
@@ -79,7 +84,9 @@ export function EntityDocumentModal({
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [isDragging, setIsDragging] = useState(false)
+  const [uploadProgress, setUploadProgress] = useState<BatchUploadProgressState | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const abortControllerRef = useRef<AbortController | null>(null)
 
   if (!isOpen) return null
 
@@ -136,6 +143,10 @@ export function EntityDocumentModal({
     }
 
     setLoading(true)
+    setUploadProgress(null)
+    const controller = new AbortController()
+    abortControllerRef.current = controller
+    const syncLabel = `${meta.pcloudBase.split('/').pop() || 'Entity'} pCloud`
     try {
       const fd = new FormData()
       fd.append('entityType', entityType)
@@ -146,18 +157,54 @@ export function EntityDocumentModal({
       if (expiryDate) fd.append('expiry_date', expiryDate)
       if (provider.trim()) fd.append('provider', provider.trim())
       if (notes.trim()) fd.append('notes', notes.trim())
-      if (selectedFile) fd.append('file', selectedFile)
+      if (selectedFile) {
+        fd.append('file', selectedFile)
+        setUploadProgress(
+          buildSingleFileBatchProgress(
+            selectedFile,
+            { loadedBytes: 0, totalBytes: selectedFile.size, percent: 0, phase: 'uploading' },
+            syncLabel
+          )
+        )
+      }
 
-      const res = await apiUploadFormData('/api/documents', fd, 'POST')
-      if (!res.success) {
-        setErrorMsg(res.error || 'Failed to save document record.')
-        toast.error(res.error || 'Failed to save document record.')
+      const res = await uploadFormDataWithProgress<{ pcloudSynced?: boolean }>('/api/documents', fd, {
+        method: 'POST',
+        signal: controller.signal,
+        hasCloudSync: Boolean(selectedFile),
+        onProgress: selectedFile
+          ? (evt) => {
+              setUploadProgress(buildSingleFileBatchProgress(selectedFile, evt, syncLabel))
+            }
+          : undefined,
+      })
+
+      if (!res.ok) {
+        const errMsg = res.error || 'Failed to save document record.'
+        if (selectedFile) {
+          setUploadProgress(
+            buildSingleFileBatchProgress(
+              selectedFile,
+              {
+                loadedBytes: 0,
+                totalBytes: selectedFile.size,
+                percent: 0,
+                phase: 'error',
+                error: errMsg,
+              },
+              syncLabel
+            )
+          )
+        }
+        setErrorMsg(errMsg)
+        toast.error(errMsg)
         return
       }
 
-      if (res.warning && typeof res.warning === 'string') {
-        toast.info(res.warning)
-      } else if (res.pcloudSynced) {
+      const payload = res.data
+      if (payload?.warning && typeof payload.warning === 'string') {
+        toast.info(payload.warning)
+      } else if (payload?.pcloudSynced) {
         toast.success('Document saved & backed up to entity pCloud folder.')
       } else {
         toast.success('Document record saved.')
@@ -168,6 +215,7 @@ export function EntityDocumentModal({
       setExpiryDate('')
       setProvider('')
       setNotes('')
+      setUploadProgress(null)
       clearSelectedFile()
       onSuccess?.()
       onClose()
@@ -176,6 +224,7 @@ export function EntityDocumentModal({
       setErrorMsg(msg)
       toast.error(msg)
     } finally {
+      abortControllerRef.current = null
       setLoading(false)
     }
   }
@@ -383,6 +432,14 @@ export function EntityDocumentModal({
               className="w-full p-2.5 bg-slate-50 dark:bg-slate-850 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-white placeholder-slate-400"
             />
           </div>
+
+          {uploadProgress && (
+            <UploadProgressPanel
+              progress={uploadProgress}
+              onCancel={() => abortControllerRef.current?.abort()}
+              compact
+            />
+          )}
 
           <div className="pt-3 flex items-center justify-end gap-3 border-t border-slate-100 dark:border-slate-800">
             <button
