@@ -6,7 +6,11 @@ import {
   uploadFormDataWithProgress,
   type BatchUploadProgressState,
 } from '@/lib/api/upload-with-progress'
-import type { DocumentEntityType } from '@/lib/documents/document-types'
+import {
+  guessDocumentTypeFromFilename,
+  type DocumentEntityType,
+} from '@/lib/documents/document-types'
+export { guessDocumentTypeFromFilename }
 import { toast } from '@/components/ui/app-toast'
 
 export interface QueuedEntityDocument {
@@ -31,63 +35,6 @@ export interface ExistingEntityDocumentSummary {
   public_url?: string | null
   pcloud_path?: string | null
   created_at?: string | null
-}
-
-const VEHICLE_FILENAME_RULES: Array<{ pattern: RegExp; type: string }> = [
-  { pattern: /insur|policy|ceylinco|slic|allianz|hnb|aia/i, type: 'insurance' },
-  { pattern: /rev|licen|rl/i, type: 'revenue_license' },
-  { pattern: /emiss|eco|smoke|vet/i, type: 'emission_test' },
-  { pattern: /\bcr\b|regis|book/i, type: 'registration' },
-  { pattern: /fit/i, type: 'fitness_certificate' },
-  { pattern: /lease|finan|bank/i, type: 'lease_finance' },
-  { pattern: /water|nwsdb/i, type: 'water_bill' },
-  { pattern: /elec|ceb|leco|light/i, type: 'electricity_bill' },
-]
-
-const DRIVER_FILENAME_RULES: Array<{ pattern: RegExp; type: string }> = [
-  { pattern: /(licen|dl).*(front|f\b)|front.*(licen|dl)/i, type: 'driving_license_front' },
-  { pattern: /(licen|dl).*(back|b\b|rear)|back.*(licen|dl)/i, type: 'driving_license_back' },
-  { pattern: /licen|\bdl\b/i, type: 'driving_license_front' },
-  { pattern: /nic.*(back|b\b|rear)|back.*nic/i, type: 'nic_back' },
-  { pattern: /nic/i, type: 'nic_front' },
-  { pattern: /police|clear|grama/i, type: 'police_clearance' },
-  { pattern: /med|health|doctor/i, type: 'medical_certificate' },
-  { pattern: /photo|selfie|portrait|face|avatar/i, type: 'profile_photo' },
-  { pattern: /water|nwsdb/i, type: 'water_bill' },
-  { pattern: /elec|ceb|leco|light/i, type: 'electricity_bill' },
-  { pattern: /passport/i, type: 'passport' },
-]
-
-const OWNER_FILENAME_RULES: Array<{ pattern: RegExp; type: string }> = [
-  { pattern: /nic.*(back|b\b|rear)|back.*nic/i, type: 'nic_back' },
-  { pattern: /nic/i, type: 'nic_front' },
-  { pattern: /passport/i, type: 'passport' },
-  { pattern: /water|nwsdb/i, type: 'water_bill' },
-  { pattern: /elec|ceb|leco|light/i, type: 'electricity_bill' },
-  { pattern: /\bbr\b|business|comp.*reg/i, type: 'company_registration' },
-  { pattern: /auth|consent|power/i, type: 'authorization_letter' },
-  { pattern: /agree|contract|signed/i, type: 'owner_agreement_copy' },
-  { pattern: /\bcr\b|regis/i, type: 'registration' },
-]
-
-export function guessDocumentTypeFromFilename(
-  entityType: DocumentEntityType,
-  filename: string,
-  fallbackType = 'other'
-): string {
-  const rules =
-    entityType === 'vehicle'
-      ? VEHICLE_FILENAME_RULES
-      : entityType === 'driver'
-      ? DRIVER_FILENAME_RULES
-      : OWNER_FILENAME_RULES
-
-  for (const rule of rules) {
-    if (rule.pattern.test(filename)) {
-      return rule.type
-    }
-  }
-  return fallbackType
 }
 
 export function revokeQueuedDocumentPreviews(docs: QueuedEntityDocument[]): void {

@@ -310,6 +310,7 @@ export default function EditDriverForm({ driver, existingDocuments = [] }: Props
 
           <InlineMultiDocumentUploader
             entityType="driver"
+            entityId={driver.id}
             queuedDocs={queuedDocs}
             onChange={setQueuedDocs}
             existingDocuments={existingDocuments}

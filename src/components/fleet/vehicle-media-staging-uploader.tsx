@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { useRouter } from 'next/navigation'
 import {
   AlertTriangle,
   Camera,
@@ -8,6 +9,7 @@ import {
   Film,
   Image as ImageIcon,
   Plus,
+  RefreshCw,
   Trash2,
   Upload,
 } from 'lucide-react'
@@ -28,16 +30,20 @@ import {
 import type { QueuedVehicleMediaItem } from '@/lib/fleet/vehicle-media-client'
 import type { BatchUploadProgressState } from '@/lib/api/upload-with-progress'
 import { InlineItemProgressBar, UploadProgressPanel } from '@/components/shared/upload-progress-panel'
+import { apiRequestJson } from '@/lib/api/client-fetch'
+import { toast } from '@/components/ui/app-toast'
 
 interface VehicleMediaStagingUploaderProps {
   queuedMedia: QueuedVehicleMediaItem[]
   onChange: React.Dispatch<React.SetStateAction<QueuedVehicleMediaItem[]>>
+  vehicleId?: string
   entityFolderPreview?: string | null
   existingMedia?: VehicleMediaRecord[]
   compact?: boolean
   defaultCategory?: VehicleMediaCategory
   uploadProgress?: BatchUploadProgressState | null
   onCancelUpload?: () => void
+  onSyncedMedia?: (records: VehicleMediaRecord[]) => void
 }
 
 function formatFileSize(bytes?: number | null): string {
@@ -50,16 +56,71 @@ function formatFileSize(bytes?: number | null): string {
 export function VehicleMediaStagingUploader({
   queuedMedia,
   onChange,
+  vehicleId,
   entityFolderPreview,
   existingMedia = [],
   compact = false,
   defaultCategory = 'raw_photo',
   uploadProgress = null,
   onCancelUpload,
+  onSyncedMedia,
 }: VehicleMediaStagingUploaderProps) {
+  const router = useRouter()
   const [selectedCategory, setSelectedCategory] = useState<VehicleMediaCategory>(defaultCategory)
   const [isDragging, setIsDragging] = useState(false)
   const [validationError, setValidationError] = useState<string | null>(null)
+  const [syncingPcloud, setSyncingPcloud] = useState(false)
+  const [syncedMediaAdditions, setSyncedMediaAdditions] = useState<VehicleMediaRecord[]>([])
+
+  const combinedExistingMedia =
+    syncedMediaAdditions.length > 0
+      ? [
+          ...syncedMediaAdditions,
+          ...existingMedia.filter((m) => !syncedMediaAdditions.some((s) => s.id === m.id)),
+        ]
+      : existingMedia
+
+  const handleSyncPcloud = async () => {
+    if (!vehicleId || syncingPcloud) return
+    setSyncingPcloud(true)
+    try {
+      const res = await apiRequestJson<{
+        importedCount?: number
+        totalFound?: number
+        importedRecords?: VehicleMediaRecord[]
+      }>('/api/vehicles/media/sync', 'POST', { vehicleId })
+
+      if (!res.success) {
+        toast.error(res.error || 'Failed to scan pCloud folders.')
+        return
+      }
+
+      const importedCount = Number(res.importedCount || 0)
+      const totalFound = Number(res.totalFound || 0)
+      const newlyImported = Array.isArray(res.importedRecords) ? res.importedRecords : []
+
+      if (newlyImported.length > 0) {
+        setSyncedMediaAdditions((prev) => {
+          const seen = new Set(prev.map((p) => p.id))
+          return [...newlyImported.filter((n) => !seen.has(n.id)), ...prev]
+        })
+        onSyncedMedia?.(newlyImported)
+      }
+
+      if (importedCount > 0) {
+        toast.success(`Synced ${importedCount} new file(s) from pCloud`)
+        router.refresh()
+      } else if (totalFound > 0) {
+        toast.info(`All ${totalFound} pCloud file(s) are already in sync.`)
+      } else {
+        toast.info('Synced 0 new file(s) — pCloud vehicle media folders are empty.')
+      }
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Unexpected error scanning pCloud.')
+    } finally {
+      setSyncingPcloud(false)
+    }
+  }
 
   const batchInputRef = useRef<HTMLInputElement>(null)
   const categoryInputRef = useRef<HTMLInputElement>(null)
@@ -103,7 +164,7 @@ export function VehicleMediaStagingUploader({
       const isImg = isPhotoMediaFile(file)
 
       if (isVid && file.size > MAX_VEHICLE_VIDEO_BYTES) {
-        rejected.push(`${file.name} (video exceeds 100 MB limit)`)
+        rejected.push(`${file.name} (video exceeds 500 MB limit)`)
         continue
       }
       if (isImg && !isVid && file.size > MAX_VEHICLE_PHOTO_BYTES) {
@@ -170,12 +231,26 @@ export function VehicleMediaStagingUploader({
             <span>Vehicle Photos &amp; Videos (Direct to pCloud · Zero Supabase Quota Used)</span>
           </h4>
           <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-            Attach original photos, watermarked social photos, raw videos, and edited Reels/ads (Photos ≤ 20 MB · Videos ≤ 100 MB).
+            Attach original photos, watermarked social photos, raw videos, and edited Reels/ads (Photos ≤ 20 MB · Videos ≤ 500 MB).
           </p>
         </div>
-        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[10px] font-mono text-slate-600 dark:text-slate-300 shrink-0 max-w-full overflow-hidden">
-          <Cloud size={12} className="text-emerald-500 shrink-0" />
-          <span className="truncate">{pcloudPreviewPath}</span>
+        <div className="flex flex-wrap items-center gap-2 shrink-0 max-w-full">
+          {vehicleId && (
+            <button
+              type="button"
+              onClick={handleSyncPcloud}
+              disabled={syncingPcloud}
+              title="Scan pCloud vehicle folders and import placed files"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-sky-200 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/50 hover:bg-sky-100 dark:hover:bg-sky-900/60 text-[11px] font-bold text-sky-700 dark:text-sky-300 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw size={11} className={syncingPcloud ? 'animate-spin' : ''} />
+              <span>{syncingPcloud ? 'Syncing pCloud...' : 'Sync from pCloud'}</span>
+            </button>
+          )}
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[10px] font-mono text-slate-600 dark:text-slate-300 max-w-full overflow-hidden">
+            <Cloud size={12} className="text-emerald-500 shrink-0" />
+            <span className="truncate">{pcloudPreviewPath}</span>
+          </div>
         </div>
       </div>
 
@@ -183,7 +258,7 @@ export function VehicleMediaStagingUploader({
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         {VEHICLE_MEDIA_CATEGORIES.map((cat) => {
           const queuedCount = queuedMedia.filter((q) => q.media_category === cat.value).length
-          const existingCount = existingMedia.filter((m) => m.media_category === cat.value).length
+          const existingCount = combinedExistingMedia.filter((m) => m.media_category === cat.value).length
           const isSelected = selectedCategory === cat.value
 
           return (
@@ -419,13 +494,13 @@ export function VehicleMediaStagingUploader({
       )}
 
       {/* Existing Uploaded Media Summary (Shown on Edit Forms) */}
-      {existingMedia.length > 0 && (
+      {combinedExistingMedia.length > 0 && (
         <div className="pt-2 border-t border-slate-200/80 dark:border-slate-800 space-y-2">
           <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block">
-            Existing pCloud Media ({existingMedia.length} file{existingMedia.length === 1 ? '' : 's'})
+            Existing pCloud Media ({combinedExistingMedia.length} file{combinedExistingMedia.length === 1 ? '' : 's'})
           </span>
           <div className="flex flex-wrap gap-2">
-            {existingMedia.slice(0, 8).map((m) => {
+            {combinedExistingMedia.slice(0, 8).map((m) => {
               const cfg = VEHICLE_MEDIA_CATEGORY_MAP[m.media_category]
               const url = buildVehicleMediaStreamUrl(m.pcloud_path, {
                 fileId: m.pcloud_file_id,

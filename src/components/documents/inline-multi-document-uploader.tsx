@@ -27,6 +27,7 @@ import {
 } from '@/lib/documents/inline-upload-client'
 import type { BatchUploadProgressState } from '@/lib/api/upload-with-progress'
 import { InlineItemProgressBar, UploadProgressPanel } from '@/components/shared/upload-progress-panel'
+import { SyncPcloudDocumentsButton } from '@/components/documents/sync-pcloud-documents-button'
 
 interface PresetButton {
   value: string
@@ -74,6 +75,7 @@ const ENTITY_PCLOUD_FOLDERS: Record<'vehicle' | 'driver' | 'owner', string> = {
 
 interface InlineMultiDocumentUploaderProps {
   entityType: 'vehicle' | 'driver' | 'owner'
+  entityId?: string
   queuedDocs: QueuedEntityDocument[]
   onChange: React.Dispatch<React.SetStateAction<QueuedEntityDocument[]>>
   entityFolderPreview?: string
@@ -94,6 +96,7 @@ function sanitizePreviewSegment(raw?: string): string {
 
 export function InlineMultiDocumentUploader({
   entityType,
+  entityId,
   queuedDocs,
   onChange,
   entityFolderPreview,
@@ -523,14 +526,31 @@ export function InlineMultiDocumentUploader({
       )}
 
       {/* Existing Saved Documents (shown on Edit forms) */}
-      {existingDocuments.length > 0 && (
+      {(existingDocuments.length > 0 || Boolean(entityId)) && (
         <div className="pt-2 border-t border-slate-200/80 dark:border-slate-800 space-y-2">
-          <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block">
-            Previously Uploaded Documents ({existingDocuments.length})
-          </span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
+              Previously Uploaded Documents ({existingDocuments.length})
+            </span>
+            {entityId && (
+              <SyncPcloudDocumentsButton
+                entityType={entityType}
+                entityId={entityId}
+                compact
+              />
+            )}
+          </div>
+          {existingDocuments.length > 0 && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {existingDocuments.map((doc) => {
-              const url = doc.file_url || doc.public_url || null
+              const url =
+                doc.file_url ||
+                doc.public_url ||
+                (doc.pcloud_path
+                  ? `/api/pcloud/file?path=${encodeURIComponent(doc.pcloud_path)}${
+                      doc.file_name ? `&name=${encodeURIComponent(doc.file_name)}` : ''
+                    }`
+                  : null)
               const isImg = isImageDocument(doc.file_name || url, null)
               return (
                 <div
@@ -574,6 +594,7 @@ export function InlineMultiDocumentUploader({
               )
             })}
           </div>
+          )}
         </div>
       )}
     </div>

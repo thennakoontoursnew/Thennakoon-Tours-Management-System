@@ -18,7 +18,7 @@ export interface VehicleMediaCategoryConfig {
 }
 
 export const MAX_VEHICLE_PHOTO_BYTES = 20 * 1024 * 1024 // 20 MB
-export const MAX_VEHICLE_VIDEO_BYTES = 100 * 1024 * 1024 // 100 MB
+export const MAX_VEHICLE_VIDEO_BYTES = 500 * 1024 * 1024 // 500 MB (direct browser-to-pCloud upload)
 
 export const VEHICLE_MEDIA_CATEGORIES: VehicleMediaCategoryConfig[] = [
   {

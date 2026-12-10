@@ -8,30 +8,96 @@ import {
   UserSquare2,
   Calendar,
   FileCheck,
-  Wrench,
   AlertTriangle,
   Plus,
   MessageSquare,
-  ChevronRight,
-  Phone,
-  ShieldAlert,
+  type LucideIcon,
 } from 'lucide-react'
 import { calculateDocumentHealth } from '@/lib/fleet/fleet-service'
 import { getDocumentTypeLabel } from '@/lib/documents/document-types'
 import { DocumentFileCell } from '@/components/documents/document-file-cell'
+import { SyncPcloudDocumentsButton } from '@/components/documents/sync-pcloud-documents-button'
 import { EntityDocumentModal } from '@/components/documents/entity-document-modal'
 import { apiRequestJson } from '@/lib/api/client-fetch'
 import { toast } from '@/components/ui/app-toast'
 
+interface DriverRecord {
+  id: string
+  full_name?: string | null
+  driver_code?: string | null
+  nic?: string | null
+  mobile?: string | null
+  whatsapp?: string | null
+  license_number?: string | null
+  emergency_contact_name?: string | null
+  emergency_contact_phone?: string | null
+  date_joined?: string | null
+  license_expiry?: string | null
+  police_clearance_expiry?: string | null
+  medical_expiry?: string | null
+}
+
+interface DriverBookingSummary {
+  id: string
+  booking_number?: string | null
+  status?: string | null
+  rental_start_at: string
+  rental_end_at: string
+  customer?: { full_name?: string | null } | null
+}
+
+interface DriverAssignmentRow {
+  id: string
+  booking: DriverBookingSummary
+  vehicle?: { vehicle_name?: string | null; registration_number?: string | null } | null
+}
+
+interface DriverDocumentRow {
+  id: string
+  document_type?: string | null
+  expiry_date?: string | null
+  file_url?: string | null
+  public_url?: string | null
+  file_name?: string | null
+  pcloud_path?: string | null
+  storage_path?: string | null
+}
+
+interface DriverLeaveRow {
+  id: string
+  unavailability_type: string
+  start_at: string
+  end_at: string
+  reason?: string | null
+  status?: string | null
+}
+
+interface DriverIncidentRow {
+  id: string
+  incident_type?: string | null
+  incident_date?: string | null
+  description?: string | null
+  booking?: { booking_number?: string | null } | null
+}
+
+interface DriverNoteRow {
+  id: string
+  note_type?: string | null
+  is_important?: boolean | null
+  note?: string | null
+  created_at: string
+  author?: { full_name?: string | null } | null
+}
+
 interface DriverProfileTabsProps {
-  driver: any
-  assignments: any[]
-  currentBooking: any
-  nextBooking: any
-  documents: any[]
-  leaves: any[]
-  incidents: any[]
-  notes: any[]
+  driver: DriverRecord
+  assignments: DriverAssignmentRow[]
+  currentBooking: DriverAssignmentRow | null
+  nextBooking: DriverAssignmentRow | null
+  documents: DriverDocumentRow[]
+  leaves: DriverLeaveRow[]
+  incidents: DriverIncidentRow[]
+  notes: DriverNoteRow[]
   stats: {
     totalAssignedTrips: number
     completedTrips: number
@@ -64,7 +130,7 @@ export function DriverProfileTabs({
     'overview' | 'availability' | 'assignments' | 'documents' | 'leave' | 'incidents' | 'notes'
   >('overview')
 
-  const tabs: { id: typeof activeTab; label: string; icon: any }[] = [
+  const tabs: { id: typeof activeTab; label: string; icon: LucideIcon }[] = [
     { id: 'overview', label: 'Overview & Identity', icon: UserSquare2 },
     { id: 'availability', label: 'Availability & Calendar', icon: Calendar },
     { id: 'assignments', label: `Assignments (${assignments.length})`, icon: Calendar },
@@ -292,7 +358,7 @@ export function DriverProfileTabs({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {assignments.map((bv: any) => (
+                  {assignments.map((bv) => (
                     <tr key={bv.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-850/50">
                       <td className="py-2.5 px-3">
                         <Link href={`/dashboard/bookings/${bv.booking.id}`} className="font-mono font-bold text-amber-500 hover:underline">
@@ -349,7 +415,7 @@ export function DriverProfileTabs({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {leaves.map((l: any) => (
+                  {leaves.map((l) => (
                     <tr key={l.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-850/50">
                       <td className="py-2.5 px-3 font-bold capitalize text-slate-900 dark:text-white">
                         {l.unavailability_type.replace('_', ' ')}
@@ -376,20 +442,29 @@ export function DriverProfileTabs({
       {/* TAB 5: DOCUMENTS (Driving License, NIC, Water/Electricity Bills, Medical, Police) */}
       {activeTab === 'documents' && (
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-4 shadow-xs">
-          <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
             <h3 className="text-xs font-bold uppercase tracking-wider text-purple-500">
               Driver Compliance &amp; Utility Documents ({documents.length})
             </h3>
-            {['owner', 'manager', 'operations_staff'].includes(userRole) && (
-              <button
-                type="button"
-                onClick={() => setIsDocModalOpen(true)}
-                className="px-3 py-1 bg-purple-500 hover:bg-purple-600 text-white font-bold rounded-lg text-xs flex items-center gap-1 shadow-2xs transition-all cursor-pointer"
-              >
-                <Plus size={13} />
-                <span>Add Document</span>
-              </button>
-            )}
+            <div className="flex items-center gap-2">
+              {['owner', 'admin', 'manager', 'operations_staff', 'booking_staff', 'finance_staff'].includes(userRole) && (
+                <SyncPcloudDocumentsButton
+                  entityType="driver"
+                  entityId={driver.id}
+                  compact
+                />
+              )}
+              {['owner', 'manager', 'operations_staff'].includes(userRole) && (
+                <button
+                  type="button"
+                  onClick={() => setIsDocModalOpen(true)}
+                  className="px-3 py-1 bg-purple-500 hover:bg-purple-600 text-white font-bold rounded-lg text-xs flex items-center gap-1 shadow-2xs transition-all cursor-pointer"
+                >
+                  <Plus size={13} />
+                  <span>Add Document</span>
+                </button>
+              )}
+            </div>
           </div>
 
           {documents.length > 0 ? (
@@ -405,7 +480,7 @@ export function DriverProfileTabs({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {documents.map((doc: any) => {
+                  {documents.map((doc) => {
                     const health = calculateDocumentHealth(doc.expiry_date)
                     const label = getDocumentTypeLabel(doc.document_type || 'other')
                     return (
@@ -475,7 +550,7 @@ export function DriverProfileTabs({
           </div>
           {incidents.length > 0 ? (
             <div className="space-y-3 text-xs">
-              {incidents.map((inc: any) => (
+              {incidents.map((inc) => (
                 <div key={inc.id} className="p-4 rounded-xl bg-slate-50 dark:bg-slate-850 border border-slate-200/60 dark:border-slate-700 space-y-1.5">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
@@ -520,7 +595,7 @@ export function DriverProfileTabs({
           </div>
           {notes.length > 0 ? (
             <div className="space-y-3 text-xs">
-              {notes.map((n: any) => (
+              {notes.map((n) => (
                 <div key={n.id} className="p-4 rounded-xl bg-slate-50 dark:bg-slate-850 border border-slate-200/60 dark:border-slate-700 space-y-2">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
@@ -554,7 +629,7 @@ export function DriverProfileTabs({
         isOpen={isDocModalOpen}
         entityType="driver"
         entityId={driver.id}
-        entityLabel={driver.driver_code || driver.full_name}
+        entityLabel={driver.driver_code || driver.full_name || undefined}
         defaultDocumentType="driving_license_front"
         requireFile={true}
         onClose={() => setIsDocModalOpen(false)}

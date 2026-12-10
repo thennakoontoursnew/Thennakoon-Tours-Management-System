@@ -11,6 +11,7 @@ import {
   Image as ImageIcon,
   Maximize2,
   Plus,
+  RefreshCw,
   Trash2,
   Upload,
   X,
@@ -71,6 +72,7 @@ export function VehicleMediaHub({
   const [showUploader, setShowUploader] = useState(false)
   const [queuedMedia, setQueuedMedia] = useState<QueuedVehicleMediaItem[]>([])
   const [uploading, setUploading] = useState(false)
+  const [syncingPcloud, setSyncingPcloud] = useState(false)
   const [uploadProgress, setUploadProgress] = useState<BatchUploadProgressState | null>(null)
   const abortControllerRef = useRef<AbortController | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
@@ -108,6 +110,7 @@ export function VehicleMediaHub({
     try {
       const result = await uploadQueuedVehicleMediaBatch({
         vehicleId,
+        registrationNumber: vehicleRegNo || undefined,
         queuedMedia,
         signal: controller.signal,
         onBatchProgress: (progress) => {
@@ -136,6 +139,48 @@ export function VehicleMediaHub({
     } finally {
       abortControllerRef.current = null
       setUploading(false)
+    }
+  }
+
+  const handleSyncFromPcloud = async () => {
+    if (syncingPcloud) return
+    setSyncingPcloud(true)
+    try {
+      const res = await apiRequestJson<{
+        importedCount?: number
+        totalFound?: number
+        importedRecords?: VehicleMediaRecord[]
+      }>('/api/vehicles/media/sync', 'POST', { vehicleId })
+
+      if (!res.success) {
+        toast.error(res.error || 'Failed to scan pCloud folders.')
+        return
+      }
+
+      const importedCount = Number(res.importedCount || 0)
+      const totalFound = Number(res.totalFound || 0)
+      const newlyImported = Array.isArray(res.importedRecords) ? res.importedRecords : []
+
+      if (newlyImported.length > 0) {
+        setMediaList((prev) => {
+          const seen = new Set(prev.map((m) => m.id))
+          const uniqueNew = newlyImported.filter((m) => !seen.has(m.id))
+          return [...uniqueNew, ...prev]
+        })
+      }
+
+      if (importedCount > 0) {
+        toast.success(`Synced ${importedCount} new file(s) from pCloud`)
+        router.refresh()
+      } else if (totalFound > 0) {
+        toast.info(`All ${totalFound} pCloud file(s) are already in sync.`)
+      } else {
+        toast.info('Synced 0 new file(s) — pCloud vehicle media folders are empty.')
+      }
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Unexpected error scanning pCloud.')
+    } finally {
+      setSyncingPcloud(false)
     }
   }
 
@@ -180,14 +225,26 @@ export function VehicleMediaHub({
         </div>
 
         {canEdit && (
-          <button
-            type="button"
-            onClick={() => setShowUploader((prev) => !prev)}
-            className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs flex items-center gap-1.5 shadow-2xs transition-all cursor-pointer shrink-0"
-          >
-            {showUploader ? <X size={14} /> : <Plus size={14} />}
-            <span>{showUploader ? 'Close Uploader' : 'Upload Photos / Videos'}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleSyncFromPcloud}
+              disabled={syncingPcloud}
+              title="Scan Photos_Original, Photos_Watermarked, Videos_Raw, and Videos_Edited on pCloud"
+              className="px-3 py-2 rounded-xl border border-sky-200 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/50 hover:bg-sky-100 dark:hover:bg-sky-900/60 text-sky-700 dark:text-sky-300 font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw size={13} className={syncingPcloud ? 'animate-spin' : ''} />
+              <span>{syncingPcloud ? 'Syncing pCloud...' : 'Sync from pCloud'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowUploader((prev) => !prev)}
+              className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs flex items-center gap-1.5 shadow-2xs transition-all cursor-pointer"
+            >
+              {showUploader ? <X size={14} /> : <Plus size={14} />}
+              <span>{showUploader ? 'Close Uploader' : 'Upload Photos / Videos'}</span>
+            </button>
+          </div>
         )}
       </div>
 

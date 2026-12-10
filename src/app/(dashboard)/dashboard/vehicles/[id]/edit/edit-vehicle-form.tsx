@@ -271,6 +271,7 @@ export default function EditVehicleForm({ vehicle, categories, owners, existingD
         uploadAbortRef.current = mediaController
         const mediaSummary = await uploadQueuedVehicleMediaBatch({
           vehicleId: vehicle.id,
+          registrationNumber: formData.registration_number || vehicle.registration_number || undefined,
           queuedMedia,
           signal: mediaController.signal,
           onBatchProgress: setMediaUploadProgress,
@@ -570,6 +571,7 @@ export default function EditVehicleForm({ vehicle, categories, owners, existingD
 
           <InlineMultiDocumentUploader
             entityType="vehicle"
+            entityId={vehicle.id}
             queuedDocs={queuedDocs}
             onChange={setQueuedDocs}
             existingDocuments={existingDocuments}
@@ -628,6 +630,7 @@ export default function EditVehicleForm({ vehicle, categories, owners, existingD
             5. Vehicle Photos &amp; Promotional Videos (Direct to pCloud)
           </h3>
           <VehicleMediaStagingUploader
+            vehicleId={vehicle.id}
             queuedMedia={queuedMedia}
             onChange={setQueuedMedia}
             existingMedia={existingMedia}

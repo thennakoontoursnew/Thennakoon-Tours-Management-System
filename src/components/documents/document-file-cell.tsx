@@ -16,7 +16,13 @@ export function DocumentFileCell({
   pcloudPath,
   docLabel,
 }: DocumentFileCellProps) {
-  const cleanUrl = typeof fileUrl === 'string' && /^https?:\/\//i.test(fileUrl) ? fileUrl : null
+  const rawUrl = typeof fileUrl === 'string' ? fileUrl.trim() : ''
+  const isSafeUrl = /^(https?:\/\/|\/api\/pcloud\/file)/i.test(rawUrl)
+  const cleanUrl = isSafeUrl
+    ? rawUrl
+    : pcloudPath
+      ? `/api/pcloud/file?path=${encodeURIComponent(pcloudPath)}${fileName ? `&name=${encodeURIComponent(fileName)}` : ''}`
+      : null
   const isImg = cleanUrl ? isImageDocument(fileName || cleanUrl) : false
 
   if (!cleanUrl && !pcloudPath && !fileName) {

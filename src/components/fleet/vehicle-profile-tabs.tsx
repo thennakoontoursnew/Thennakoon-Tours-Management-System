@@ -10,46 +10,142 @@ import {
   DollarSign,
   ClipboardCheck,
   Image as ImageIcon,
-  Calculator,
   Plus,
-  ChevronRight,
-  AlertTriangle,
-  CheckCircle2,
   Lock,
   UserCheck,
   Landmark,
   Phone,
   TrendingUp,
+  type LucideIcon,
 } from 'lucide-react'
 import { calculateDocumentHealth } from '@/lib/fleet/fleet-service'
 import { getDocumentTypeLabel } from '@/lib/documents/document-types'
 import { DocumentFileCell } from '@/components/documents/document-file-cell'
+import { SyncPcloudDocumentsButton } from '@/components/documents/sync-pcloud-documents-button'
 import { VehicleMediaHub } from '@/components/fleet/vehicle-media-hub'
 import type { VehicleMediaRecord } from '@/lib/fleet/vehicle-media-types'
 
-function formatDateSafe(dateVal: any): string {
-  if (!dateVal) return 'N/A'
+function formatDateSafe(dateVal: unknown): string {
+  if (!dateVal || (typeof dateVal !== 'string' && typeof dateVal !== 'number' && !(dateVal instanceof Date))) {
+    return 'N/A'
+  }
   try {
     const d = new Date(dateVal)
     if (isNaN(d.getTime())) return 'N/A'
     return d.toLocaleDateString()
-  } catch (e) {
+  } catch {
     return 'N/A'
   }
 }
 
+interface VehicleOwnerDetail {
+  full_name?: string | null
+  owner_number?: string | null
+  company_name?: string | null
+  mobile?: string | null
+  email?: string | null
+  payment_terms?: string | null
+  revenue_share_pct?: number | string | null
+  bank_name?: string | null
+  bank_account_name?: string | null
+  bank_account_number?: string | null
+  bank_branch?: string | null
+}
+
+interface VehicleRecord {
+  id: string
+  registration_number?: string | null
+  vehicle_code?: string | null
+  vehicle_name?: string | null
+  brand?: string | null
+  model?: string | null
+  manufacture_year?: number | null
+  transmission?: string | null
+  fuel_type?: string | null
+  seat_count?: number | null
+  colour?: string | null
+  ownership_type?: string | null
+  category?: { category_name?: string | null } | null
+  owner?: VehicleOwnerDetail | null
+  owner_daily_rate_self?: number | string | null
+  daily_rate?: number | string | null
+  owner_monthly_rate_self?: number | string | null
+  monthly_rate?: number | string | null
+  owner_daily_rate_with_driver?: number | string | null
+  driver_bata_per_day?: number | string | null
+  selling_daily_rate_with_driver?: number | string | null
+  owner_monthly_rate_with_driver?: number | string | null
+  selling_monthly_rate_with_driver?: number | string | null
+  monthly_km_quota?: number | string | null
+  owner_excess_km_rate?: number | string | null
+  service_interval_km?: number | string | null
+  current_mileage?: number | string | null
+  service_due_mileage?: number | string | null
+  refundable_deposit?: number | string | null
+  allowed_km_per_day?: number | string | null
+  extra_km_charge?: number | string | null
+}
+
+interface VehicleBookingAllocationRow {
+  id: string
+  booking?: {
+    id?: string
+    booking_number?: string | null
+    status?: string | null
+    rental_start_at?: string | null
+    rental_end_at?: string | null
+    grand_total?: number | string | null
+    customer?: { full_name?: string | null } | null
+  } | null
+  driver?: { full_name?: string | null; mobile?: string | null } | null
+}
+
+interface OdometerLogRow {
+  id: string
+  source_type?: string | null
+  odometer?: number | string | null
+  recorded_at: string
+}
+
+interface VehicleDocumentRow {
+  id: string
+  document_type?: string | null
+  document_number?: string | null
+  provider?: string | null
+  expiry_date?: string | null
+  file_url?: string | null
+  file_name?: string | null
+  pcloud_path?: string | null
+}
+
+interface VehicleNoteRow {
+  id: string
+  note_type?: string | null
+  is_important?: boolean | null
+  note?: string | null
+  created_at: string
+  author?: { full_name?: string | null } | null
+}
+
+interface LegacyVehiclePhotoRow {
+  id: string
+  photo_url?: string | null
+  url?: string | null
+  caption?: string | null
+}
+
 interface VehicleProfileTabsProps {
-  vehicle: any
-  allocations: any[]
-  currentBooking: any
-  nextBooking: any
-  odometerLogs: any[]
-  documents: any[]
-  photos: any[]
+  vehicle: VehicleRecord
+  allocations: VehicleBookingAllocationRow[]
+  currentBooking: VehicleBookingAllocationRow | null
+  nextBooking: VehicleBookingAllocationRow | null
+  odometerLogs: OdometerLogRow[]
+  documents: VehicleDocumentRow[]
+  photos: LegacyVehiclePhotoRow[]
   media?: VehicleMediaRecord[]
-  maintenance: any[]
-  returnChecks: any[]
-  notes?: any[]
+  maintenance: Array<Record<string, unknown>>
+  returnChecks: Array<Record<string, unknown>>
+  notes?: VehicleNoteRow[]
   financials: {
     collectedRevenue: number
     invoicedRevenue: number
@@ -86,7 +182,7 @@ export function VehicleProfileTabs({
     'overview' | 'availability' | 'bookings' | 'documents' | 'maintenance' | 'financials' | 'inspections' | 'photos' | 'notes'
   >('overview')
 
-  const tabs: { id: typeof activeTab; label: string; icon: any }[] = [
+  const tabs: { id: typeof activeTab; label: string; icon: LucideIcon }[] = [
     { id: 'overview', label: 'Overview & Specs', icon: Car },
     { id: 'availability', label: 'Availability & Calendar', icon: Calendar },
     { id: 'bookings', label: `Bookings (${allocations.length})`, icon: Calendar },
@@ -405,7 +501,7 @@ export function VehicleProfileTabs({
 
               {odometerLogs.length > 0 ? (
                 <div className="space-y-2 text-xs">
-                  {odometerLogs.slice(0, 4).map((log: any) => (
+                  {odometerLogs.slice(0, 4).map((log) => (
                     <div key={log.id} className="flex items-center justify-between p-2.5 rounded-lg border border-slate-100 dark:border-slate-800 text-slate-600 dark:text-slate-300">
                       <div className="flex items-center gap-2">
                         <span className="px-2 py-0.5 rounded text-[9px] font-bold bg-amber-500/10 text-amber-500 uppercase">
@@ -475,17 +571,17 @@ export function VehicleProfileTabs({
                 <div className="space-y-2 text-xs">
                   <div className="flex items-center justify-between">
                     <Link
-                      href={`/dashboard/bookings/${currentBooking.booking.id}`}
+                      href={`/dashboard/bookings/${currentBooking.booking?.id || ''}`}
                       className="font-mono font-black text-amber-500 hover:underline text-sm"
                     >
-                      {currentBooking.booking.booking_number}
+                      {currentBooking.booking?.booking_number}
                     </Link>
                     <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-500 uppercase">
-                      {currentBooking.booking.status}
+                      {currentBooking.booking?.status}
                     </span>
                   </div>
                   <div className="text-slate-700 dark:text-slate-300 font-bold">
-                    Hirer: {currentBooking.booking.customer?.full_name || 'Customer'}
+                    Hirer: {currentBooking.booking?.customer?.full_name || 'Customer'}
                   </div>
                   <div className="text-slate-500">
                     Period: {formatDateSafe(currentBooking?.booking?.rental_start_at)} → {formatDateSafe(currentBooking?.booking?.rental_end_at)}
@@ -508,17 +604,17 @@ export function VehicleProfileTabs({
                 <div className="space-y-2 text-xs">
                   <div className="flex items-center justify-between">
                     <Link
-                      href={`/dashboard/bookings/${nextBooking.booking.id}`}
+                      href={`/dashboard/bookings/${nextBooking.booking?.id || ''}`}
                       className="font-mono font-black text-blue-500 hover:underline text-sm"
                     >
-                      {nextBooking.booking.booking_number}
+                      {nextBooking.booking?.booking_number}
                     </Link>
                     <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-500/10 text-blue-500 uppercase">
-                      {nextBooking.booking.status}
+                      {nextBooking.booking?.status}
                     </span>
                   </div>
                   <div className="text-slate-700 dark:text-slate-300 font-bold">
-                    Hirer: {nextBooking.booking.customer?.full_name || 'Customer'}
+                    Hirer: {nextBooking.booking?.customer?.full_name || 'Customer'}
                   </div>
                   <div className="text-slate-500">
                     Pickup: {formatDateSafe(nextBooking?.booking?.rental_start_at)}
@@ -552,7 +648,7 @@ export function VehicleProfileTabs({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {allocations.map((bv: any) => (
+                  {allocations.map((bv) => (
                     <tr key={bv.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-850/50">
                       <td className="py-2.5 px-3">
                         <Link href={`/dashboard/bookings/${bv.booking?.id}`} className="font-mono font-bold text-amber-500 hover:underline">
@@ -584,17 +680,26 @@ export function VehicleProfileTabs({
       {/* TAB 4: DOCUMENTS */}
       {activeTab === 'documents' && (
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-4 shadow-xs">
-          <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
             <h3 className="text-xs font-bold uppercase tracking-wider text-purple-500">
               Vehicle Compliance Documents
             </h3>
-            <button
-              onClick={onOpenDocumentModal}
-              className="px-3 py-1 bg-purple-500 hover:bg-purple-600 text-white font-bold rounded-lg text-xs flex items-center gap-1 shadow-2xs transition-all cursor-pointer"
-            >
-              <Plus size={13} />
-              <span>Add Document</span>
-            </button>
+            <div className="flex items-center gap-2">
+              {['owner', 'admin', 'manager', 'operations_staff', 'booking_staff', 'finance_staff'].includes(userRole) && (
+                <SyncPcloudDocumentsButton
+                  entityType="vehicle"
+                  entityId={vehicle.id}
+                  compact
+                />
+              )}
+              <button
+                onClick={onOpenDocumentModal}
+                className="px-3 py-1 bg-purple-500 hover:bg-purple-600 text-white font-bold rounded-lg text-xs flex items-center gap-1 shadow-2xs transition-all cursor-pointer"
+              >
+                <Plus size={13} />
+                <span>Add Document</span>
+              </button>
+            </div>
           </div>
 
           {documents.length > 0 ? (
@@ -611,7 +716,7 @@ export function VehicleProfileTabs({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {documents.map((doc: any) => {
+                  {documents.map((doc) => {
                     const health = calculateDocumentHealth(doc.expiry_date)
                     const docLabel = getDocumentTypeLabel(doc.document_type || 'other')
                     return (
@@ -841,7 +946,7 @@ export function VehicleProfileTabs({
           </div>
           {notes.length > 0 ? (
             <div className="space-y-3 text-xs">
-              {notes.map((n: any) => (
+              {notes.map((n) => (
                 <div
                   key={n.id}
                   className="p-4 rounded-xl bg-slate-50 dark:bg-slate-850 border border-slate-200/60 dark:border-slate-700 space-y-2"

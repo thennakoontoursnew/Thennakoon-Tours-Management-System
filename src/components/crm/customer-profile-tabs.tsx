@@ -9,30 +9,84 @@ import {
   DollarSign,
   FileCheck,
   MessageSquare,
-  ShieldAlert,
   Plus,
   Lock,
-  ChevronRight,
-  Phone,
-  Mail,
-  Building,
-  Tag,
   Clock,
+  type LucideIcon,
 } from 'lucide-react'
 import { calculateDocumentHealth } from '@/lib/fleet/fleet-service'
 import { getDocumentTypeLabel } from '@/lib/documents/document-types'
 import { DocumentFileCell } from '@/components/documents/document-file-cell'
+import { SyncPcloudDocumentsButton } from '@/components/documents/sync-pcloud-documents-button'
+
+interface CustomerTabProfile {
+  id: string
+  customer_type?: string | null
+  full_name?: string | null
+  company_name?: string | null
+  nic?: string | null
+  passport_number?: string | null
+  mobile?: string | null
+  whatsapp?: string | null
+  email?: string | null
+  nationality?: string | null
+  created_at: string
+  address_line_1?: string | null
+  address_line_2?: string | null
+  city?: string | null
+  country?: string | null
+  bank_name?: string | null
+  bank_branch?: string | null
+  account_holder_name?: string | null
+  account_number?: string | null
+  bank_swift_or_notes?: string | null
+}
+
+interface QuotationRow {
+  id: string
+  quotation_number?: string | null
+  quotation_date?: string | null
+  grand_total?: number | string | null
+  status?: string | null
+}
+
+interface BookingRow {
+  id: string
+  booking_number?: string | null
+  rental_start_at: string
+  rental_end_at: string
+  grand_total?: number | string | null
+  status?: string | null
+}
+
+interface DocumentRow {
+  id: string
+  document_type?: string | null
+  document_number?: string | null
+  expiry_date?: string | null
+  file_url?: string | null
+  file_name?: string | null
+  pcloud_path?: string | null
+}
+
+interface NoteRow {
+  id: string
+  note_type?: string | null
+  is_important?: boolean | null
+  note?: string | null
+  created_at: string
+}
 
 interface CustomerProfileTabsProps {
-  customer: any
-  quotations: any[]
-  bookings: any[]
-  agreements: any[]
-  invoices: any[]
-  payments: any[]
-  documents: any[]
-  notes: any[]
-  leads: any[]
+  customer: CustomerTabProfile
+  quotations: QuotationRow[]
+  bookings: BookingRow[]
+  agreements: Array<Record<string, unknown>>
+  invoices: Array<Record<string, unknown>>
+  payments?: Array<Record<string, unknown>>
+  documents: DocumentRow[]
+  notes: NoteRow[]
+  leads: Array<Record<string, unknown>>
   financials: {
     totalInvoiced: number
     collectedLifetimeValue: number
@@ -55,7 +109,6 @@ export function CustomerProfileTabs({
   bookings,
   agreements,
   invoices,
-  payments,
   documents,
   notes,
   leads,
@@ -69,7 +122,7 @@ export function CustomerProfileTabs({
     'overview' | 'quotations' | 'bookings' | 'agreements' | 'invoices' | 'documents' | 'notes' | 'leads'
   >('overview')
 
-  const tabs: { id: typeof activeTab; label: string; icon: any }[] = [
+  const tabs: { id: typeof activeTab; label: string; icon: LucideIcon }[] = [
     { id: 'overview', label: 'Overview & 360 View', icon: User },
     { id: 'quotations', label: `Quotations (${quotations.length})`, icon: FileText },
     { id: 'bookings', label: `Bookings (${bookings.length})`, icon: Calendar },
@@ -278,7 +331,7 @@ export function CustomerProfileTabs({
               </div>
               {notes.length > 0 ? (
                 <div className="space-y-2 text-xs">
-                  {notes.slice(0, 3).map((n: any) => (
+                  {notes.slice(0, 3).map((n) => (
                     <div key={n.id} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-850 border border-slate-200/60 dark:border-slate-700 space-y-1">
                       <div className="flex items-center justify-between">
                         <span className="px-2 py-0.5 rounded text-[9px] font-bold bg-amber-500/10 text-amber-500 uppercase">
@@ -316,7 +369,7 @@ export function CustomerProfileTabs({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {quotations.map((q: any) => (
+                  {quotations.map((q) => (
                     <tr key={q.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-850/50">
                       <td className="py-2.5 px-3">
                         <Link href={`/dashboard/quotations/${q.id}`} className="font-mono font-bold text-amber-500 hover:underline">
@@ -359,7 +412,7 @@ export function CustomerProfileTabs({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {bookings.map((b: any) => (
+                  {bookings.map((b) => (
                     <tr key={b.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-850/50">
                       <td className="py-2.5 px-3">
                         <Link href={`/dashboard/bookings/${b.id}`} className="font-mono font-bold text-amber-500 hover:underline">
@@ -389,17 +442,26 @@ export function CustomerProfileTabs({
       {/* TAB 6: DOCUMENTS */}
       {activeTab === 'documents' && (
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-4 shadow-xs">
-          <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
             <h3 className="text-xs font-bold uppercase tracking-wider text-purple-500">
               Customer Identity & Compliance Documents
             </h3>
-            <button
-              onClick={onOpenDocumentModal}
-              className="px-3 py-1 bg-purple-500 hover:bg-purple-600 text-white font-bold rounded-lg text-xs flex items-center gap-1 shadow-2xs transition-all cursor-pointer"
-            >
-              <Plus size={13} />
-              <span>Add Document</span>
-            </button>
+            <div className="flex items-center gap-2">
+              {['owner', 'admin', 'manager', 'operations_staff', 'booking_staff', 'finance_staff'].includes(userRole) && (
+                <SyncPcloudDocumentsButton
+                  entityType="customer"
+                  entityId={customer.id}
+                  compact
+                />
+              )}
+              <button
+                onClick={onOpenDocumentModal}
+                className="px-3 py-1 bg-purple-500 hover:bg-purple-600 text-white font-bold rounded-lg text-xs flex items-center gap-1 shadow-2xs transition-all cursor-pointer"
+              >
+                <Plus size={13} />
+                <span>Add Document</span>
+              </button>
+            </div>
           </div>
 
           {documents.length > 0 ? (
@@ -415,7 +477,7 @@ export function CustomerProfileTabs({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {documents.map((doc: any) => {
+                  {documents.map((doc) => {
                     const health = calculateDocumentHealth(doc.expiry_date)
                     const label = getDocumentTypeLabel(doc.document_type || 'other')
                     return (
@@ -468,7 +530,7 @@ export function CustomerProfileTabs({
 
           {notes.length > 0 ? (
             <div className="space-y-3 text-xs">
-              {notes.map((n: any) => {
+              {notes.map((n) => {
                 const isImp = Boolean(n.is_important || (typeof n.note === 'string' && n.note.startsWith('[IMPORTANT]')))
                 const badgeType = n.note_type || 'general'
                 return (

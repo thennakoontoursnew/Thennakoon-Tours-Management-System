@@ -1,5 +1,6 @@
-import { jsonErr, jsonOk, requireAuthenticatedUser } from '@/lib/api/route-helpers'
+import { jsonErr, jsonOk, parseJsonBody, requireAuthenticatedUser } from '@/lib/api/route-helpers'
 import { createAdminClient } from '@/lib/supabase/admin'
+import type { SupabaseClient } from '@supabase/supabase-js'
 import {
   isPhotoMediaFile,
   isSupportedVehicleMediaFile,
@@ -11,7 +12,12 @@ import {
   VEHICLE_MEDIA_CATEGORY_MAP,
   type VehicleMediaRecord,
 } from '@/lib/fleet/vehicle-media-types'
-import { deletePcloudFile, uploadVehicleMediaToPcloud } from '@/lib/storage/pcloud-sync'
+import {
+  deletePcloudFile,
+  resolvePcloudRootFolder,
+  tryGetPcloudPublicLink,
+  uploadVehicleMediaToPcloud,
+} from '@/lib/storage/pcloud-sync'
 import { revalidatePath } from 'next/cache'
 
 export const runtime = 'nodejs'
@@ -80,14 +86,157 @@ export async function GET(request: Request) {
   }
 }
 
+interface DirectMediaMetadataInput {
+  vehicleId?: string
+  vehicle_id?: string
+  mediaCategory?: string
+  media_category?: string
+  fileName?: string
+  file_name?: string
+  mimeType?: string | null
+  mime_type?: string | null
+  fileSize?: number | null
+  file_size?: number | null
+  pcloudFileId?: string | number | null
+  pcloud_file_id?: string | number | null
+  pcloudPath?: string | null
+  pcloud_path?: string | null
+  caption?: string | null
+}
+
+async function registerDirectUploadedMedia(params: {
+  request: Request
+  userId: string
+  supabase: SupabaseClient
+}) {
+  const parsed = await parseJsonBody(params.request)
+  if (!parsed.ok) return parsed.response
+
+  const body = parsed.body as DirectMediaMetadataInput
+  const vehicleId = String(body.vehicleId || body.vehicle_id || '').trim()
+  const rawFileName = String(body.fileName || body.file_name || '').trim()
+  const rawPcloudPath = String(body.pcloudPath || body.pcloud_path || '').trim()
+  const rawFileId = body.pcloudFileId ?? body.pcloud_file_id
+  const pcloudFileId = rawFileId !== undefined && rawFileId !== null && String(rawFileId).trim() !== ''
+    ? String(rawFileId).trim()
+    : null
+  const mimeType = (body.mimeType ?? body.mime_type ?? null) || null
+  const fileSizeRaw = body.fileSize ?? body.file_size
+  const fileSize = typeof fileSizeRaw === 'number' && Number.isFinite(fileSizeRaw) ? fileSizeRaw : null
+  const captionRaw = body.caption
+  const caption = typeof captionRaw === 'string' && captionRaw.trim().length > 0 ? captionRaw.trim() : null
+
+  if (!vehicleId) return jsonErr('Target vehicleId is required.', 400)
+  if (!rawFileName) return jsonErr('fileName is required.', 400)
+  if (!rawPcloudPath) return jsonErr('pcloudPath is required.', 400)
+
+  const rootFolder = resolvePcloudRootFolder()
+  if (
+    !rawPcloudPath.startsWith(`${rootFolder}/`) ||
+    rawPcloudPath.includes('..') ||
+    rawPcloudPath.includes('\\')
+  ) {
+    return jsonErr('Invalid pCloud path outside system root folder.', 403)
+  }
+
+  const db = process.env.SUPABASE_SERVICE_ROLE_KEY ? createAdminClient() : params.supabase
+  const { data: vehicle, error: vehErr } = await db
+    .from('vehicles')
+    .select('id, registration_number, vehicle_code, vehicle_name')
+    .eq('id', vehicleId)
+    .maybeSingle()
+
+  if (vehErr || !vehicle) {
+    return jsonErr('Target vehicle not found.', 404)
+  }
+
+  const targetCategory = resolveCategoryForMediaFile(
+    { name: rawFileName, type: mimeType },
+    normalizeVehicleMediaCategory(String(body.mediaCategory || body.media_category || 'raw_photo').trim())
+  )
+  const safeFilename = sanitizeMediaFilename(rawFileName)
+
+  // Return existing row cleanly if already registered (idempotent retries)
+  const { data: existingRows } = await db
+    .from('vehicle_media')
+    .select('*')
+    .eq('vehicle_id', vehicleId)
+
+  const duplicate = (existingRows || []).find(
+    (row) =>
+      (pcloudFileId && row.pcloud_file_id && String(row.pcloud_file_id) === pcloudFileId) ||
+      (row.pcloud_path && row.pcloud_path.toLowerCase() === rawPcloudPath.toLowerCase())
+  )
+  if (duplicate) {
+    return jsonOk({ uploaded: [duplicate as VehicleMediaRecord], errors: [] }, 200)
+  }
+
+  const publicLink = await tryGetPcloudPublicLink({
+    fileId: pcloudFileId,
+    path: rawPcloudPath,
+  }).catch(() => null)
+
+  const { data: inserted, error: insertErr } = await db
+    .from('vehicle_media')
+    .insert({
+      vehicle_id: vehicleId,
+      media_category: targetCategory,
+      file_name: safeFilename,
+      mime_type: mimeType,
+      file_size: fileSize,
+      pcloud_file_id: pcloudFileId,
+      pcloud_path: rawPcloudPath,
+      pcloud_public_link: publicLink,
+      caption,
+      uploaded_by: params.userId,
+    })
+    .select()
+    .single()
+
+  if (insertErr || !inserted) {
+    return jsonErr(`Failed to register vehicle media metadata: ${insertErr?.message || 'Insert failed'}`, 400)
+  }
+
+  const vehicleFolderLabel =
+    vehicle.registration_number || vehicle.vehicle_code || vehicle.vehicle_name || vehicle.id
+  try {
+    await params.supabase.rpc('log_audit_action_internal', {
+      p_action: 'VEHICLE_MEDIA_UPLOADED',
+      p_entity_type: 'vehicle',
+      p_entity_id: vehicleId,
+      p_description: `Uploaded ${safeFilename} directly to pCloud (${targetCategory}) for ${vehicleFolderLabel}`,
+      p_metadata: {
+        count: 1,
+        categories: [targetCategory],
+        pcloud_paths: [rawPcloudPath],
+      },
+    })
+  } catch {
+    // non-fatal
+  }
+
+  revalidatePath(`/dashboard/vehicles/${vehicleId}`)
+  revalidatePath('/dashboard/vehicles')
+
+  return jsonOk({ uploaded: [inserted as VehicleMediaRecord], errors: [] }, 201)
+}
+
 export async function POST(request: Request) {
   try {
     const auth = await requireAuthenticatedUser({ allowedRoles: WRITE_ROLES })
     if (!auth.ok) return auth.response
 
     const contentType = request.headers.get('content-type') || ''
+    if (contentType.includes('application/json')) {
+      return await registerDirectUploadedMedia({
+        request,
+        userId: auth.user.id,
+        supabase: auth.supabase,
+      })
+    }
+
     if (!contentType.includes('multipart/form-data')) {
-      return jsonErr('Multipart form data with files is required.', 400)
+      return jsonErr('Multipart form data or JSON metadata payload is required.', 400)
     }
 
     const fd = await request.formData()
@@ -146,7 +295,7 @@ export async function POST(request: Request) {
       const isPhoto = isPhotoMediaFile(file)
 
       if (isVideo && file.size > MAX_VEHICLE_VIDEO_BYTES) {
-        errors.push(`${file.name}: Video exceeds maximum 100 MB upload limit.`)
+        errors.push(`${file.name}: Video exceeds maximum 500 MB upload limit.`)
         continue
       }
       if (isPhoto && !isVideo && file.size > MAX_VEHICLE_PHOTO_BYTES) {

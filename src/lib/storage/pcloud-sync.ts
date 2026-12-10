@@ -134,6 +134,19 @@ interface CachedTokenResolution {
   baseUrl: string
 }
 
+interface PcloudMetadataEntry {
+  fileid?: number | string
+  folderid?: number | string
+  name?: string
+  path?: string
+  size?: number
+  contenttype?: string
+  isfolder?: boolean
+  created?: string
+  modified?: string
+  contents?: PcloudMetadataEntry[]
+}
+
 interface PcloudApiResponse {
   result?: number
   error?: string
@@ -146,9 +159,47 @@ interface PcloudApiResponse {
   path?: string
   link?: string
   code?: string
-  metadata?:
-    | Array<{ fileid?: number | string; name?: string; path?: string }>
-    | { folderid?: number; path?: string }
+  metadata?: PcloudMetadataEntry[] | PcloudMetadataEntry
+}
+
+export interface PcloudListedFileItem {
+  fileId: string
+  name: string
+  path: string
+  size: number
+  contentType: string | null
+  modified?: string | null
+  created?: string | null
+}
+
+export interface PcloudListedFolderItem {
+  folderId: string
+  name: string
+  path: string
+}
+
+export interface PcloudListFolderResult {
+  ok: boolean
+  exists: boolean
+  folderPath: string
+  folderId?: number
+  files: PcloudListedFileItem[]
+  folders: PcloudListedFolderItem[]
+  error?: string
+}
+
+export interface PcloudDirectUploadSession {
+  ok: true
+  uploadUrl: string
+  uploadUrlWithParams: string
+  baseUrl: string
+  region: PcloudRegion
+  mode: 'bearer' | 'auth'
+  authToken: string
+  folderId: number
+  folderPath: string
+  targetFilePath: string | null
+  safeFilename: string | null
 }
 
 const DIRECT_AUTH_TTL_MS = 12 * 60 * 60 * 1000 // 12 hours
@@ -936,7 +987,14 @@ export async function ensurePcloudFolderPath(
   folderPath: string,
   verifiedPrefixes?: Set<string>
 ): Promise<
-  | { ok: true; path: string; region: PcloudRegion; baseUrl: string }
+  | {
+      ok: true
+      path: string
+      folderId?: number
+      region: PcloudRegion
+      baseUrl: string
+      mode: 'bearer' | 'auth'
+    }
   | {
       ok: false
       reason: 'not_configured' | 'auth_failed' | 'verification_code_required' | 'folder_error'
@@ -950,16 +1008,19 @@ export async function ensurePcloudFolderPath(
   try {
     const segments = normalizeFolderSegments(folderPath)
     if (segments.length === 0) {
-      return { ok: true, path: '/', region: fallback.region, baseUrl: fallback.baseUrl }
+      return { ok: true, path: '/', folderId: 0, region: fallback.region, baseUrl: fallback.baseUrl, mode: 'auth' }
     }
 
     let currentPath = ''
     let activeRegion = fallback.region
     let activeBaseUrl = fallback.baseUrl
+    let activeMode: 'bearer' | 'auth' = 'auth'
+    let lastFolderId: number | undefined
 
     for (const seg of segments) {
       currentPath = `${currentPath}/${seg}`
-      if (verifiedPrefixes?.has(currentPath)) {
+      const isFinalSegment = currentPath === `/${segments.join('/')}`
+      if (!isFinalSegment && verifiedPrefixes?.has(currentPath)) {
         continue
       }
 
@@ -985,10 +1046,22 @@ export async function ensurePcloudFolderPath(
 
       activeRegion = res.region
       activeBaseUrl = res.baseUrl
+      activeMode = res.mode
+      const metaObj = Array.isArray(res.data.metadata) ? res.data.metadata[0] : res.data.metadata
+      if (metaObj?.folderid !== undefined) {
+        lastFolderId = Number(metaObj.folderid)
+      }
       verifiedPrefixes?.add(currentPath)
     }
 
-    return { ok: true, path: currentPath, region: activeRegion, baseUrl: activeBaseUrl }
+    return {
+      ok: true,
+      path: currentPath,
+      folderId: lastFolderId,
+      region: activeRegion,
+      baseUrl: activeBaseUrl,
+      mode: activeMode,
+    }
   } catch (err: unknown) {
     return {
       ok: false,
@@ -1477,4 +1550,185 @@ export async function deletePcloudFile(params: {
     return { ok: false, error: res.error || 'Failed to delete remote pCloud file.' }
   }
   return { ok: true }
+}
+
+export function resolvePcloudFolderTarget(folderPathOrSubfolder: string): string {
+  const rootFolder = resolveRootFolder()
+  const raw = (folderPathOrSubfolder || '').trim()
+  if (!raw) return rootFolder
+  if (raw === rootFolder || raw.startsWith(`${rootFolder}/`)) {
+    const cleanSegments = normalizeFolderSegments(raw)
+    return cleanSegments.length > 0 ? `/${cleanSegments.join('/')}` : rootFolder
+  }
+  const subSegments = normalizeFolderSegments(raw)
+  return subSegments.length > 0 ? `${rootFolder}/${subSegments.join('/')}` : rootFolder
+}
+
+export function sanitizePcloudFilename(filename: string): string {
+  return sanitizeFilename(filename)
+}
+
+export function buildEntityPcloudBaseFolder(params: {
+  entityType: 'customer' | 'owner' | 'vehicle' | 'driver'
+  entityFolderLabel?: string | null
+}): string {
+  const topFolder = ENTITY_ROOT_FOLDER_MAP[params.entityType] || 'Documents'
+  const entitySegment = sanitizeEntitySegment(params.entityFolderLabel, params.entityType)
+  return `${resolveRootFolder()}/${topFolder}/${entitySegment}`
+}
+
+/**
+ * Ensures the target pCloud folder hierarchy exists and returns direct upload session details
+ * so the browser can stream large video/media files directly to pCloud (`uploadfile`) without
+ * hitting Next.js / Vercel 4.5 MB request payload limits.
+ */
+export async function createPcloudDirectUploadSession(params: {
+  subfolder: string
+  filename?: string | null
+}): Promise<PcloudDirectUploadSession | { ok: false; error: string; needsCode?: boolean }> {
+  const targetFolderPath = resolvePcloudFolderTarget(params.subfolder)
+  const folderRes = await ensurePcloudFolderPath(targetFolderPath)
+  if (!folderRes.ok) {
+    return {
+      ok: false,
+      needsCode: folderRes.needsCode,
+      error: folderRes.error,
+    }
+  }
+
+  let folderId = folderRes.folderId
+  if (folderId === undefined || !Number.isFinite(folderId)) {
+    const infoRes = await callPcloudJson('/listfolder', {
+      path: folderRes.path,
+      nofiles: '1',
+    })
+    if (infoRes.ok) {
+      const metaObj = Array.isArray(infoRes.data.metadata)
+        ? infoRes.data.metadata[0]
+        : infoRes.data.metadata
+      if (metaObj?.folderid !== undefined) {
+        folderId = Number(metaObj.folderid)
+      }
+    }
+  }
+
+  if (folderId === undefined || !Number.isFinite(folderId)) {
+    return {
+      ok: false,
+      error: `Unable to resolve pCloud folder ID for ${folderRes.path}.`,
+    }
+  }
+
+  const auth = await resolvePcloudAuth()
+  if (!auth.ok) {
+    return {
+      ok: false,
+      needsCode: auth.needsCode,
+      error: auth.error,
+    }
+  }
+
+  const activeMode = folderRes.mode || auth.mode
+  const authParamName = activeMode === 'bearer' ? 'access_token' : 'auth'
+  const uploadUrl = `${folderRes.baseUrl}/uploadfile`
+  const query = new URLSearchParams({
+    folderid: String(folderId),
+    nopartial: '1',
+    [authParamName]: auth.token,
+  })
+  const safeFilename = params.filename ? sanitizeFilename(params.filename) : null
+
+  return {
+    ok: true,
+    uploadUrl,
+    uploadUrlWithParams: `${uploadUrl}?${query.toString()}`,
+    baseUrl: folderRes.baseUrl,
+    region: folderRes.region,
+    mode: activeMode,
+    authToken: auth.token,
+    folderId,
+    folderPath: folderRes.path,
+    targetFilePath: safeFilename ? `${folderRes.path}/${safeFilename}` : null,
+    safeFilename,
+  }
+}
+
+/**
+ * Lists files and subfolders directly inside a pCloud folder (`listfolder`).
+ * Returns `exists: false` cleanly when a folder has not yet been created in pCloud.
+ */
+export async function listPcloudFolderContents(
+  folderPathOrSubfolder: string
+): Promise<PcloudListFolderResult> {
+  const resolvedPath = resolvePcloudFolderTarget(folderPathOrSubfolder)
+  const res = await callPcloudJson('/listfolder', {
+    path: resolvedPath,
+    nofiles: '0',
+  })
+
+  if (!res.ok) {
+    if (/does not exist|not found|2005/i.test(res.error || '')) {
+      return {
+        ok: true,
+        exists: false,
+        folderPath: resolvedPath,
+        files: [],
+        folders: [],
+      }
+    }
+    return {
+      ok: false,
+      exists: false,
+      folderPath: resolvedPath,
+      files: [],
+      folders: [],
+      error: res.error,
+    }
+  }
+
+  const meta = Array.isArray(res.data.metadata) ? res.data.metadata[0] : res.data.metadata
+  const contents = Array.isArray(meta?.contents) ? meta.contents : []
+  const files: PcloudListedFileItem[] = []
+  const folders: PcloudListedFolderItem[] = []
+
+  for (const entry of contents) {
+    const name = typeof entry.name === 'string' ? entry.name : ''
+    if (!name) continue
+    const itemPath =
+      typeof entry.path === 'string' && entry.path.startsWith('/')
+        ? entry.path
+        : `${resolvedPath}/${name}`
+
+    if (entry.isfolder) {
+      if (entry.folderid !== undefined) {
+        folders.push({
+          folderId: String(entry.folderid),
+          name,
+          path: itemPath,
+        })
+      }
+      continue
+    }
+
+    if (entry.fileid !== undefined) {
+      files.push({
+        fileId: String(entry.fileid),
+        name,
+        path: itemPath,
+        size: typeof entry.size === 'number' ? entry.size : 0,
+        contentType: typeof entry.contenttype === 'string' ? entry.contenttype : null,
+        modified: typeof entry.modified === 'string' ? entry.modified : null,
+        created: typeof entry.created === 'string' ? entry.created : null,
+      })
+    }
+  }
+
+  return {
+    ok: true,
+    exists: true,
+    folderPath: resolvedPath,
+    folderId: meta?.folderid !== undefined ? Number(meta.folderid) : undefined,
+    files,
+    folders,
+  }
 }

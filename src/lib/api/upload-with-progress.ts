@@ -11,12 +11,15 @@ export interface UploadWithProgressOptions {
   method?: 'POST' | 'PUT' | 'PATCH'
   onProgress?: (event: UploadProgressEvent) => void
   signal?: AbortSignal
+  /** Set false for external CORS wildcard endpoints (e.g. direct pCloud upload). Defaults to true. */
+  withCredentials?: boolean
   /** When true (default), browser->server maps 0-92%, server->pCloud wait shows 95% syncing_pcloud, completion shows 100% done. */
   hasCloudSync?: boolean
 }
 
 export interface UploadResponsePayload {
   success?: boolean
+  result?: number
   error?: string
   warning?: string
   message?: string
@@ -86,7 +89,7 @@ export function uploadFormDataWithProgress<T = Record<string, unknown>>(
   formData: FormData,
   options: UploadWithProgressOptions = {}
 ): Promise<UploadWithProgressResult<T>> {
-  const { method = 'POST', onProgress, signal, hasCloudSync = true } = options
+  const { method = 'POST', onProgress, signal, hasCloudSync = true, withCredentials = true } = options
   const fallbackTotal = estimateFormDataBytes(formData)
 
   return new Promise((resolve) => {
@@ -121,8 +124,10 @@ export function uploadFormDataWithProgress<T = Record<string, unknown>>(
     }
 
     xhr.open(method, url, true)
-    xhr.withCredentials = true
-    xhr.setRequestHeader('Accept', 'application/json')
+    xhr.withCredentials = withCredentials
+    if (withCredentials) {
+      xhr.setRequestHeader('Accept', 'application/json')
+    }
 
     xhr.upload.onprogress = (event: ProgressEvent<EventTarget>) => {
       if (settled) return
@@ -191,7 +196,8 @@ export function uploadFormDataWithProgress<T = Record<string, unknown>>(
       }
 
       const httpOk = xhr.status >= 200 && xhr.status < 300
-      const payloadSuccess = parsed?.success !== false
+      const pcloudResultOk = typeof parsed?.result !== 'number' || parsed.result === 0
+      const payloadSuccess = parsed?.success !== false && pcloudResultOk
 
       if (httpOk && payloadSuccess) {
         onProgress?.({
@@ -211,11 +217,13 @@ export function uploadFormDataWithProgress<T = Record<string, unknown>>(
       const serverError =
         (typeof parsed?.error === 'string' && parsed.error) ||
         (typeof parsed?.message === 'string' && parsed.message) ||
-        (xhr.status === 413
-          ? 'File exceeds maximum allowed upload size.'
-          : xhr.status === 0
-            ? 'Network error while uploading file.'
-            : `Upload failed with HTTP ${xhr.status}.`)
+        (typeof parsed?.result === 'number' && parsed.result !== 0
+          ? `pCloud API error (${parsed.result})`
+          : xhr.status === 413
+            ? 'File exceeds maximum allowed upload size.'
+            : xhr.status === 0
+              ? 'Network error while uploading file.'
+              : `Upload failed with HTTP ${xhr.status}.`)
 
       resolve({
         ok: false,

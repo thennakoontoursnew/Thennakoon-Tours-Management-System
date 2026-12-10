@@ -21,6 +21,7 @@ import { SignatureUploadField } from '@/components/ui/signature-upload-field'
 import { EntityDocumentModal } from '@/components/documents/entity-document-modal'
 import { DocumentFileCell } from '@/components/documents/document-file-cell'
 import { InlineMultiDocumentUploader } from '@/components/documents/inline-multi-document-uploader'
+import { SyncPcloudDocumentsButton } from '@/components/documents/sync-pcloud-documents-button'
 import { getDocumentTypeLabel } from '@/lib/documents/document-types'
 import {
   reportBatchDocumentUploadToast,
@@ -402,6 +403,7 @@ function OwnerFormModal({ isOpen, onClose, editOwner }: { isOpen: boolean; onClo
           {/* Owner Verification & Utility Documents Uploader */}
           <InlineMultiDocumentUploader
             entityType="owner"
+            entityId={editOwner?.id}
             queuedDocs={queuedDocs}
             onChange={setQueuedDocs}
             existingDocuments={editOwner?.documents || []}
@@ -731,6 +733,11 @@ export function VehicleOwnersClient({ owners }: VehicleOwnersClientProps) {
                 </p>
               </div>
               <div className="flex items-center gap-2">
+                <SyncPcloudDocumentsButton
+                  entityType="owner"
+                  entityId={docsOwner.id}
+                  compact
+                />
                 <button
                   type="button"
                   onClick={() => setShowDocUploadModal(true)}

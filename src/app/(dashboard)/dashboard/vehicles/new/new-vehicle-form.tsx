@@ -248,6 +248,7 @@ export default function NewVehicleForm({ categories, owners }: Props) {
         uploadAbortRef.current = mediaController
         const mediaSummary = await uploadQueuedVehicleMediaBatch({
           vehicleId: res.vehicleId,
+          registrationNumber: formData.registration_number || undefined,
           queuedMedia,
           signal: mediaController.signal,
           onBatchProgress: setMediaUploadProgress,
