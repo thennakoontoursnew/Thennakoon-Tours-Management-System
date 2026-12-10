@@ -16,6 +16,14 @@ import {
 } from '@/app/(dashboard)/dashboard/maintenance/maintenance-actions'
 import { UserDeductionItemsEditor } from '@/components/bookings/user-deduction-items-editor'
 import { SearchableVehicleCombobox } from '@/components/shared/searchable-vehicle-combobox'
+import {
+  SearchableBookingCombobox,
+  type SearchableBookingOption,
+} from '@/components/shared/searchable-booking-combobox'
+import {
+  SearchableAgreementCombobox,
+  type SearchableAgreementOption,
+} from '@/components/shared/searchable-agreement-combobox'
 import type { UserDamageDeductionItem } from '@/lib/bookings/return-settlement-utils'
 
 export interface ModalVehicleOption {
@@ -36,18 +44,9 @@ export interface ModalCategoryOption {
   name: string
 }
 
-export interface ModalBookingOption {
-  id: string
-  booking_number: string
-  customer?: { full_name?: string } | { full_name?: string }[] | null
-}
+export type ModalBookingOption = SearchableBookingOption
 
-export interface ModalAgreementOption {
-  id: string
-  agreement_number: string
-  booking_id?: string | null
-  customer?: { full_name?: string } | { full_name?: string }[] | null
-}
+export type ModalAgreementOption = SearchableAgreementOption
 
 export interface ModalInitialInspection {
   id: string
@@ -81,12 +80,6 @@ interface NewInspectionModalProps {
   initialInspection?: ModalInitialInspection | null
   onClose: () => void
   onSubmit: (inspectionData: InspectionModalSubmitPayload) => Promise<void>
-}
-
-function getCustomerLabel(customer?: { full_name?: string } | { full_name?: string }[] | null): string {
-  if (!customer) return ''
-  const item = Array.isArray(customer) ? customer[0] : customer
-  return item?.full_name || ''
 }
 
 function NewInspectionModalInner({
@@ -519,50 +512,43 @@ function NewInspectionModalInner({
                 </div>
               )}
 
-              {(bookings.length > 0 || agreements.length > 0) && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-                      Link User Agreement (Optional)
-                    </label>
-                    <select
-                      value={agreementId}
-                      onChange={(e) => handleAgreementSelect(e.target.value)}
-                      className="w-full p-2.5 bg-slate-50 dark:bg-slate-850 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-white"
-                    >
-                      <option value="">-- Not Linked to Agreement --</option>
-                      {agreements.map((a) => {
-                        const cName = getCustomerLabel(a.customer)
-                        return (
-                          <option key={a.id} value={a.id}>
-                            {a.agreement_number} {cName ? `• ${cName}` : ''}
-                          </option>
-                        )
-                      })}
-                    </select>
+              {(bookings.length > 0 || agreements.length > 0) && (() => {
+                const selectedVehObj = vehicles.find((v) => v.id === vehicleId) || null
+                return (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                        Link User Agreement (Optional)
+                      </label>
+                      <SearchableAgreementCombobox
+                        agreements={agreements}
+                        value={agreementId}
+                        onChange={handleAgreementSelect}
+                        vehicleId={vehicleId || undefined}
+                        vehicleRegNo={selectedVehObj?.registration_number || undefined}
+                        placeholder="Search AGR #, customer, plate, or date..."
+                        triggerPlaceholder="-- Not Linked to Agreement --"
+                        emptyOptionLabel="-- Not Linked to Agreement --"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                        Link Booking Reference (Optional)
+                      </label>
+                      <SearchableBookingCombobox
+                        bookings={bookings}
+                        value={bookingId}
+                        onChange={setBookingId}
+                        vehicleId={vehicleId || undefined}
+                        vehicleRegNo={selectedVehObj?.registration_number || undefined}
+                        placeholder="Search BK #, customer, phone, or plate..."
+                        triggerPlaceholder="-- Not Linked to Booking --"
+                        emptyOptionLabel="-- Not Linked to Booking --"
+                      />
+                    </div>
                   </div>
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-                      Link Booking Reference (Optional)
-                    </label>
-                    <select
-                      value={bookingId}
-                      onChange={(e) => setBookingId(e.target.value)}
-                      className="w-full p-2.5 bg-slate-50 dark:bg-slate-850 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-white"
-                    >
-                      <option value="">-- Not Linked to Booking --</option>
-                      {bookings.map((b) => {
-                        const cName = getCustomerLabel(b.customer)
-                        return (
-                          <option key={b.id} value={b.id}>
-                            {b.booking_number} {cName ? `• ${cName}` : ''}
-                          </option>
-                        )
-                      })}
-                    </select>
-                  </div>
-                </div>
-              )}
+                )
+              })()}
             </div>
           )}
 

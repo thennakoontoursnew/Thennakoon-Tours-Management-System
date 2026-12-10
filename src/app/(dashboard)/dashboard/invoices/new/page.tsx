@@ -60,15 +60,15 @@ export default async function NewInvoicePage({ searchParams }: PageProps) {
   // Fetch Active Bookings
   const { data: rawBookings } = await supabase
     .from('bookings')
-    .select('*, booking_vehicles(*, vehicle:vehicles(vehicle_name, registration_number))')
+    .select('*, customer:customers(id, full_name, mobile, whatsapp), booking_vehicles(*, vehicle:vehicles(vehicle_name, brand, model, registration_number))')
     .order('created_at', { ascending: false })
-    .limit(50)
+    .limit(100)
 
   let bookings = rawBookings || []
   if (params.booking_id && !bookings.some((b: any) => b.id === params.booking_id)) {
     const { data: specificBooking } = await supabase
       .from('bookings')
-      .select('*, booking_vehicles(*, vehicle:vehicles(vehicle_name, registration_number))')
+      .select('*, customer:customers(id, full_name, mobile, whatsapp), booking_vehicles(*, vehicle:vehicles(vehicle_name, brand, model, registration_number))')
       .eq('id', params.booking_id)
       .maybeSingle()
     if (specificBooking) {

@@ -43,6 +43,7 @@ export function VehicleProfileClientWrapper({
         odometerLogs={pData.odometerLogs || []}
         documents={pData.documents || []}
         photos={pData.photos || []}
+        media={pData.media || []}
         maintenance={pData.maintenance || []}
         returnChecks={pData.returnChecks || []}
         notes={pData.notes || []}

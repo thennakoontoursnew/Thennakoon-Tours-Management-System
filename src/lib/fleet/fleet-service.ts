@@ -364,6 +364,17 @@ export async function getVehicleProfileData(supabase: any, vehicleId: string) {
       if (data) photos = data
     } catch (e) {}
 
+    // 5b. Fetch pCloud Vehicle Media Gallery safely
+    let media: any[] = []
+    try {
+      const { data } = await supabase
+        .from('vehicle_media')
+        .select('*')
+        .eq('vehicle_id', vehicleId)
+        .order('created_at', { ascending: false })
+      if (data) media = data
+    } catch (e) {}
+
     // 6. Fetch Maintenance Tasks safely (live table: maintenance_tasks)
     let maintenance: any[] = []
     try {
@@ -484,6 +495,7 @@ export async function getVehicleProfileData(supabase: any, vehicleId: string) {
       odometerLogs: odoLogs || [],
       documents: documents || [],
       photos: photos || [],
+      media: media || [],
       maintenance: maintenance || [],
       fuelLogs: fuelLogs || [],
       statusHistory: statusHistory || [],

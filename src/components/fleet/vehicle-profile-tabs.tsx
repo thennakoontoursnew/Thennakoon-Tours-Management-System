@@ -24,6 +24,8 @@ import {
 import { calculateDocumentHealth } from '@/lib/fleet/fleet-service'
 import { getDocumentTypeLabel } from '@/lib/documents/document-types'
 import { DocumentFileCell } from '@/components/documents/document-file-cell'
+import { VehicleMediaHub } from '@/components/fleet/vehicle-media-hub'
+import type { VehicleMediaRecord } from '@/lib/fleet/vehicle-media-types'
 
 function formatDateSafe(dateVal: any): string {
   if (!dateVal) return 'N/A'
@@ -44,6 +46,7 @@ interface VehicleProfileTabsProps {
   odometerLogs: any[]
   documents: any[]
   photos: any[]
+  media?: VehicleMediaRecord[]
   maintenance: any[]
   returnChecks: any[]
   notes?: any[]
@@ -68,6 +71,7 @@ export function VehicleProfileTabs({
   odometerLogs,
   documents,
   photos,
+  media = [],
   maintenance,
   returnChecks,
   notes = [],
@@ -90,7 +94,7 @@ export function VehicleProfileTabs({
     { id: 'maintenance', label: `Maintenance (${maintenance.length})`, icon: Wrench },
     { id: 'financials', label: 'Financials', icon: DollarSign },
     { id: 'inspections', label: `Inspections (${returnChecks.length})`, icon: ClipboardCheck },
-    { id: 'photos', label: `Photos (${photos.length})`, icon: ImageIcon },
+    { id: 'photos', label: `Photos & Videos (${media.length + photos.length})`, icon: ImageIcon },
     { id: 'notes', label: `Notes (${notes.length})`, icon: FileText },
   ]
 
@@ -806,35 +810,15 @@ export function VehicleProfileTabs({
         </div>
       )}
 
-      {/* TAB 8: PHOTOS */}
+      {/* TAB 8: PHOTOS & VIDEOS MEDIA HUB (Direct to pCloud) */}
       {activeTab === 'photos' && (
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-4 shadow-xs">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-amber-500 border-b border-slate-100 dark:border-slate-800 pb-3">
-            Vehicle Photo Gallery
-          </h3>
-          {photos.length > 0 ? (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-              {photos.map((photo: Record<string, unknown>) => (
-                <a
-                  key={String(photo.id)}
-                  href={String(photo.photo_url || photo.url || '#')}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="block rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-850 aspect-video"
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={String(photo.photo_url || photo.url || '')}
-                    alt={String(photo.caption || 'Vehicle photo')}
-                    className="w-full h-full object-cover"
-                  />
-                </a>
-              ))}
-            </div>
-          ) : (
-            <div className="py-8 text-center text-xs text-slate-400 italic">No photos uploaded for this vehicle.</div>
-          )}
-        </div>
+        <VehicleMediaHub
+          vehicleId={vehicle.id}
+          vehicleRegNo={vehicle.registration_number || vehicle.vehicle_code || vehicle.vehicle_name}
+          initialMedia={media}
+          legacyPhotos={photos}
+          canEdit={['owner', 'admin', 'manager', 'operations_staff', 'booking_staff'].includes(userRole)}
+        />
       )}
 
       {/* TAB 9: INTERNAL VEHICLE NOTES */}

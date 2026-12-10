@@ -10,7 +10,7 @@ export default async function EditVehiclePage({ params }: PageProps) {
   const { id } = await params
   const supabase = await createClient()
 
-  const [vehicleRes, categoriesRes, ownersRes, docsRes] = await Promise.all([
+  const [vehicleRes, categoriesRes, ownersRes, docsRes, mediaRes] = await Promise.all([
     supabase.from('vehicles').select('*').eq('id', id).single(),
     supabase
       .from('vehicle_categories')
@@ -29,6 +29,11 @@ export default async function EditVehiclePage({ params }: PageProps) {
       .select('id, document_type, document_number, expiry_date, file_name, file_url, pcloud_path, created_at')
       .eq('vehicle_id', id)
       .order('created_at', { ascending: false }),
+    supabase
+      .from('vehicle_media')
+      .select('*')
+      .eq('vehicle_id', id)
+      .order('created_at', { ascending: false }),
   ])
 
   if (vehicleRes.error || !vehicleRes.data) {
@@ -41,6 +46,7 @@ export default async function EditVehiclePage({ params }: PageProps) {
       categories={categoriesRes.data || []}
       owners={ownersRes.data || []}
       existingDocuments={docsRes.data || []}
+      existingMedia={mediaRes.error ? [] : mediaRes.data || []}
     />
   )
 }

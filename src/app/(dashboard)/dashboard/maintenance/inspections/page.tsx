@@ -33,16 +33,20 @@ export default async function InspectionsPage({ searchParams }: PageProps) {
     supabase.from('vehicle_categories').select('id, name').order('name'),
     supabase
       .from('bookings')
-      .select('id, booking_number, customer:customers(full_name)')
+      .select(
+        'id, booking_number, customer_id, rental_start_at, rental_end_at, status, customer:customers(full_name, mobile, whatsapp), booking_vehicles(vehicle_id, vehicle:vehicles(id, vehicle_name, brand, model, registration_number))'
+      )
       .eq('is_archived', false)
       .order('created_at', { ascending: false })
-      .limit(50),
+      .limit(100),
     supabase
       .from('rental_agreements')
-      .select('id, agreement_number, booking_id, customer:customers(full_name)')
+      .select(
+        'id, agreement_number, booking_id, customer_id, agreement_date, rental_start_at, rental_end_at, status, vehicle_snapshot, customer:customers(full_name, mobile, whatsapp)'
+      )
       .neq('status', 'cancelled')
       .order('created_at', { ascending: false })
-      .limit(50),
+      .limit(100),
     supabase
       .from('vehicle_inspections')
       .select(

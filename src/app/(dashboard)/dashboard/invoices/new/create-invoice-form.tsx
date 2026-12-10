@@ -32,6 +32,7 @@ import { SUPPORTED_CURRENCIES, CURRENCY_SYMBOLS, DEFAULT_EXCHANGE_RATES } from '
 import { calculateRentalDuration, formatDurationBreakdownBadge } from '@/lib/utils/rental-duration'
 import { SearchableCustomerCombobox, type SearchableCustomerOption } from '@/components/shared/searchable-customer-combobox'
 import { SearchableVehicleCombobox } from '@/components/shared/searchable-vehicle-combobox'
+import { SearchableBookingCombobox } from '@/components/shared/searchable-booking-combobox'
 import QuickCustomerModal from '../../quotations/new/quick-customer-modal'
 
 interface Customer extends SearchableCustomerOption {
@@ -1124,18 +1125,14 @@ export function CreateInvoiceForm({
 
           <div>
             <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Booking Link (Optional)</label>
-            <select
+            <SearchableBookingCombobox
+              bookings={bookings}
               value={bookingId}
-              onChange={(e) => handleBookingSelect(e.target.value)}
-              className="w-full p-2.5 bg-slate-50 dark:bg-slate-850 border border-slate-200 dark:border-slate-700 rounded-xl font-semibold text-slate-900 dark:text-white"
-            >
-              <option value="">-- Direct Invoice (No Booking) --</option>
-              {bookings.map((b) => (
-                <option key={b.id} value={b.id}>
-                  Booking #{b.booking_number}
-                </option>
-              ))}
-            </select>
+              onChange={handleBookingSelect}
+              placeholder="Search booking #, customer, phone, or plate..."
+              triggerPlaceholder="-- Direct Invoice (No Booking) --"
+              emptyOptionLabel="-- Direct Invoice (No Booking) --"
+            />
           </div>
 
           <div>

@@ -55,6 +55,7 @@ export interface PcloudMirrorInput {
   filename: string
   subfolder: string
   contentType?: string
+  timeoutMs?: number
 }
 
 export interface PcloudMirrorResult {
@@ -63,6 +64,7 @@ export interface PcloudMirrorResult {
   region?: PcloudRegion
   path?: string
   fileId?: number | string
+  publicLink?: string | null
   needsCode?: boolean
   reason?:
     | 'not_configured'
@@ -140,6 +142,10 @@ interface PcloudApiResponse {
   userid?: number
   quota?: number
   usedquota?: number
+  hosts?: string[]
+  path?: string
+  link?: string
+  code?: string
   metadata?:
     | Array<{ fileid?: number | string; name?: string; path?: string }>
     | { folderid?: number; path?: string }
@@ -182,6 +188,10 @@ function resolveRootFolder(): string {
     .filter((s) => s.length > 0 && s !== '.' && s !== '..')
   if (cleanedSegments.length === 0) return '/Thennakoon_Tours_System'
   return `/${cleanedSegments.join('/')}`
+}
+
+export function resolvePcloudRootFolder(): string {
+  return resolveRootFolder()
 }
 
 function maskEmail(email: string | undefined): string | null {
@@ -691,6 +701,7 @@ async function executePcloudFetch(
   options?: {
     method?: 'GET' | 'POST'
     buildBody?: () => BodyInit
+    timeoutMs?: number
   }
 ): Promise<{ status: number; data: PcloudApiResponse | null }> {
   const query = new URLSearchParams(params)
@@ -708,7 +719,7 @@ async function executePcloudFetch(
     headers,
     body: options?.buildBody ? options.buildBody() : undefined,
     cache: 'no-store',
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    signal: AbortSignal.timeout(options?.timeoutMs || REQUEST_TIMEOUT_MS),
   })
 
   const data = (await response.json().catch(() => null)) as PcloudApiResponse | null
@@ -721,6 +732,7 @@ async function callPcloudJson(
   options?: {
     method?: 'GET' | 'POST'
     buildBody?: () => BodyInit
+    timeoutMs?: number
   }
 ): Promise<
   | {
@@ -997,6 +1009,7 @@ export async function mirrorFileToPcloud({
   filename,
   subfolder,
   contentType,
+  timeoutMs,
 }: PcloudMirrorInput): Promise<PcloudMirrorResult> {
   try {
     if (!buffer || buffer.byteLength === 0) {
@@ -1020,6 +1033,7 @@ export async function mirrorFileToPcloud({
     }
 
     const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer)
+    const uploadTimeoutMs = timeoutMs || (bytes.byteLength > 8 * 1024 * 1024 ? 120_000 : REQUEST_TIMEOUT_MS)
     const uploadRes = await callPcloudJson(
       '/uploadfile',
       {
@@ -1028,6 +1042,7 @@ export async function mirrorFileToPcloud({
       },
       {
         method: 'POST',
+        timeoutMs: uploadTimeoutMs,
         buildBody: () => {
           const fd = new FormData()
           const blob = new Blob([new Uint8Array(bytes)], {
@@ -1367,4 +1382,99 @@ export function schedulePcloudMirror(input: PcloudMirrorInput): void {
   } catch {
     void runMirror()
   }
+}
+
+export async function tryGetPcloudPublicLink(params: {
+  fileId?: number | string | null
+  path?: string | null
+}): Promise<string | null> {
+  try {
+    const query: Record<string, string> = {}
+    if (params.fileId) query.fileid = String(params.fileId)
+    else if (params.path) query.path = String(params.path)
+    else return null
+
+    const res = await callPcloudJson('/getfilepublink', query)
+    if (res.ok && typeof res.data.link === 'string' && res.data.link.startsWith('http')) {
+      return res.data.link
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Uploads vehicle photo/video media directly into:
+ * `/Thennakoon_Tours_System/Vehicles/<Registration_Number>/<CategorySubfolder>/<FileName>`
+ */
+export async function uploadVehicleMediaToPcloud(params: {
+  buffer: Buffer | Uint8Array
+  filename: string
+  vehicleFolderLabel: string
+  categorySubfolder: 'Photos_Original' | 'Photos_Watermarked' | 'Videos_Raw' | 'Videos_Edited'
+  contentType?: string
+}): Promise<PcloudMirrorResult> {
+  const vehicleSegment = sanitizeEntitySegment(params.vehicleFolderLabel, 'Vehicle')
+  const subfolder = `Vehicles/${vehicleSegment}/${params.categorySubfolder}`
+  const uploadRes = await mirrorFileToPcloud({
+    buffer: params.buffer,
+    filename: params.filename,
+    subfolder,
+    contentType: params.contentType,
+    timeoutMs: 120_000,
+  })
+  if (!uploadRes.synced) return uploadRes
+
+  const publicLink = await tryGetPcloudPublicLink({
+    fileId: uploadRes.fileId,
+    path: uploadRes.path,
+  })
+
+  return {
+    ...uploadRes,
+    publicLink,
+  }
+}
+
+export async function getPcloudFileStreamLink(params: {
+  path?: string | null
+  fileId?: string | number | null
+}): Promise<{ ok: true; streamUrl: string } | { ok: false; error: string }> {
+  const query: Record<string, string> = {}
+  if (params.path) query.path = String(params.path)
+  else if (params.fileId) query.fileid = String(params.fileId)
+  else return { ok: false, error: 'Missing pCloud path or fileId.' }
+
+  const res = await callPcloudJson('/getfilelink', query)
+  if (!res.ok) {
+    return { ok: false, error: res.error || 'Failed to resolve pCloud stream link.' }
+  }
+
+  const hosts = Array.isArray(res.data.hosts) ? res.data.hosts : []
+  const filePath = typeof res.data.path === 'string' ? res.data.path : ''
+  if (hosts.length === 0 || !filePath) {
+    return { ok: false, error: 'pCloud returned an incomplete file link payload.' }
+  }
+
+  return {
+    ok: true,
+    streamUrl: `https://${hosts[0]}${filePath.startsWith('/') ? filePath : `/${filePath}`}`,
+  }
+}
+
+export async function deletePcloudFile(params: {
+  fileId?: string | number | null
+  path?: string | null
+}): Promise<{ ok: boolean; error?: string }> {
+  const query: Record<string, string> = {}
+  if (params.fileId) query.fileid = String(params.fileId)
+  else if (params.path) query.path = String(params.path)
+  else return { ok: false, error: 'Missing pCloud file identifier.' }
+
+  const res = await callPcloudJson('/deletefile', query)
+  if (!res.ok) {
+    return { ok: false, error: res.error || 'Failed to delete remote pCloud file.' }
+  }
+  return { ok: true }
 }

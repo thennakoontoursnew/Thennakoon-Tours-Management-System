@@ -19,6 +19,13 @@ import {
   uploadQueuedEntityDocuments,
   type QueuedEntityDocument,
 } from '@/lib/documents/inline-upload-client'
+import { VehicleMediaStagingUploader } from '@/components/fleet/vehicle-media-staging-uploader'
+import {
+  reportBatchVehicleMediaToast,
+  revokeQueuedVehicleMediaPreviews,
+  uploadQueuedVehicleMediaBatch,
+  type QueuedVehicleMediaItem,
+} from '@/lib/fleet/vehicle-media-client'
 import { toast } from '@/components/ui/app-toast'
 
 interface Props {
@@ -35,6 +42,7 @@ export default function NewVehicleForm({ categories, owners }: Props) {
   const [existingOwnerId, setExistingOwnerId] = useState<string>('')
   const [newOwner, setNewOwner] = useState<InlineOwnerState>(INITIAL_INLINE_OWNER)
   const [queuedDocs, setQueuedDocs] = useState<QueuedEntityDocument[]>([])
+  const [queuedMedia, setQueuedMedia] = useState<QueuedVehicleMediaItem[]>([])
 
   const [formData, setFormData] = useState({
     vehicle_name: '',
@@ -209,8 +217,19 @@ export default function NewVehicleForm({ categories, owners }: Props) {
         revokeQueuedDocumentPreviews(queuedDocs)
         setQueuedDocs([])
         reportBatchDocumentUploadToast('Vehicle registered', count, uploadSummary)
-      } else {
+      } else if (queuedMedia.length === 0) {
         toast.success('Vehicle registered successfully.')
+      }
+
+      if (res.vehicleId && queuedMedia.length > 0) {
+        const mediaCount = queuedMedia.length
+        const mediaSummary = await uploadQueuedVehicleMediaBatch({
+          vehicleId: res.vehicleId,
+          queuedMedia,
+        })
+        revokeQueuedVehicleMediaPreviews(queuedMedia)
+        setQueuedMedia([])
+        reportBatchVehicleMediaToast('Vehicle registered', mediaCount, mediaSummary)
       }
 
       router.refresh()
@@ -522,6 +541,18 @@ export default function NewVehicleForm({ categories, owners }: Props) {
               </label>
             </div>
           </div>
+        </div>
+
+        {/* Section 5: Initial Photos & Promotional Videos (Direct to pCloud) */}
+        <div className="space-y-4">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 border-b border-slate-100 dark:border-slate-800 pb-2">
+            5. Vehicle Photos &amp; Promotional Videos (Direct to pCloud)
+          </h3>
+          <VehicleMediaStagingUploader
+            queuedMedia={queuedMedia}
+            onChange={setQueuedMedia}
+            entityFolderPreview={formData.registration_number || formData.vehicle_name || 'Registration_No'}
+          />
         </div>
 
         {/* Submit Button */}

@@ -18,6 +18,8 @@ import {
 import { recordPaymentAction } from '@/app/(dashboard)/dashboard/payments/payment-actions'
 import { downloadReceiptPdfById } from '@/lib/documents/client-document-actions'
 import { getColomboTodayString } from '@/lib/utils/colombo-date-utils'
+import { SearchableBookingCombobox } from '@/components/shared/searchable-booking-combobox'
+import { SearchableAgreementCombobox } from '@/components/shared/searchable-agreement-combobox'
 import { toast } from '@/components/ui/app-toast'
 import {
   DEFAULT_CURRENCY_RATES,
@@ -652,27 +654,18 @@ function NewPaymentModalForm({
                     Select Booking {paymentFor === 'security_deposit' ? '(Vehicle / Rental)' : ''}{' '}
                     <span className="text-rose-500">*</span>
                   </label>
-                  <select
+                  <SearchableBookingCombobox
+                    bookings={scopedBookings}
                     value={bookingId}
-                    onChange={(e) => handleSelectBooking(e.target.value)}
-                    className="w-full p-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                  >
-                    <option value="">
-                      {scopedBookings.length > 0
+                    onChange={handleSelectBooking}
+                    placeholder="Search booking #, customer name, or vehicle..."
+                    triggerPlaceholder={
+                      scopedBookings.length > 0
                         ? `-- Select Booking (${scopedBookings.length} available) --`
-                        : '-- No active bookings found for selected customer --'}
-                    </option>
-                    {scopedBookings.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.booking_number}
-                        {b.vehicle_label ? ` • ${b.vehicle_label}` : ''}
-                        {paymentFor === 'security_deposit'
-                          ? ` • Deposit: ${formatMoney(b.refundable_deposit, b.currency)}`
-                          : ` • Balance: ${formatMoney(b.balance_due, b.currency)}`}
-                        {b.customer_name && !customerId ? ` • ${b.customer_name}` : ''}
-                      </option>
-                    ))}
-                  </select>
+                        : '-- No active bookings found for selected customer --'
+                    }
+                    emptyOptionLabel="-- Clear Booking Selection --"
+                  />
                 </div>
               )}
 
@@ -703,20 +696,14 @@ function NewPaymentModalForm({
                     <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                       Rental Agreement Link
                     </label>
-                    <select
+                    <SearchableAgreementCombobox
+                      agreements={scopedAgreements}
                       value={agreementId}
-                      onChange={(e) => handleSelectAgreement(e.target.value)}
-                      className="w-full p-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                    >
-                      <option value="">-- Select Agreement ({scopedAgreements.length}) --</option>
-                      {scopedAgreements.map((agr) => (
-                        <option key={agr.id} value={agr.id}>
-                          {agr.agreement_number}
-                          {agr.vehicle_reg_no ? ` • ${agr.vehicle_reg_no}` : ''}
-                          {agr.customer_name && !customerId ? ` • ${agr.customer_name}` : ''}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={handleSelectAgreement}
+                      placeholder="Search AGR #, customer, or Reg No..."
+                      triggerPlaceholder={`-- Select Agreement (${scopedAgreements.length}) --`}
+                      emptyOptionLabel="-- Clear Agreement Selection --"
+                    />
                   </div>
                 </div>
               )}
@@ -726,20 +713,14 @@ function NewPaymentModalForm({
                   <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                     Link to Booking (Optional)
                   </label>
-                  <select
+                  <SearchableBookingCombobox
+                    bookings={scopedBookings}
                     value={bookingId}
-                    onChange={(e) => handleSelectBooking(e.target.value)}
-                    className="w-full p-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                  >
-                    <option value="">-- Optional Booking Reference --</option>
-                    {scopedBookings.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.booking_number}
-                        {b.vehicle_label ? ` • ${b.vehicle_label}` : ''}
-                        {b.customer_name && !customerId ? ` • ${b.customer_name}` : ''}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={handleSelectBooking}
+                    placeholder="Search booking #, customer name, or vehicle..."
+                    triggerPlaceholder="-- Optional Booking Reference --"
+                    emptyOptionLabel="-- Clear Booking Selection --"
+                  />
                 </div>
               )}
 

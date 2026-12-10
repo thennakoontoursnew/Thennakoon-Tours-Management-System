@@ -21,19 +21,29 @@ import {
   type ExistingEntityDocumentSummary,
   type QueuedEntityDocument,
 } from '@/lib/documents/inline-upload-client'
+import { VehicleMediaStagingUploader } from '@/components/fleet/vehicle-media-staging-uploader'
+import {
+  reportBatchVehicleMediaToast,
+  revokeQueuedVehicleMediaPreviews,
+  uploadQueuedVehicleMediaBatch,
+  type QueuedVehicleMediaItem,
+} from '@/lib/fleet/vehicle-media-client'
+import type { VehicleMediaRecord } from '@/lib/fleet/vehicle-media-types'
 
 interface Props {
   vehicle: any
   categories: { id: string; name: string }[]
   owners: any[]
   existingDocuments?: ExistingEntityDocumentSummary[]
+  existingMedia?: VehicleMediaRecord[]
 }
 
-export default function EditVehicleForm({ vehicle, categories, owners, existingDocuments = [] }: Props) {
+export default function EditVehicleForm({ vehicle, categories, owners, existingDocuments = [], existingMedia = [] }: Props) {
   const router = useRouter()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [queuedDocs, setQueuedDocs] = useState<QueuedEntityDocument[]>([])
+  const [queuedMedia, setQueuedMedia] = useState<QueuedVehicleMediaItem[]>([])
 
   const initialMode: OwnershipMode = vehicle.vehicle_owner_id ? 'existing' : 'company'
   const [ownershipMode, setOwnershipMode] = useState<OwnershipMode>(initialMode)
@@ -186,8 +196,19 @@ export default function EditVehicleForm({ vehicle, categories, owners, existingD
         revokeQueuedDocumentPreviews(queuedDocs)
         setQueuedDocs([])
         reportBatchDocumentUploadToast('Vehicle updated', count, uploadSummary)
-      } else {
+      } else if (queuedMedia.length === 0) {
         toast.success('Vehicle updated successfully.')
+      }
+
+      if (queuedMedia.length > 0) {
+        const mediaCount = queuedMedia.length
+        const mediaSummary = await uploadQueuedVehicleMediaBatch({
+          vehicleId: vehicle.id,
+          queuedMedia,
+        })
+        revokeQueuedVehicleMediaPreviews(queuedMedia)
+        setQueuedMedia([])
+        reportBatchVehicleMediaToast('Vehicle updated', mediaCount, mediaSummary)
       }
 
       router.push(`/dashboard/vehicles/${vehicle.id}`)
@@ -526,6 +547,19 @@ export default function EditVehicleForm({ vehicle, categories, owners, existingD
               </label>
             </div>
           </div>
+        </div>
+
+        {/* Section 5: Vehicle Photos & Promotional Videos (Direct to pCloud) */}
+        <div className="space-y-4">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 border-b border-slate-100 dark:border-slate-800 pb-2">
+            5. Vehicle Photos &amp; Promotional Videos (Direct to pCloud)
+          </h3>
+          <VehicleMediaStagingUploader
+            queuedMedia={queuedMedia}
+            onChange={setQueuedMedia}
+            existingMedia={existingMedia}
+            entityFolderPreview={formData.registration_number || vehicle.vehicle_code || formData.vehicle_name}
+          />
         </div>
 
         <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex justify-end gap-3">
