@@ -1,4 +1,4 @@
--- Migration: 20261211100000_edit_lock_and_approval_queue.sql
+-- Migration: 20261211093932_edit_lock_and_approval_queue.sql
 -- Purpose:
 --   1. Add `public.is_owner_user(uid)` helper matching ALL active `role = 'owner'` accounts in `public.profiles`
 --      (distinct from `public.is_primary_system_owner` which remains restricted to Senitha Anujaya for Settings).
