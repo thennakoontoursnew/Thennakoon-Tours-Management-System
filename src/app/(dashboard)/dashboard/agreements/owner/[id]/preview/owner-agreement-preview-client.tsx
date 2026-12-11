@@ -94,6 +94,9 @@ export function OwnerAgreementPreviewClient({
           safeAgreement?.id
         ),
         category: 'Agreements/Owner',
+        logDownload: true,
+        entityId: safeAgreement?.id || null,
+        referenceCode: safeAgreement?.agreement_number || vehicleRegNo,
       })
       toast.success('Owner Agreement PDF downloaded.')
     } catch (err: unknown) {

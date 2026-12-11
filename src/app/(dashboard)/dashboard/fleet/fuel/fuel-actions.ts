@@ -3,6 +3,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
+import { computeFieldDiff, recordAuditEvent } from '@/lib/audit/audit-service'
 
 export interface FuelLogPayload {
   vehicle_id: string
@@ -208,9 +209,28 @@ export async function createFuelLogAction(data: FuelLogPayload) {
     new Date(data.log_date).toISOString()
   )
 
+  await recordAuditEvent(supabase, {
+    action: 'CREATE_FUEL_LOG',
+    entityType: 'fuel',
+    entityId: log.id,
+    referenceCode: data.receipt_number || log.id.slice(0, 8).toUpperCase(),
+    description: `Logged fuel refill: ${liters}L (${data.fuel_type || 'diesel'}) @ LKR ${costPerLiter}/L = LKR ${totalCost.toLocaleString()}`,
+    newValues: {
+      vehicle_id: data.vehicle_id,
+      log_date: data.log_date,
+      fuel_type: data.fuel_type || 'diesel',
+      liters,
+      cost_per_liter: costPerLiter,
+      total_cost: totalCost,
+      odometer_reading: odoReading,
+      station_name: data.station_name || null,
+    },
+  })
+
   revalidatePath('/dashboard/fleet/fuel')
   revalidatePath('/dashboard/expenses')
   revalidatePath('/dashboard/analytics')
+  revalidatePath('/dashboard/audit-logs')
   if (data.vehicle_id) revalidatePath(`/dashboard/vehicles/${data.vehicle_id}`)
   return { success: true, log }
 }
@@ -235,7 +255,7 @@ export async function updateFuelLogAction(id: string, data: FuelLogPayload) {
   const odoReading = data.odometer_reading ? Number(data.odometer_reading) : null
   const isFullTank = data.is_full_tank !== undefined ? Boolean(data.is_full_tank) : true
 
-  const { data: existing } = await supabase.from('fuel_logs').select('expense_id').eq('id', id).single()
+  const { data: existing } = await supabase.from('fuel_logs').select('*').eq('id', id).single()
   const eff = await resolveEfficiencyForOdometer(supabase, data.vehicle_id, odoReading, liters, isFullTank, id)
 
   const { error } = await supabase
@@ -294,9 +314,31 @@ export async function updateFuelLogAction(id: string, data: FuelLogPayload) {
     new Date(data.log_date).toISOString()
   )
 
+  const fuelDiff = computeFieldDiff(existing as Record<string, unknown>, {
+    vehicle_id: data.vehicle_id,
+    log_date: data.log_date,
+    fuel_type: data.fuel_type || 'diesel',
+    liters,
+    cost_per_liter: costPerLiter,
+    total_cost: totalCost,
+    odometer_reading: odoReading,
+    station_name: data.station_name || null,
+  })
+
+  await recordAuditEvent(supabase, {
+    action: 'UPDATE_FUEL_LOG',
+    entityType: 'fuel',
+    entityId: id,
+    referenceCode: data.receipt_number || id.slice(0, 8).toUpperCase(),
+    description: `Updated fuel log (${liters}L @ LKR ${costPerLiter}/L = LKR ${totalCost.toLocaleString()})`,
+    oldValues: fuelDiff.oldValues,
+    newValues: fuelDiff.newValues,
+  })
+
   revalidatePath('/dashboard/fleet/fuel')
   revalidatePath('/dashboard/expenses')
   revalidatePath('/dashboard/analytics')
+  revalidatePath('/dashboard/audit-logs')
   if (data.vehicle_id) revalidatePath(`/dashboard/vehicles/${data.vehicle_id}`)
   return { success: true }
 }
@@ -311,7 +353,7 @@ export async function deleteFuelLogAction(id: string) {
   } = await supabase.auth.getUser()
   if (!user) return { error: 'Unauthorized' }
 
-  const { data: log } = await supabase.from('fuel_logs').select('expense_id, vehicle_id').eq('id', id).single()
+  const { data: log } = await supabase.from('fuel_logs').select('expense_id, vehicle_id, liters, total_cost, log_date').eq('id', id).single()
 
   if (log?.expense_id) {
     try {
@@ -324,9 +366,19 @@ export async function deleteFuelLogAction(id: string) {
   const { error } = await supabase.from('fuel_logs').delete().eq('id', id)
   if (error) return { error: error.message }
 
+  await recordAuditEvent(supabase, {
+    action: 'DELETE_FUEL_LOG',
+    entityType: 'fuel',
+    entityId: id,
+    referenceCode: id.slice(0, 8).toUpperCase(),
+    description: `Deleted fuel log (${log?.liters || 0}L, LKR ${Number(log?.total_cost || 0).toLocaleString()})`,
+    oldValues: (log as Record<string, unknown> | null) || null,
+  })
+
   revalidatePath('/dashboard/fleet/fuel')
   revalidatePath('/dashboard/expenses')
   revalidatePath('/dashboard/analytics')
+  revalidatePath('/dashboard/audit-logs')
   if (log?.vehicle_id) revalidatePath(`/dashboard/vehicles/${log.vehicle_id}`)
   return { success: true }
 }

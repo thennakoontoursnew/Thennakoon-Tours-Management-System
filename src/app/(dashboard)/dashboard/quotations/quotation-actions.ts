@@ -6,6 +6,7 @@ import { quotationSchema } from '@/lib/validations/sales-documents'
 import { normalizeNewlines } from '@/lib/utils/formatters'
 import { calculateRentalDuration, getBillableUnitsForRateType, type RentalRateType } from '@/lib/utils/rental-duration'
 import { validateVehiclesAvailabilityForDateRange } from '@/lib/fleet/vehicle-availability-server'
+import { computeFieldDiff, recordAuditEvent } from '@/lib/audit/audit-service'
 import { z } from 'zod'
 
 type QuotationInput = z.infer<typeof quotationSchema>
@@ -178,7 +179,7 @@ export async function updateQuotation(id: string, values: QuotationInput) {
 
     const { data: existing } = await supabase
       .from('quotations')
-      .select('status, items:quotation_items(vehicle_id)')
+      .select('*, items:quotation_items(vehicle_id)')
       .eq('id', id)
       .single()
 
@@ -272,6 +273,27 @@ export async function updateQuotation(id: string, values: QuotationInput) {
     }))
     await supabase.from('quotation_items').insert(itemRows)
 
+    const qtDiff = computeFieldDiff(existing as Record<string, unknown>, payload, [
+      'customer_id',
+      'rental_start_date',
+      'rental_end_date',
+      'pickup_location',
+      'return_location',
+      'grand_total',
+      'status',
+      'special_notes',
+    ])
+
+    await recordAuditEvent(supabase, {
+      action: 'UPDATE_QUOTATION',
+      entityType: 'quotation',
+      entityId: id,
+      referenceCode: existing?.quotation_number || null,
+      description: `Updated quotation ${existing?.quotation_number || id} (Grand Total: LKR ${grandTotal.toLocaleString()})`,
+      oldValues: qtDiff.oldValues,
+      newValues: qtDiff.newValues,
+    })
+
     revalidatePath('/dashboard/quotations')
     revalidatePath(`/dashboard/quotations/${id}`)
     return { success: true }
@@ -286,12 +308,28 @@ export async function changeQuotationStatus(id: string, newStatus: string) {
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return { success: false, error: 'Not authenticated.' }
 
+    const { data: prev } = await supabase
+      .from('quotations')
+      .select('quotation_number, status')
+      .eq('id', id)
+      .maybeSingle()
+
     const { error } = await supabase
       .from('quotations')
       .update({ status: newStatus, updated_by: user.id })
       .eq('id', id)
 
     if (error) return { success: false, error: error.message }
+
+    await recordAuditEvent(supabase, {
+      action: 'STATUS_CHANGE',
+      entityType: 'quotation',
+      entityId: id,
+      referenceCode: prev?.quotation_number || null,
+      description: `Changed quotation ${prev?.quotation_number || id} status from "${prev?.status || 'unknown'}" to "${newStatus}"`,
+      oldValues: { status: prev?.status || null },
+      newValues: { status: newStatus },
+    })
 
     revalidatePath(`/dashboard/quotations/${id}`)
     revalidatePath('/dashboard/quotations')
@@ -361,6 +399,15 @@ export async function duplicateQuotation(id: string) {
       await supabase.from('quotation_items').insert(itemRows)
     }
 
+    await recordAuditEvent(supabase, {
+      action: 'DUPLICATE_QUOTATION',
+      entityType: 'quotation',
+      entityId: newQt.id,
+      referenceCode: newQt.quotation_number,
+      description: `Duplicated quotation ${orig.quotation_number || id} into ${newQt.quotation_number}`,
+      newValues: { quotation_number: newQt.quotation_number, source_quotation_id: id },
+    })
+
     revalidatePath('/dashboard/quotations')
     return { success: true, quotationId: newQt.id }
   } catch (err: any) {
@@ -401,6 +448,15 @@ export async function convertQuotationToBooking(id: string) {
         })
         .eq('id', res.booking_id)
     }
+
+    await recordAuditEvent(supabase, {
+      action: 'CONVERT_QUOTATION_TO_BOOKING',
+      entityType: 'quotation',
+      entityId: id,
+      referenceCode: res.booking_number || null,
+      description: `Converted quotation ${id} into booking ${res.booking_number || res.booking_id}`,
+      newValues: { booking_id: res.booking_id, booking_number: res.booking_number },
+    })
 
     revalidatePath('/dashboard/quotations')
     revalidatePath(`/dashboard/quotations/${id}`)

@@ -8,15 +8,50 @@ import { SignatureUploadField } from '@/components/ui/signature-upload-field'
 import { BankDetailsFields } from '@/components/crm/bank-details-fields'
 import { apiRequestJson } from '@/lib/api/client-fetch'
 import { toast } from '@/components/ui/app-toast'
+import { EditLockBanner, evaluateClientEditLock } from '@/components/shared/edit-lock-banner'
 
-interface Props {
-  customer: any
+interface EditableCustomerRecord {
+  id: string
+  customer_code?: string | null
+  customer_type?: string | null
+  full_name?: string | null
+  company_name?: string | null
+  nic?: string | null
+  passport_number?: string | null
+  nationality?: string | null
+  date_of_birth?: string | null
+  gender?: string | null
+  mobile?: string | null
+  whatsapp?: string | null
+  email?: string | null
+  address_line_1?: string | null
+  address_line_2?: string | null
+  city?: string | null
+  country?: string | null
+  driving_license_number?: string | null
+  driving_license_expiry?: string | null
+  source?: string | null
+  signature_url?: string | null
+  bank_name?: string | null
+  bank_branch?: string | null
+  account_holder_name?: string | null
+  account_number?: string | null
+  bank_swift_or_notes?: string | null
+  status?: string | null
+  staff_edit_count?: number | null
+  [key: string]: unknown
 }
 
-export default function EditCustomerForm({ customer }: Props) {
+interface Props {
+  customer: EditableCustomerRecord
+  userRole?: string
+}
+
+export default function EditCustomerForm({ customer, userRole = 'viewer' }: Props) {
   const router = useRouter()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [changeReason, setChangeReason] = useState('')
 
   const [formData, setFormData] = useState({
     customer_type: customer.customer_type || 'individual',
@@ -51,15 +86,39 @@ export default function EditCustomerForm({ customer }: Props) {
     setFormData((prev) => ({ ...prev, [name]: value }))
   }
 
+  const normalizedNextValues = {
+    ...formData,
+    whatsapp: formData.whatsapp || formData.mobile || '',
+    country: formData.country || 'Sri Lanka',
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    setLoading(true)
     setError(null)
+
+    const lockCheck = evaluateClientEditLock({
+      entityType: 'customer',
+      userRole,
+      staffEditCount: customer.staff_edit_count,
+      existingRow: customer as Record<string, unknown>,
+      nextValues: normalizedNextValues,
+    })
+
+    if (lockCheck.requiresReason && changeReason.trim().length < 5) {
+      const msg =
+        'This customer record is protected. Please enter a Reason for Editing (minimum 5 characters) before submitting changes to existing fields.'
+      setError(msg)
+      toast.error(msg)
+      return
+    }
+
+    setLoading(true)
 
     const res = await apiRequestJson(`/api/customers`, 'PATCH', {
       action: 'update',
       id: customer.id,
       ...formData,
+      changeReason: changeReason.trim() || undefined,
     })
     if (!res.success) {
       const msg = res.error || 'Failed to update customer.'
@@ -69,7 +128,14 @@ export default function EditCustomerForm({ customer }: Props) {
       return
     }
 
-    toast.success('Customer updated successfully.')
+    const isPendingApproval = Boolean((res as { pendingApproval?: boolean }).pendingApproval)
+    if (isPendingApproval) {
+      toast.info(
+        String(res.message || 'Existing field changes submitted with your reason note for Owner approval.')
+      )
+    } else {
+      toast.success(String(res.message || 'Customer updated successfully.'))
+    }
     router.push(`/dashboard/customers/${customer.id}`)
     router.refresh()
   }
@@ -257,6 +323,16 @@ export default function EditCustomerForm({ customer }: Props) {
             bank_swift_or_notes: formData.bank_swift_or_notes,
           }}
           onChange={(field, val) => setFormData((prev) => ({ ...prev, [field]: val }))}
+        />
+
+        <EditLockBanner
+          entityType="customer"
+          userRole={userRole}
+          staffEditCount={customer.staff_edit_count}
+          existingRow={customer as Record<string, unknown>}
+          nextValues={normalizedNextValues}
+          changeReason={changeReason}
+          onChangeReason={setChangeReason}
         />
 
         <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex justify-end gap-3">

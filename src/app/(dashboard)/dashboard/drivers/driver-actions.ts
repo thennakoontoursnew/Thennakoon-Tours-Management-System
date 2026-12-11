@@ -5,9 +5,13 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { revalidatePath } from 'next/cache'
 import { driverSchema } from '@/lib/validations/master-data'
 import { schedulePcloudMirror } from '@/lib/storage/pcloud-sync'
+import { executeLockedEntityUpdate } from '@/lib/audit/edit-lock-server'
 import { z } from 'zod'
 
-type DriverInput = z.infer<typeof driverSchema>
+type DriverInput = z.infer<typeof driverSchema> & {
+  changeReason?: string | null
+  change_reason?: string | null
+}
 
 export async function createDriver(values: DriverInput) {
   try {
@@ -88,28 +92,56 @@ export async function updateDriver(id: string, values: DriverInput) {
       updated_by: user.id,
     }
 
-    const { error: updateError } = await supabase
+    const { data: existingDriver } = await supabase
       .from('drivers')
-      .update(payload)
+      .select('driver_code, full_name')
       .eq('id', id)
+      .maybeSingle()
 
-    if (updateError) {
-      const msg = updateError.message.toLowerCase()
-      if (msg.includes('nic')) return { success: false, error: 'A driver with this NIC already exists.' }
-      if (msg.includes('license_number')) return { success: false, error: 'A driver with this Driving License Number already exists.' }
-      return { success: false, error: updateError.message }
-    }
+    const driverLabel = existingDriver
+      ? `${existingDriver.driver_code || ''} (${parsed.data.full_name || existingDriver.full_name})`.trim()
+      : parsed.data.full_name
 
-    await supabase.rpc('log_audit_action_internal', {
-      p_action: 'UPDATE_DRIVER',
-      p_entity_type: 'driver',
-      p_entity_id: id,
-      p_description: `Updated driver details for ${parsed.data.full_name}`,
+    const lockRes = await executeLockedEntityUpdate({
+      supabase,
+      user,
+      entityType: 'driver',
+      entityId: id,
+      entityLabel: driverLabel,
+      referenceCode: existingDriver?.driver_code || null,
+      candidatePayload: payload,
+      changeReason: values.changeReason ?? values.change_reason ?? null,
+      auditUpdateAction: 'UPDATE_DRIVER',
+      auditEntityType: 'driver',
+      descriptionPrefix: 'Updated driver',
     })
+
+    if (!lockRes.success) {
+      const msg = (lockRes.error || '').toLowerCase()
+      let friendlyError = lockRes.error || 'Failed to update driver.'
+      if (msg.includes('nic')) friendlyError = 'A driver with this NIC already exists.'
+      else if (msg.includes('license_number')) friendlyError = 'A driver with this Driving License Number already exists.'
+      return {
+        success: false,
+        error: friendlyError,
+        requiresReason: Boolean(lockRes.requiresReason),
+        modifiedFields: lockRes.modifiedFields || [],
+        modifiedFieldLabels: lockRes.modifiedFieldLabels || [],
+      }
+    }
 
     revalidatePath('/dashboard/drivers')
     revalidatePath(`/dashboard/drivers/${id}`)
-    return { success: true }
+    revalidatePath('/dashboard/audit-logs')
+    return {
+      success: true,
+      pendingApproval: Boolean(lockRes.pendingApproval),
+      approvalRequestId: lockRes.approvalRequestId || null,
+      appliedEmptyFields: lockRes.appliedEmptyFields || [],
+      modifiedFields: lockRes.modifiedFields || [],
+      staffEditCount: lockRes.staffEditCount,
+      message: lockRes.message,
+    }
   } catch (err: any) {
     return { success: false, error: err.message || 'Failed to update driver.' }
   }

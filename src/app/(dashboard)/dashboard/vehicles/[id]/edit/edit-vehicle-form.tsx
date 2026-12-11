@@ -31,6 +31,7 @@ import {
 import type { VehicleMediaRecord } from '@/lib/fleet/vehicle-media-types'
 import { UploadProgressPanel } from '@/components/shared/upload-progress-panel'
 import type { BatchUploadProgressState } from '@/lib/api/upload-with-progress'
+import { EditLockBanner, evaluateClientEditLock } from '@/components/shared/edit-lock-banner'
 
 interface VehicleOwnerOption {
   id: string
@@ -83,6 +84,8 @@ interface EditableVehicleRecord {
   gps_installed?: boolean | null
   tracker_id?: string | null
   status?: string | null
+  ownership_type?: string | null
+  staff_edit_count?: number | null
   description?: string | null
   notes?: string | null
 }
@@ -93,12 +96,14 @@ interface Props {
   owners: VehicleOwnerOption[]
   existingDocuments?: ExistingEntityDocumentSummary[]
   existingMedia?: VehicleMediaRecord[]
+  userRole?: string
 }
 
-export default function EditVehicleForm({ vehicle, categories, owners, existingDocuments = [], existingMedia = [] }: Props) {
+export default function EditVehicleForm({ vehicle, categories, owners, existingDocuments = [], existingMedia = [], userRole = 'viewer' }: Props) {
   const router = useRouter()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [changeReason, setChangeReason] = useState('')
   const [queuedDocs, setQueuedDocs] = useState<QueuedEntityDocument[]>([])
   const [queuedMedia, setQueuedMedia] = useState<QueuedVehicleMediaItem[]>([])
   const [docUploadProgress, setDocUploadProgress] = useState<BatchUploadProgressState | null>(null)
@@ -184,6 +189,19 @@ export default function EditVehicleForm({ vehicle, categories, owners, existingD
     setNewOwner((prev) => ({ ...prev, ...updates }))
   }
 
+  const resolvedOwnershipType =
+    ownershipMode === 'company'
+      ? 'company'
+      : vehicle.ownership_type && vehicle.ownership_type !== 'company'
+        ? vehicle.ownership_type
+        : 'owner_leased'
+
+  const vehicleNextValues = {
+    ...formData,
+    ownership_type: resolvedOwnershipType,
+    vehicle_owner_id: ownershipMode === 'existing' ? existingOwnerId || null : null,
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError(null)
@@ -197,18 +215,31 @@ export default function EditVehicleForm({ vehicle, categories, owners, existingD
       return
     }
 
+    const lockCheck = evaluateClientEditLock({
+      entityType: 'vehicle',
+      userRole,
+      staffEditCount: vehicle.staff_edit_count,
+      existingRow: vehicle as unknown as Record<string, unknown>,
+      nextValues: vehicleNextValues,
+    })
+
+    if (lockCheck.requiresReason && changeReason.trim().length < 5) {
+      const msg =
+        'This vehicle record is protected. Please enter a Reason for Editing (minimum 5 characters) before submitting changes to existing fields.'
+      setError(msg)
+      toast.error(msg)
+      return
+    }
+
     setLoading(true)
     try {
       const res = await apiRequestJson('/api/vehicles', 'PATCH', {
         action: 'update',
         id: vehicle.id,
-        vehicle: {
-          ...formData,
-          ownership_type: ownershipMode === 'company' ? 'company' : 'owner_leased',
-          vehicle_owner_id: ownershipMode === 'existing' ? existingOwnerId : null,
-        },
+        vehicle: vehicleNextValues,
         ownershipMode,
         existingOwnerId: ownershipMode === 'existing' ? existingOwnerId : null,
+        changeReason: changeReason.trim() || undefined,
         newOwner:
           ownershipMode === 'new'
             ? {
@@ -241,6 +272,9 @@ export default function EditVehicleForm({ vehicle, categories, owners, existingD
         return
       }
 
+      const isPendingApproval = Boolean((res as { pendingApproval?: boolean }).pendingApproval)
+      const baseTitle = isPendingApproval ? 'Edit submitted for Owner approval' : 'Vehicle updated'
+
       if (queuedDocs.length > 0) {
         const count = queuedDocs.length
         const docController = new AbortController()
@@ -260,9 +294,15 @@ export default function EditVehicleForm({ vehicle, categories, owners, existingD
         revokeQueuedDocumentPreviews(queuedDocs)
         setQueuedDocs([])
         setDocUploadProgress(null)
-        reportBatchDocumentUploadToast('Vehicle updated', count, uploadSummary)
+        reportBatchDocumentUploadToast(baseTitle, count, uploadSummary)
       } else if (queuedMedia.length === 0) {
-        toast.success('Vehicle updated successfully.')
+        if (isPendingApproval) {
+          toast.info(
+            String(res.message || 'Existing field changes submitted with your reason note for Owner approval.')
+          )
+        } else {
+          toast.success(String(res.message || 'Vehicle updated successfully.'))
+        }
       }
 
       if (queuedMedia.length > 0) {
@@ -279,7 +319,12 @@ export default function EditVehicleForm({ vehicle, categories, owners, existingD
         revokeQueuedVehicleMediaPreviews(queuedMedia)
         setQueuedMedia([])
         setMediaUploadProgress(null)
-        reportBatchVehicleMediaToast('Vehicle updated', mediaCount, mediaSummary)
+        reportBatchVehicleMediaToast(baseTitle, mediaCount, mediaSummary)
+        if (isPendingApproval) {
+          toast.info(
+            String(res.message || 'Existing field changes submitted with your reason note for Owner approval.')
+          )
+        }
       }
 
       uploadAbortRef.current = null
@@ -646,6 +691,16 @@ export default function EditVehicleForm({ vehicle, categories, owners, existingD
             onCancel={() => uploadAbortRef.current?.abort()}
           />
         )}
+
+        <EditLockBanner
+          entityType="vehicle"
+          userRole={userRole}
+          staffEditCount={vehicle.staff_edit_count}
+          existingRow={vehicle as unknown as Record<string, unknown>}
+          nextValues={vehicleNextValues}
+          changeReason={changeReason}
+          onChangeReason={setChangeReason}
+        />
 
         <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex justify-end gap-3">
           <Link

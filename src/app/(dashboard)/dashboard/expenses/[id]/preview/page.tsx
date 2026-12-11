@@ -143,6 +143,9 @@ export default function ExpenseVoucherPreviewPage({ params }: PageProps) {
           blob,
           filename: buildPcloudPdfFilename('Voucher', String(cleanDocNum), String(expense.id || id)),
           category: 'Vouchers',
+          logDownload: true,
+          entityId: String(expense.id || id),
+          referenceCode: String(cleanDocNum),
         })
       )
       .catch(() => {})

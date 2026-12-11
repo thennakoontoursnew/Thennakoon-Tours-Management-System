@@ -31,6 +31,7 @@ import {
 } from '@/lib/documents/inline-upload-client'
 import { UploadProgressPanel } from '@/components/shared/upload-progress-panel'
 import type { BatchUploadProgressState } from '@/lib/api/upload-with-progress'
+import { EditLockBanner, evaluateClientEditLock } from '@/components/shared/edit-lock-banner'
 import { apiRequestJson } from '@/lib/api/client-fetch'
 import { toast } from '@/components/ui/app-toast'
 
@@ -74,21 +75,34 @@ interface VehicleOwner {
   signature_url?: string | null
   notes?: string
   is_active: boolean
+  staff_edit_count?: number | null
   vehicle_count?: number
   documents?: OwnerDocItem[]
 }
 
 interface VehicleOwnersClientProps {
   owners: VehicleOwner[]
+  userRole?: string
 }
 
 const OWNER_TYPES = ['individual', 'company', 'partnership']
 const PAYMENT_TERMS = ['per_booking', 'weekly', 'monthly', 'quarterly']
 
-function OwnerFormModal({ isOpen, onClose, editOwner }: { isOpen: boolean; onClose: () => void; editOwner?: VehicleOwner | null }) {
+function OwnerFormModal({
+  isOpen,
+  onClose,
+  editOwner,
+  userRole = 'viewer',
+}: {
+  isOpen: boolean
+  onClose: () => void
+  editOwner?: VehicleOwner | null
+  userRole?: string
+}) {
   const router = useRouter()
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [changeReason, setChangeReason] = useState('')
   const [queuedDocs, setQueuedDocs] = useState<QueuedEntityDocument[]>([])
   const [docUploadProgress, setDocUploadProgress] = useState<BatchUploadProgressState | null>(null)
   const uploadAbortRef = useRef<AbortController | null>(null)
@@ -117,16 +131,43 @@ function OwnerFormModal({ isOpen, onClose, editOwner }: { isOpen: boolean; onClo
 
   if (!isOpen) return null
 
+  const ownerNextValues = {
+    ...form,
+    account_holder_name: form.bank_account_name,
+    account_number: form.bank_account_number,
+    whatsapp: form.whatsapp || form.mobile || '',
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    setSaving(true)
     setError('')
+
+    if (editOwner) {
+      const lockCheck = evaluateClientEditLock({
+        entityType: 'vehicle_owner',
+        userRole,
+        staffEditCount: editOwner.staff_edit_count,
+        existingRow: editOwner as unknown as Record<string, unknown>,
+        nextValues: ownerNextValues,
+      })
+
+      if (lockCheck.requiresReason && changeReason.trim().length < 5) {
+        const msg =
+          'This owner record is protected. Please enter a Reason for Editing (minimum 5 characters) before submitting changes to existing fields.'
+        setError(msg)
+        toast.error(msg)
+        return
+      }
+    }
+
+    setSaving(true)
 
     try {
       const payload = {
         ...form,
         account_holder_name: form.bank_account_name,
         account_number: form.bank_account_number,
+        changeReason: changeReason.trim() || undefined,
       }
       const result = editOwner
         ? await apiRequestJson<{ owner?: { id?: string } }>('/api/owners', 'PATCH', {
@@ -145,6 +186,13 @@ function OwnerFormModal({ isOpen, onClose, editOwner }: { isOpen: boolean; onClo
         toast.error(msg)
         return
       }
+
+      const isPendingApproval = Boolean((result as { pendingApproval?: boolean }).pendingApproval)
+      const baseTitle = isPendingApproval
+        ? 'Edit submitted for Owner approval'
+        : editOwner
+          ? 'Vehicle owner updated'
+          : 'Vehicle owner created'
 
       const savedOwnerId = editOwner?.id || result.owner?.id || (result.data as { id?: string } | undefined)?.id
       if (savedOwnerId && queuedDocs.length > 0) {
@@ -166,13 +214,22 @@ function OwnerFormModal({ isOpen, onClose, editOwner }: { isOpen: boolean; onClo
         revokeQueuedDocumentPreviews(queuedDocs)
         setQueuedDocs([])
         setDocUploadProgress(null)
-        reportBatchDocumentUploadToast(
-          editOwner ? 'Vehicle owner updated' : 'Vehicle owner created',
-          count,
-          uploadSummary
-        )
+        reportBatchDocumentUploadToast(baseTitle, count, uploadSummary)
+        if (isPendingApproval) {
+          toast.info(
+            String(result.message || 'Existing field changes submitted with your reason note for Owner approval.')
+          )
+        }
       } else {
-        toast.success(editOwner ? 'Vehicle owner updated.' : 'Vehicle owner created.')
+        if (isPendingApproval) {
+          toast.info(
+            String(result.message || 'Existing field changes submitted with your reason note for Owner approval.')
+          )
+        } else {
+          toast.success(
+            String(result.message || (editOwner ? 'Vehicle owner updated.' : 'Vehicle owner created.'))
+          )
+        }
       }
 
       router.refresh()
@@ -443,6 +500,19 @@ function OwnerFormModal({ isOpen, onClose, editOwner }: { isOpen: boolean; onClo
             />
           )}
 
+          {editOwner && (
+            <EditLockBanner
+              entityType="vehicle_owner"
+              userRole={userRole}
+              staffEditCount={editOwner.staff_edit_count}
+              existingRow={editOwner as unknown as Record<string, unknown>}
+              nextValues={ownerNextValues}
+              changeReason={changeReason}
+              onChangeReason={setChangeReason}
+              compact
+            />
+          )}
+
           <div className="flex justify-end gap-3 pt-2">
             <button type="button" onClick={onClose} className="px-4 py-2 rounded-xl text-sm font-bold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition-all">
               Cancel
@@ -457,7 +527,7 @@ function OwnerFormModal({ isOpen, onClose, editOwner }: { isOpen: boolean; onClo
   )
 }
 
-export function VehicleOwnersClient({ owners }: VehicleOwnersClientProps) {
+export function VehicleOwnersClient({ owners, userRole = 'viewer' }: VehicleOwnersClientProps) {
   const router = useRouter()
   const [showModal, setShowModal] = useState(false)
   const [editOwner, setEditOwner] = useState<VehicleOwner | null>(null)
@@ -517,6 +587,7 @@ export function VehicleOwnersClient({ owners }: VehicleOwnersClientProps) {
         isOpen={showModal}
         onClose={() => { setShowModal(false); setEditOwner(null) }}
         editOwner={editOwner}
+        userRole={userRole}
       />
 
       <div className="space-y-6 max-w-6xl mx-auto pb-12">

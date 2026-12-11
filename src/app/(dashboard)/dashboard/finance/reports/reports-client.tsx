@@ -23,6 +23,7 @@ import {
   AgingBucketItem,
 } from '@/lib/finance/finance-service'
 import { generateCustomerStatementPDF } from '@/lib/documents/customer-statement-pdf'
+import { logClientPdfDownload } from '@/lib/audit/audit-client'
 
 interface ReportsClientProps {
   initialKPIs: FinanceKPIs
@@ -141,6 +142,12 @@ export function FinanceReportsClient({
       initialStatement.outstandingBalance
     )
     doc.save(`Customer_Statement_${initialStatement.customer.full_name.replace(/\s+/g, '_')}.pdf`)
+    logClientPdfDownload({
+      entityType: 'report',
+      entityId: initialStatement.customer.id,
+      referenceCode: initialStatement.customer.customer_code || initialStatement.customer.full_name,
+      documentTitle: 'Customer Financial Statement PDF',
+    })
   }
 
   return (

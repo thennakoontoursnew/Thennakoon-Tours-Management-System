@@ -72,7 +72,9 @@ export async function PATCH(request: Request) {
       const res = await executeBookingTransitionAction(
         bookingId,
         String(body.targetStatus || '') as BookingStatus,
-        body.payload
+        body.payload && typeof body.payload === 'object'
+          ? (body.payload as Record<string, unknown>)
+          : undefined
       )
       if (!res.success) {
         return jsonErr(res.message || 'Booking workflow transition failed.', 400)

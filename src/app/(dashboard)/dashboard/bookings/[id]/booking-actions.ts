@@ -4,11 +4,12 @@ import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { transitionBookingStatus, BookingStatus } from '@/lib/bookings/booking-workflow'
 import { syncBookingReturnSettlementToInvoice } from '@/lib/bookings/return-settlement-service'
+import { recordAuditEvent } from '@/lib/audit/audit-service'
 
 export async function executeBookingTransitionAction(
   bookingId: string,
   targetStatus: BookingStatus,
-  payload?: any
+  payload?: Record<string, unknown>
 ) {
   try {
     const supabase = await createClient()
@@ -26,15 +27,31 @@ export async function executeBookingTransitionAction(
     const { data: prof } = await supabase.from('profiles').select('role').eq('id', user.id).maybeSingle()
     if (prof?.role) userRole = prof.role
 
+    const { data: prevBk } = await supabase
+      .from('bookings')
+      .select('booking_number, status')
+      .eq('id', bookingId)
+      .maybeSingle()
+
     const result = await transitionBookingStatus(supabase, bookingId, targetStatus, user.id, {
       ...payload,
       isOwner: userRole === 'owner',
     })
 
     if (result.success) {
+      await recordAuditEvent(supabase, {
+        action: 'STATUS_CHANGE',
+        entityType: 'booking',
+        entityId: bookingId,
+        referenceCode: prevBk?.booking_number || null,
+        description: `Transitioned booking ${prevBk?.booking_number || bookingId} from "${prevBk?.status || 'unknown'}" to "${targetStatus}"`,
+        oldValues: { status: prevBk?.status || null },
+        newValues: { status: targetStatus },
+      })
       revalidatePath(`/dashboard/bookings/${bookingId}`)
       revalidatePath('/dashboard/bookings')
       revalidatePath('/dashboard/invoices')
+      revalidatePath('/dashboard/audit-logs')
       revalidatePath('/dashboard')
     }
 
@@ -134,8 +151,23 @@ export async function addBookingExtraChargeAction(
       user_id: user.id,
     })
 
+    await recordAuditEvent(supabase, {
+      action: 'ADD_BOOKING_CHARGE',
+      entityType: 'booking',
+      entityId: bookingId,
+      description: `Added extra booking charge (${chargeData.charge_type || 'other'}): ${description} — LKR ${amount.toLocaleString()}`,
+      newValues: {
+        charge_type: chargeData.charge_type || 'other',
+        description,
+        quantity,
+        unit_amount: unitAmount,
+        amount,
+      },
+    })
+
     revalidatePath(`/dashboard/bookings/${bookingId}`)
     revalidatePath('/dashboard/invoices')
+    revalidatePath('/dashboard/audit-logs')
     return { success: true }
   } catch (err: unknown) {
     return {

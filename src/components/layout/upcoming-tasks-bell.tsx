@@ -10,6 +10,7 @@ import {
   RotateCcw,
   CreditCard,
   FileSignature,
+  ShieldAlert,
   UserPlus,
   Wrench,
   CheckCircle2,
@@ -24,7 +25,7 @@ import {
 } from '@/lib/actions/upcoming-tasks-actions'
 import { SendWhatsAppAlertButton } from '@/components/fleet/send-whatsapp-alert-button'
 
-type FilterTab = 'all' | 'operations' | 'payment' | 'agreement' | 'lead' | 'maintenance'
+type FilterTab = 'all' | 'approval' | 'operations' | 'payment' | 'agreement' | 'lead' | 'maintenance'
 
 const URGENCY_BADGE: Record<UpcomingTaskUrgency, string> = {
   critical: 'bg-red-100 text-red-700 border-red-200 dark:bg-red-500/15 dark:text-red-300 dark:border-red-500/30',
@@ -35,6 +36,8 @@ const URGENCY_BADGE: Record<UpcomingTaskUrgency, string> = {
 
 function getCategoryIcon(category: UpcomingTaskCategory) {
   switch (category) {
+    case 'approval':
+      return <ShieldAlert className="w-4 h-4 text-rose-600 dark:text-rose-400" />
     case 'handover':
       return <KeyRound className="w-4 h-4 text-blue-600 dark:text-blue-400" />
     case 'return':
@@ -165,8 +168,10 @@ export function UpcomingTasksBell() {
 
   const opsCount = (data?.counts.handover ?? 0) + (data?.counts.return ?? 0)
 
+  const approvalCount = data?.counts.approval ?? 0
   const tabs: Array<{ id: FilterTab; label: string; count: number }> = [
     { id: 'all', label: 'All', count: total },
+    ...(approvalCount > 0 ? [{ id: 'approval' as const, label: 'Approvals', count: approvalCount }] : []),
     { id: 'operations', label: 'Trips', count: opsCount },
     { id: 'payment', label: 'Payments', count: data?.counts.payment ?? 0 },
     { id: 'agreement', label: 'Agreements', count: data?.counts.agreement ?? 0 },

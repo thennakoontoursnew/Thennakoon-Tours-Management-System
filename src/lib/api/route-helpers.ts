@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
-import { isPrimarySystemOwner } from '@/lib/auth/owner-guard'
+import { isOwnerRole, isPrimarySystemOwner } from '@/lib/auth/owner-guard'
 import type { SupabaseClient, User } from '@supabase/supabase-js'
 
 export interface ActiveProfile {
@@ -18,6 +18,7 @@ export type AuthRouteResult =
       user: User
       profile: ActiveProfile
       isPrimaryOwner: boolean
+      isOwner: boolean
     }
   | {
       ok: false
@@ -33,11 +34,12 @@ export function jsonErr(error: string, status = 400) {
 }
 
 /**
- * Authenticates the request against Supabase and validates active role / primary owner guards.
+ * Authenticates the request against Supabase and validates active role / owner guards.
  */
 export async function requireAuthenticatedUser(options?: {
   allowedRoles?: string[]
   requirePrimaryOwner?: boolean
+  requireOwnerRole?: boolean
   forbiddenMessage?: string
 }): Promise<AuthRouteResult> {
   const supabase = await createClient()
@@ -67,6 +69,7 @@ export async function requireAuthenticatedUser(options?: {
   }
 
   const isPrimaryOwner = isPrimarySystemOwner(profile, user)
+  const isOwner = isOwnerRole(profile)
 
   if (options?.requirePrimaryOwner && !isPrimaryOwner) {
     return {
@@ -74,6 +77,17 @@ export async function requireAuthenticatedUser(options?: {
       response: jsonErr(
         options.forbiddenMessage ||
           'Forbidden: only Senitha Anujaya (Primary System Owner) is authorized to perform this action.',
+        403
+      ),
+    }
+  }
+
+  if (options?.requireOwnerRole && !isOwner) {
+    return {
+      ok: false,
+      response: jsonErr(
+        options.forbiddenMessage ||
+          'Forbidden: only active Owner accounts are authorized to access this resource.',
         403
       ),
     }
@@ -95,6 +109,7 @@ export async function requireAuthenticatedUser(options?: {
     user,
     profile: profile as ActiveProfile,
     isPrimaryOwner,
+    isOwner,
   }
 }
 

@@ -241,13 +241,22 @@ export default function ReceiptPreviewPage({ params }: PageProps) {
               blob,
               filename: archiveFilename,
               category: 'Receipts',
+              logDownload: true,
+              entityId: String(receipt.id || id),
+              referenceCode: typeof receipt.receipt_number === 'string' ? receipt.receipt_number : filename,
             })
           )
           .catch(() => {})
       } else {
         const pdfDoc = await generateReceiptPDF(receipt, companySettings)
         pdfDoc.save(filename)
-        archiveJsPdfInBackground(pdfDoc, { filename: archiveFilename, category: 'Receipts' })
+        archiveJsPdfInBackground(pdfDoc, {
+          filename: archiveFilename,
+          category: 'Receipts',
+          logDownload: true,
+          entityId: String(receipt.id || id),
+          referenceCode: typeof receipt.receipt_number === 'string' ? receipt.receipt_number : filename,
+        })
       }
     } catch (err) {
       console.error('Download receipt error:', err)

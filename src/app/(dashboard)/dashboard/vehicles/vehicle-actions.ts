@@ -5,6 +5,8 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { revalidatePath } from 'next/cache'
 import { vehicleSchema, vehicleCategorySchema, inlineOwnerSchema } from '@/lib/validations/master-data'
 import { schedulePcloudMirror } from '@/lib/storage/pcloud-sync'
+import { isOwnerRole } from '@/lib/auth/owner-guard'
+import { executeLockedEntityUpdate } from '@/lib/audit/edit-lock-server'
 import { z } from 'zod'
 
 type VehicleInput = z.infer<typeof vehicleSchema>
@@ -18,6 +20,8 @@ export interface VehicleWithOwnerInput {
   ownershipMode: OwnershipMode
   existingOwnerId?: string | null
   newOwner?: InlineOwnerInput | null
+  changeReason?: string | null
+  change_reason?: string | null
 }
 
 async function getNextOwnerNumber(supabase: any): Promise<string> {
@@ -418,6 +422,26 @@ export async function updateVehicleWithOptionalOwner(id: string, input: VehicleW
     const parsed = vehicleSchema.safeParse(input.vehicle)
     if (!parsed.success) return { success: false, error: parsed.error.issues[0].message }
 
+    const [{ data: existingVehicle }, { data: callerProfile }] = await Promise.all([
+      supabase.from('vehicles').select('*').eq('id', id).maybeSingle(),
+      supabase.from('profiles').select('id, role, is_active').eq('id', user.id).maybeSingle(),
+    ])
+
+    if (!existingVehicle) {
+      return { success: false, error: 'Vehicle record not found.' }
+    }
+
+    const isProtectedForCaller =
+      !isOwnerRole(callerProfile) && Number(existingVehicle.staff_edit_count || 0) >= 1
+
+    if (isProtectedForCaller && input.ownershipMode === 'new') {
+      return {
+        success: false,
+        error:
+          'Creating a new inline owner is disabled while editing a protected vehicle record. Register the owner under Fleet -> Owners first, then submit an edit request with a reason note.',
+      }
+    }
+
     const { resolvedOwner, createdOwnerId, error: ownerErr } = await resolveVehicleOwnerForAction(
       supabase,
       user.id,
@@ -430,48 +454,69 @@ export async function updateVehicleWithOptionalOwner(id: string, input: VehicleW
     if (ownerErr) return { success: false, error: ownerErr }
 
     const payload = buildVehicleDbPayload(parsed.data, input.vehicle, user.id, false, resolvedOwner)
+    const regNo = parsed.data.registration_number || existingVehicle.registration_number || existingVehicle.vehicle_code || ''
+    const vehicleLabel = regNo ? `${regNo} (${parsed.data.vehicle_name})` : parsed.data.vehicle_name
 
-    const { error: updateError } = await supabase
-      .from('vehicles')
-      .update(payload)
-      .eq('id', id)
+    const lockRes = await executeLockedEntityUpdate({
+      supabase,
+      user,
+      entityType: 'vehicle',
+      entityId: id,
+      entityLabel: vehicleLabel,
+      referenceCode: regNo || null,
+      candidatePayload: payload,
+      changeReason: input.changeReason ?? input.change_reason ?? null,
+      auditUpdateAction: 'UPDATE_VEHICLE',
+      auditEntityType: 'vehicle',
+      descriptionPrefix: 'Updated vehicle',
+    })
 
-    if (updateError) {
+    if (!lockRes.success) {
       if (createdOwnerId) {
         try {
           await supabase.from('vehicle_owners').delete().eq('id', createdOwnerId)
         } catch (_) {}
       }
-      const msg = updateError.message.toLowerCase()
-      if (msg.includes('registration_number')) return { success: false, error: 'A vehicle with this registration number already exists.' }
-      return { success: false, error: updateError.message }
+      const msg = (lockRes.error || '').toLowerCase()
+      const friendlyError = msg.includes('registration_number')
+        ? 'A vehicle with this registration number already exists.'
+        : lockRes.error || 'Failed to update vehicle.'
+      return {
+        success: false,
+        error: friendlyError,
+        requiresReason: Boolean(lockRes.requiresReason),
+        modifiedFields: lockRes.modifiedFields || [],
+        modifiedFieldLabels: lockRes.modifiedFieldLabels || [],
+      }
     }
-
-    await supabase.rpc('log_audit_action_internal', {
-      p_action: 'UPDATE_VEHICLE',
-      p_entity_type: 'vehicle',
-      p_entity_id: id,
-      p_description: `Updated vehicle details for ${parsed.data.vehicle_name}`,
-    })
 
     revalidatePath('/dashboard/vehicles')
     revalidatePath(`/dashboard/vehicles/${id}`)
     revalidatePath('/dashboard/fleet')
     revalidatePath('/dashboard/fleet/owners')
-    return { success: true, ownerId: resolvedOwner.id }
+    revalidatePath('/dashboard/audit-logs')
+    return {
+      success: true,
+      ownerId: resolvedOwner.id,
+      pendingApproval: Boolean(lockRes.pendingApproval),
+      approvalRequestId: lockRes.approvalRequestId || null,
+      appliedEmptyFields: lockRes.appliedEmptyFields || [],
+      modifiedFields: lockRes.modifiedFields || [],
+      staffEditCount: lockRes.staffEditCount,
+      message: lockRes.message,
+    }
   } catch (err: any) {
     return { success: false, error: err.message || 'Failed to update vehicle.' }
   }
 }
 
-export async function updateVehicle(id: string, values: VehicleInput) {
+export async function updateVehicle(id: string, values: VehicleInput & { changeReason?: string | null; change_reason?: string | null }) {
   const mode: OwnershipMode = values.vehicle_owner_id
     ? 'existing'
     : values.ownership_type && values.ownership_type !== 'company'
     ? 'existing'
     : 'company'
 
-  // If called directly with legacy values without explicit ownership mode, keep legacy behavior unless owner specified
   if (values.ownership_type === undefined && values.vehicle_owner_id === undefined) {
     try {
       const supabase = await createClient()
@@ -480,11 +525,41 @@ export async function updateVehicle(id: string, values: VehicleInput) {
       const parsed = vehicleSchema.safeParse(values)
       if (!parsed.success) return { success: false, error: parsed.error.issues[0].message }
       const payload = buildVehicleDbPayload(parsed.data, values, user.id, false)
-      const { error: updateError } = await supabase.from('vehicles').update(payload).eq('id', id)
-      if (updateError) return { success: false, error: updateError.message }
+      const regNo = parsed.data.registration_number || ''
+      const lockRes = await executeLockedEntityUpdate({
+        supabase,
+        user,
+        entityType: 'vehicle',
+        entityId: id,
+        entityLabel: regNo ? `${regNo} (${parsed.data.vehicle_name})` : parsed.data.vehicle_name,
+        referenceCode: regNo || null,
+        candidatePayload: payload,
+        changeReason: values.changeReason ?? values.change_reason ?? null,
+        auditUpdateAction: 'UPDATE_VEHICLE',
+        auditEntityType: 'vehicle',
+        descriptionPrefix: 'Updated vehicle',
+      })
+      if (!lockRes.success) {
+        return {
+          success: false,
+          error: lockRes.error || 'Failed to update vehicle.',
+          requiresReason: Boolean(lockRes.requiresReason),
+          modifiedFields: lockRes.modifiedFields || [],
+          modifiedFieldLabels: lockRes.modifiedFieldLabels || [],
+        }
+      }
       revalidatePath('/dashboard/vehicles')
       revalidatePath(`/dashboard/vehicles/${id}`)
-      return { success: true }
+      revalidatePath('/dashboard/audit-logs')
+      return {
+        success: true,
+        pendingApproval: Boolean(lockRes.pendingApproval),
+        approvalRequestId: lockRes.approvalRequestId || null,
+        appliedEmptyFields: lockRes.appliedEmptyFields || [],
+        modifiedFields: lockRes.modifiedFields || [],
+        staffEditCount: lockRes.staffEditCount,
+        message: lockRes.message,
+      }
     } catch (err: any) {
       return { success: false, error: err.message || 'Failed to update vehicle.' }
     }
@@ -494,6 +569,7 @@ export async function updateVehicle(id: string, values: VehicleInput) {
     vehicle: values,
     ownershipMode: mode,
     existingOwnerId: values.vehicle_owner_id || null,
+    changeReason: values.changeReason ?? values.change_reason ?? null,
   })
 }
 

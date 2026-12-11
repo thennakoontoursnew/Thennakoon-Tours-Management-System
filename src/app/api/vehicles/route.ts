@@ -1,3 +1,4 @@
+import { NextResponse } from 'next/server'
 import { jsonErr, jsonOk, parseJsonBody, requireAuthenticatedUser } from '@/lib/api/route-helpers'
 import {
   archiveVehicle,
@@ -81,6 +82,7 @@ export async function PATCH(request: Request) {
             vehicle: body,
             ownershipMode: (body.vehicle_owner_id ? 'existing' : 'company') as OwnershipMode,
             existingOwnerId: (body.vehicle_owner_id as string | null) || null,
+            changeReason: (body.changeReason as string | null) ?? (body.change_reason as string | null) ?? null,
           }
 
     const res = await updateVehicleWithOptionalOwner(
@@ -88,10 +90,28 @@ export async function PATCH(request: Request) {
       input as unknown as Parameters<typeof updateVehicleWithOptionalOwner>[1]
     )
     if (!res.success) {
-      return jsonErr(res.error || 'Failed to update vehicle.', 400)
+      return NextResponse.json(
+        {
+          success: false,
+          error: res.error || 'Failed to update vehicle.',
+          requiresReason: Boolean(res.requiresReason),
+          modifiedFields: res.modifiedFields || [],
+          modifiedFieldLabels: res.modifiedFieldLabels || [],
+        },
+        { status: 400 }
+      )
     }
 
-    return jsonOk({ id, ownerId: res.ownerId })
+    return jsonOk({
+      id,
+      ownerId: res.ownerId,
+      pendingApproval: Boolean(res.pendingApproval),
+      approvalRequestId: res.approvalRequestId || null,
+      appliedEmptyFields: res.appliedEmptyFields || [],
+      modifiedFields: res.modifiedFields || [],
+      staffEditCount: res.staffEditCount,
+      message: res.message,
+    })
   } catch (err: unknown) {
     return jsonErr(err instanceof Error ? err.message : 'Unexpected server error updating vehicle.', 500)
   }

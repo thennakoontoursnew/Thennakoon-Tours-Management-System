@@ -9,17 +9,28 @@ export const metadata = {
 export default async function VehicleOwnersPage() {
   const supabase = await createClient()
 
+  const {
+    data: { user },
+  } = await supabase.auth.getUser()
+
   // Auto-reconciliation of unlinked legacy vehicle owners
   try {
     await reconcileMissingVehicleOwnersAction()
-  } catch (_) {}
+  } catch {
+    // Non-fatal startup reconciliation
+  }
 
-  // Fetch all vehicle owners with vehicle counts
-  const { data: ownersRaw } = await supabase
-    .from('vehicle_owners')
-    .select('*')
-    .order('is_active', { ascending: false })
-    .order('full_name', { ascending: true })
+  // Fetch all vehicle owners and caller role
+  const [{ data: ownersRaw }, profileRes] = await Promise.all([
+    supabase
+      .from('vehicle_owners')
+      .select('*')
+      .order('is_active', { ascending: false })
+      .order('full_name', { ascending: true }),
+    user
+      ? supabase.from('profiles').select('role').eq('id', user.id).maybeSingle()
+      : Promise.resolve({ data: null }),
+  ])
 
   const owners = ownersRaw || []
 
@@ -65,7 +76,7 @@ export default async function VehicleOwnersPage() {
 
   return (
     <div className="px-4 py-6 md:px-8">
-      <VehicleOwnersClient owners={enrichedOwners} />
+      <VehicleOwnersClient owners={enrichedOwners} userRole={profileRes.data?.role || 'viewer'} />
     </div>
   )
 }

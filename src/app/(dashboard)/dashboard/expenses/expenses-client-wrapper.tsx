@@ -144,6 +144,9 @@ export function ExpensesClientWrapper({
         blob: pdfBlob,
         filename: archiveName,
         category: 'Vouchers',
+        logDownload: true,
+        entityId: expenseId,
+        referenceCode: voucherData.voucher_number || voucherData.expense_number || expenseId,
       })
       const blobUrl = URL.createObjectURL(pdfBlob)
       window.open(blobUrl, '_blank')

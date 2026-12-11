@@ -120,6 +120,9 @@ export default function InvoicePreviewPage({ params }: PageProps) {
               blob,
               filename: archiveFilename,
               category: 'Invoices',
+              logDownload: true,
+              entityId: String(bundle.invoice.id || id),
+              referenceCode: bundle.invoice.invoice_number || filename,
             })
           )
           .catch(() => {})
@@ -129,7 +132,13 @@ export default function InvoicePreviewPage({ params }: PageProps) {
           bundle.companySettings || undefined
         )
         pdfDoc.save(filename)
-        archiveJsPdfInBackground(pdfDoc, { filename: archiveFilename, category: 'Invoices' })
+        archiveJsPdfInBackground(pdfDoc, {
+          filename: archiveFilename,
+          category: 'Invoices',
+          logDownload: true,
+          entityId: String(bundle.invoice.id || id),
+          referenceCode: bundle.invoice.invoice_number || filename,
+        })
       }
       toast.success(`Downloaded ${filename}`)
     } catch (err: unknown) {

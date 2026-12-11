@@ -1,3 +1,5 @@
+import { logClientPdfDownload } from '@/lib/audit/audit-client'
+
 export type PcloudPdfCategory =
   | 'Invoices'
   | 'Receipts'
@@ -35,6 +37,21 @@ export function buildPcloudPdfFilename(
   return `${fullPrefix}${cleanNumber}.pdf`
 }
 
+const CATEGORY_ENTITY_TYPE_MAP: Record<PcloudPdfCategory, string> = {
+  Invoices: 'invoice',
+  Receipts: 'receipt',
+  Quotations: 'quotation',
+  'Agreements/User': 'user_agreement',
+  'Agreements/Owner': 'owner_agreement',
+  Vouchers: 'expense',
+}
+
+function extractRefFromArchiveFilename(filename: string): string {
+  return filename
+    .replace(/^TT-(Invoice|Receipt|Quotation|User-Agreement|Owner-Agreement|Extension|Voucher)-/i, '')
+    .replace(/\.pdf$/i, '')
+}
+
 /**
  * Fires a non-blocking background archive request to `/api/storage/pcloud-archive`.
  * Never throws or delays primary UI uploads or downloads.
@@ -45,14 +62,29 @@ export function archiveBlobToPcloudInBackground({
   subfolder,
   category,
   contentType = 'application/pdf',
+  logDownload = false,
+  entityId = null,
+  referenceCode = null,
 }: {
   blob: Blob
   filename: string
   subfolder?: string
   category?: PcloudPdfCategory
   contentType?: string
+  logDownload?: boolean
+  entityId?: string | null
+  referenceCode?: string | null
 }): void {
   if (typeof window === 'undefined' || !blob || blob.size === 0) return
+
+  if (logDownload && contentType === 'application/pdf') {
+    logClientPdfDownload({
+      entityType: category ? CATEGORY_ENTITY_TYPE_MAP[category] || 'document' : 'document',
+      entityId,
+      referenceCode: referenceCode || extractRefFromArchiveFilename(filename),
+      documentTitle: category || filename,
+    })
+  }
 
   const fd = new FormData()
   fd.append('file', blob, filename)
@@ -74,7 +106,13 @@ export function archiveBlobToPcloudInBackground({
  */
 export function archiveJsPdfInBackground(
   pdfDoc: { output: (type: 'blob') => Blob },
-  options: { filename: string; category: PcloudPdfCategory }
+  options: {
+    filename: string
+    category: PcloudPdfCategory
+    logDownload?: boolean
+    entityId?: string | null
+    referenceCode?: string | null
+  }
 ): void {
   try {
     const rawBlob = pdfDoc.output('blob')
@@ -87,6 +125,9 @@ export function archiveJsPdfInBackground(
       filename: options.filename.endsWith('.pdf') ? options.filename : `${options.filename}.pdf`,
       category: options.category,
       contentType: 'application/pdf',
+      logDownload: options.logDownload,
+      entityId: options.entityId,
+      referenceCode: options.referenceCode,
     })
   } catch {
     // Never interrupt local PDF download if blob extraction fails

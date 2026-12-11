@@ -118,13 +118,22 @@ export function QuotationPreviewClient({ quotationId }: { quotationId: string })
             blob,
             filename: archiveFilename,
             category: 'Quotations',
+            logDownload: true,
+            entityId: bundle.quotation.id,
+            referenceCode: bundle.quotation.quotation_number || filename,
           })
         )
         .catch(() => {})
     } else {
       const pdfDoc = await generateQuotationPDF(bundle.quotation, bundle.companySettings)
       pdfDoc.save(filename)
-      archiveJsPdfInBackground(pdfDoc, { filename: archiveFilename, category: 'Quotations' })
+      archiveJsPdfInBackground(pdfDoc, {
+        filename: archiveFilename,
+        category: 'Quotations',
+        logDownload: true,
+        entityId: bundle.quotation.id,
+        referenceCode: bundle.quotation.quotation_number || filename,
+      })
     }
     return filename
   }

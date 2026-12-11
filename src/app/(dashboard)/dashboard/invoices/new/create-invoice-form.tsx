@@ -771,6 +771,9 @@ export function CreateInvoiceForm({
           initialInvoice?.id ? String(initialInvoice.id) : null
         ),
         category: 'Invoices',
+        logDownload: true,
+        entityId: initialInvoice?.id ? String(initialInvoice.id) : null,
+        referenceCode: snap.invoice_number || null,
       })
     } catch (err) {
       console.error('Failed to download PDF:', err)

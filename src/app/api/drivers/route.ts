@@ -1,3 +1,4 @@
+import { NextResponse } from 'next/server'
 import { jsonErr, jsonOk, parseJsonBody, requireAuthenticatedUser } from '@/lib/api/route-helpers'
 import { archiveDriver, createDriver, updateDriver } from '@/app/(dashboard)/dashboard/drivers/driver-actions'
 import { addDriverIncidentAction, addDriverLeaveAction } from '@/app/(dashboard)/dashboard/drivers/[id]/driver-actions'
@@ -72,10 +73,27 @@ export async function PATCH(request: Request) {
 
     const res = await updateDriver(id, body as Parameters<typeof updateDriver>[1])
     if (!res.success) {
-      return jsonErr(res.error || 'Failed to update driver.', 400)
+      return NextResponse.json(
+        {
+          success: false,
+          error: res.error || 'Failed to update driver.',
+          requiresReason: Boolean(res.requiresReason),
+          modifiedFields: res.modifiedFields || [],
+          modifiedFieldLabels: res.modifiedFieldLabels || [],
+        },
+        { status: 400 }
+      )
     }
 
-    return jsonOk({ id })
+    return jsonOk({
+      id,
+      pendingApproval: Boolean(res.pendingApproval),
+      approvalRequestId: res.approvalRequestId || null,
+      appliedEmptyFields: res.appliedEmptyFields || [],
+      modifiedFields: res.modifiedFields || [],
+      staffEditCount: res.staffEditCount,
+      message: res.message,
+    })
   } catch (err: unknown) {
     return jsonErr(err instanceof Error ? err.message : 'Unexpected server error updating driver.', 500)
   }

@@ -175,6 +175,7 @@ export default async function DashboardPage() {
           soon: 0,
           upcoming: 0,
           urgentOrCritical: 0,
+          approval: 0,
           handover: 0,
           return: 0,
           payment: 0,

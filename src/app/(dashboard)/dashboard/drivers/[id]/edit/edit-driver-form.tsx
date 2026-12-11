@@ -15,6 +15,7 @@ import {
 } from '@/lib/documents/inline-upload-client'
 import { UploadProgressPanel } from '@/components/shared/upload-progress-panel'
 import type { BatchUploadProgressState } from '@/lib/api/upload-with-progress'
+import { EditLockBanner, evaluateClientEditLock } from '@/components/shared/edit-lock-banner'
 import { toast } from '@/components/ui/app-toast'
 
 interface EditableDriverRecord {
@@ -35,18 +36,21 @@ interface EditableDriverRecord {
   police_clearance_expiry?: string | null
   medical_expiry?: string | null
   status?: string | null
+  staff_edit_count?: number | null
   notes?: string | null
 }
 
 interface Props {
   driver: EditableDriverRecord
   existingDocuments?: ExistingEntityDocumentSummary[]
+  userRole?: string
 }
 
-export default function EditDriverForm({ driver, existingDocuments = [] }: Props) {
+export default function EditDriverForm({ driver, existingDocuments = [], userRole = 'viewer' }: Props) {
   const router = useRouter()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [changeReason, setChangeReason] = useState('')
   const [queuedDocs, setQueuedDocs] = useState<QueuedEntityDocument[]>([])
   const [docUploadProgress, setDocUploadProgress] = useState<BatchUploadProgressState | null>(null)
   const uploadAbortRef = useRef<AbortController | null>(null)
@@ -78,14 +82,32 @@ export default function EditDriverForm({ driver, existingDocuments = [] }: Props
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (loading) return
-    setLoading(true)
     setError(null)
+
+    const lockCheck = evaluateClientEditLock({
+      entityType: 'driver',
+      userRole,
+      staffEditCount: driver.staff_edit_count,
+      existingRow: driver as unknown as Record<string, unknown>,
+      nextValues: formData,
+    })
+
+    if (lockCheck.requiresReason && changeReason.trim().length < 5) {
+      const msg =
+        'This driver record is protected. Please enter a Reason for Editing (minimum 5 characters) before submitting changes to existing fields.'
+      setError(msg)
+      toast.error(msg)
+      return
+    }
+
+    setLoading(true)
 
     try {
       const res = await apiRequestJson('/api/drivers', 'PATCH', {
         action: 'update',
         id: driver.id,
         ...formData,
+        changeReason: changeReason.trim() || undefined,
       })
       if (!res.success) {
         const msg = res.error || 'Failed to update driver.'
@@ -93,6 +115,9 @@ export default function EditDriverForm({ driver, existingDocuments = [] }: Props
         toast.error(msg)
         return
       }
+
+      const isPendingApproval = Boolean((res as { pendingApproval?: boolean }).pendingApproval)
+      const baseTitle = isPendingApproval ? 'Edit submitted for Owner approval' : 'Driver updated'
 
       if (queuedDocs.length > 0) {
         const count = queuedDocs.length
@@ -123,9 +148,20 @@ export default function EditDriverForm({ driver, existingDocuments = [] }: Props
         revokeQueuedDocumentPreviews(queuedDocs)
         setQueuedDocs([])
         setDocUploadProgress(null)
-        reportBatchDocumentUploadToast('Driver updated', count, uploadSummary)
+        reportBatchDocumentUploadToast(baseTitle, count, uploadSummary)
+        if (isPendingApproval) {
+          toast.info(
+            String(res.message || 'Existing field changes submitted with your reason note for Owner approval.')
+          )
+        }
       } else {
-        toast.success('Driver details updated.')
+        if (isPendingApproval) {
+          toast.info(
+            String(res.message || 'Existing field changes submitted with your reason note for Owner approval.')
+          )
+        } else {
+          toast.success(String(res.message || 'Driver details updated.'))
+        }
       }
 
       router.push(`/dashboard/drivers/${driver.id}`)
@@ -333,6 +369,16 @@ export default function EditDriverForm({ driver, existingDocuments = [] }: Props
             onCancel={() => uploadAbortRef.current?.abort()}
           />
         )}
+
+        <EditLockBanner
+          entityType="driver"
+          userRole={userRole}
+          staffEditCount={driver.staff_edit_count}
+          existingRow={driver as unknown as Record<string, unknown>}
+          nextValues={formData}
+          changeReason={changeReason}
+          onChangeReason={setChangeReason}
+        />
 
         <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex justify-end gap-3">
           <Link

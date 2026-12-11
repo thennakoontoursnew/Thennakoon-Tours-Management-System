@@ -1,4 +1,6 @@
+import { NextResponse } from 'next/server'
 import { jsonErr, jsonOk, omitKeys, parseJsonBody, requireAuthenticatedUser } from '@/lib/api/route-helpers'
+import { executeLockedEntityUpdate } from '@/lib/audit/edit-lock-server'
 import {
   createOwnerPayoutAction,
   createOwnerStatementAction,
@@ -180,45 +182,69 @@ export async function PATCH(request: Request) {
       return jsonErr('Owner Full Name is required.', 400)
     }
 
-    const { supabase } = auth
+    const { supabase, user } = auth
     const { data: existing } = await supabase
       .from('vehicle_owners')
       .select('*')
       .eq('id', id)
       .maybeSingle()
 
+    if (!existing) {
+      return jsonErr('Vehicle owner record not found.', 404)
+    }
+
     const updatePayload: Record<string, unknown> = {
       ...buildOwnerPayload(body, existing as Record<string, unknown> | null),
-      updated_at: new Date().toISOString(),
     }
 
-    let { data: updated, error } = await supabase
-      .from('vehicle_owners')
-      .update(updatePayload)
-      .eq('id', id)
-      .select()
-      .single()
+    const ownerLabel = `${existing.owner_number || id} (${String(body.full_name || existing.full_name || '').trim()})`.trim()
+    const changeReason = cleanOpt(body.changeReason) ?? cleanOpt(body.change_reason)
 
-    if (error && /account_holder_name|account_number|bank_swift_or_notes|PGRST204/i.test(error.message || '')) {
-      const legacyOwner = omitKeys(updatePayload, ['account_holder_name', 'account_number', 'bank_swift_or_notes'])
-      const retry = await supabase.from('vehicle_owners').update(legacyOwner).eq('id', id).select().single()
-      updated = retry.data
-      error = retry.error
-    }
-
-    if (error) {
-      return jsonErr(error.message || 'Failed to update vehicle owner.', 400)
-    }
-
-    await supabase.rpc('log_audit_action_internal', {
-      p_action: 'OWNER_UPDATED',
-      p_entity_type: 'vehicle_owner',
-      p_entity_id: id,
-      p_description: `Updated vehicle owner ${existing?.owner_number || id} (${body.full_name})`,
+    const lockRes = await executeLockedEntityUpdate({
+      supabase,
+      user,
+      entityType: 'vehicle_owner',
+      entityId: id,
+      entityLabel: ownerLabel,
+      referenceCode: existing.owner_number || null,
+      candidatePayload: updatePayload,
+      changeReason,
+      auditUpdateAction: 'OWNER_UPDATED',
+      auditEntityType: 'vehicle_owner',
+      descriptionPrefix: 'Updated vehicle owner',
     })
 
+    if (!lockRes.success) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: lockRes.error || 'Failed to update vehicle owner.',
+          requiresReason: Boolean(lockRes.requiresReason),
+          modifiedFields: lockRes.modifiedFields || [],
+          modifiedFieldLabels: lockRes.modifiedFieldLabels || [],
+        },
+        { status: lockRes.statusCode || 400 }
+      )
+    }
+
+    const { data: updated } = await supabase
+      .from('vehicle_owners')
+      .select('*')
+      .eq('id', id)
+      .maybeSingle()
+
     revalidatePath('/dashboard/fleet/owners')
-    return jsonOk({ owner: updated, data: updated })
+    revalidatePath('/dashboard/audit-logs')
+    return jsonOk({
+      owner: updated || existing,
+      data: updated || existing,
+      pendingApproval: Boolean(lockRes.pendingApproval),
+      approvalRequestId: lockRes.approvalRequestId || null,
+      appliedEmptyFields: lockRes.appliedEmptyFields || [],
+      modifiedFields: lockRes.modifiedFields || [],
+      staffEditCount: lockRes.staffEditCount,
+      message: lockRes.message,
+    })
   } catch (err: unknown) {
     return jsonErr(err instanceof Error ? err.message : 'Unexpected server error updating vehicle owner.', 500)
   }

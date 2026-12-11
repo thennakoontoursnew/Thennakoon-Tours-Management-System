@@ -9,8 +9,10 @@ import {
 } from '@/lib/fleet/fleet-alerts-utils'
 import type { SendFleetWhatsAppAlertInput } from '@/lib/actions/whatsapp-actions'
 import type { FleetAlertCategory } from '@/lib/utils/whatsapp'
+import { isOwnerRole } from '@/lib/auth/owner-guard'
 
 export type UpcomingTaskCategory =
+  | 'approval'
   | 'handover'
   | 'return'
   | 'payment'
@@ -41,6 +43,7 @@ export interface UpcomingTasksCounts {
   soon: number
   upcoming: number
   urgentOrCritical: number
+  approval: number
   handover: number
   return: number
   payment: number
@@ -111,6 +114,7 @@ function emptyResult(todayColombo: string): UpcomingTasksResult {
       soon: 0,
       upcoming: 0,
       urgentOrCritical: 0,
+      approval: 0,
       handover: 0,
       return: 0,
       payment: 0,
@@ -311,11 +315,12 @@ export async function getUpcomingActionTasks(): Promise<UpcomingTasksResult> {
 
     const { data: profile } = await supabase
       .from('profiles')
-      .select('role')
+      .select('role, is_active')
       .eq('id', user.id)
       .maybeSingle()
 
     const role = profile?.role ?? 'viewer'
+    const callerIsOwner = isOwnerRole({ role: profile?.role, is_active: profile?.is_active })
     const staffRoles = new Set(['owner', 'admin', 'manager', 'booking_staff', 'finance_staff', 'viewer'])
     if (!staffRoles.has(role)) {
       return emptyResult(today)
@@ -334,6 +339,7 @@ export async function getUpcomingActionTasks(): Promise<UpcomingTasksResult> {
       maintenanceRes,
       vehiclesRes,
       companyRes,
+      approvalsRes,
     ] = await Promise.all([
       supabase
         .from('bookings')
@@ -396,10 +402,44 @@ export async function getUpcomingActionTasks(): Promise<UpcomingTasksResult> {
         .select('company_name, fleet_manager_whatsapp, whatsapp_number, phone_primary')
         .limit(1)
         .maybeSingle(),
+      callerIsOwner
+        ? supabase
+            .from('edit_approval_requests')
+            .select('id, entity_type, entity_label, requested_by_name, change_reason, proposed_changes, created_at')
+            .eq('status', 'pending')
+            .order('created_at', { ascending: false })
+            .limit(40)
+        : Promise.resolve({ data: null, error: null }),
     ])
 
     const tasks: UpcomingTaskItem[] = []
     const cs = (companyRes.data as CompanyContactRow | null) || null
+
+    if (callerIsOwner && Array.isArray(approvalsRes.data)) {
+      for (const req of approvalsRes.data as Array<{
+        id: string
+        entity_type: string
+        entity_label: string | null
+        requested_by_name: string | null
+        change_reason: string
+        proposed_changes: Record<string, unknown> | null
+        created_at: string
+      }>) {
+        const fieldCount = Object.keys(req.proposed_changes || {}).length
+        tasks.push({
+          id: `approval-${req.id}`,
+          category: 'approval',
+          urgency: 'critical',
+          title: `Edit Approval Needed: ${req.entity_label || req.entity_type}`,
+          subtitle: `By ${req.requested_by_name || 'Staff'} (${fieldCount} field${fieldCount === 1 ? '' : 's'}) — "${req.change_reason}"`,
+          dueDate: toColomboYmd(req.created_at),
+          dueLabel: 'Pending Owner Approval',
+          metaBadge: `${req.entity_type.replace(/_/g, ' ').toUpperCase()} EDIT`,
+          actionLabel: 'Review Edit',
+          actionHref: '/dashboard/audit-logs?tab=approvals',
+        })
+      }
+    }
 
     const agreementByOwner = new Map<string, OwnerAgreementResponsibilityRow>()
     for (const oa of ((ownerAgreementsRes.data ?? []) as OwnerAgreementRow[])) {
@@ -903,12 +943,13 @@ export async function getUpcomingActionTasks(): Promise<UpcomingTasksResult> {
       upcoming: 3,
     }
     const categoryRank: Record<UpcomingTaskCategory, number> = {
-      handover: 0,
-      return: 1,
-      payment: 2,
-      agreement: 3,
-      lead: 4,
-      maintenance: 5,
+      approval: 0,
+      handover: 1,
+      return: 2,
+      payment: 3,
+      agreement: 4,
+      lead: 5,
+      maintenance: 6,
     }
 
     tasks.sort((a, b) => {
@@ -929,6 +970,7 @@ export async function getUpcomingActionTasks(): Promise<UpcomingTasksResult> {
       soon: tasks.filter((t) => t.urgency === 'soon').length,
       upcoming: tasks.filter((t) => t.urgency === 'upcoming').length,
       urgentOrCritical: tasks.filter((t) => t.urgency === 'critical' || t.urgency === 'urgent').length,
+      approval: tasks.filter((t) => t.category === 'approval').length,
       handover: tasks.filter((t) => t.category === 'handover').length,
       return: tasks.filter((t) => t.category === 'return').length,
       payment: tasks.filter((t) => t.category === 'payment').length,

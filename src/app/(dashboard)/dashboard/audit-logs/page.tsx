@@ -1,10 +1,16 @@
 ﻿import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { AuditLogsClient, type AuditLogEntry } from './audit-logs-client'
+import { isOwnerRole } from '@/lib/auth/owner-guard'
+import type { EditApprovalRequestRow } from '@/lib/audit/edit-lock'
+import {
+  AuditLogsClient,
+  type AuditLogEntry,
+  type StaffActorOption,
+} from './audit-logs-client'
 
 export const metadata = {
-  title: 'Audit Logs — Thennakoon Tours Management System',
+  title: 'Staff Activity Log Sheet & Edit Approvals — Thennakoon Tours Management System',
 }
 
 interface RawAuditLogRow {
@@ -33,7 +39,11 @@ interface ProfileLookup {
   designation: string | null
 }
 
-export default async function AuditLogsPage() {
+export default async function AuditLogsPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ tab?: string }>
+}) {
   const supabase = await createClient()
   const {
     data: { user },
@@ -43,32 +53,40 @@ export default async function AuditLogsPage() {
 
   const { data: callerProfile } = await supabase
     .from('profiles')
-    .select('role')
+    .select('id, role, is_active')
     .eq('id', user.id)
     .maybeSingle()
 
-  if (!callerProfile || !['owner', 'admin'].includes(callerProfile.role)) {
+  if (!isOwnerRole(callerProfile)) {
     redirect('/unauthorized')
   }
 
-  // Use admin client when available (supports 'admin' role alongside RLS 'owner' policy)
-  const dbClient =
-    process.env.SUPABASE_SERVICE_ROLE_KEY && callerProfile.role !== 'owner'
-      ? createAdminClient()
-      : supabase
+  const resolvedParams = searchParams ? await searchParams : {}
+  const initialTab = resolvedParams?.tab === 'approvals' ? 'approvals' : 'logs'
 
-  const [logsRes, countRes, profilesRes] = await Promise.all([
+  const dbClient = process.env.SUPABASE_SERVICE_ROLE_KEY ? createAdminClient() : supabase
+
+  const [logsRes, countRes, profilesRes, approvalsRes] = await Promise.all([
     dbClient
       .from('audit_logs')
       .select('*')
       .order('created_at', { ascending: false })
-      .limit(300),
+      .limit(400),
     dbClient.from('audit_logs').select('id', { count: 'exact', head: true }),
-    dbClient.from('profiles').select('id, full_name, email, role, designation'),
+    dbClient
+      .from('profiles')
+      .select('id, full_name, email, role, designation')
+      .order('full_name', { ascending: true }),
+    dbClient
+      .from('edit_approval_requests')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(200),
   ])
 
+  const profilesList = (profilesRes.data || []) as ProfileLookup[]
   const profileMap = new Map<string, ProfileLookup>()
-  ;((profilesRes.data || []) as ProfileLookup[]).forEach((p) => {
+  profilesList.forEach((p) => {
     profileMap.set(p.id, p)
   })
 
@@ -85,6 +103,11 @@ export default async function AuditLogsPage() {
       baseMetadata.new_values = row.new_values
     }
 
+    const referenceCode =
+      typeof baseMetadata.reference_code === 'string' && baseMetadata.reference_code.trim()
+        ? baseMetadata.reference_code.trim()
+        : null
+
     return {
       id: row.id,
       userId: uid,
@@ -95,6 +118,7 @@ export default async function AuditLogsPage() {
       action: row.action || 'SYSTEM_EVENT',
       entityType: row.entity_type || row.table_name || 'system',
       entityId: row.entity_id || row.record_id || null,
+      referenceCode,
       description: row.description || row.details || '',
       metadata: baseMetadata,
       ipAddress: row.ip_address || null,
@@ -102,14 +126,22 @@ export default async function AuditLogsPage() {
     }
   })
 
+  const staffOptions: StaffActorOption[] = profilesList.map((p) => ({
+    id: p.id,
+    fullName: p.full_name || p.email || `User ${p.id.slice(0, 6)}`,
+    role: p.role || 'viewer',
+  }))
+
+  const approvalRequests = (approvalsRes.data || []) as EditApprovalRequestRow[]
+
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-black text-slate-900 dark:text-white">
-          System Audit Logs &amp; Activity Trail
+          Staff Activity Log Sheet &amp; Edit Approvals
         </h1>
         <p className="text-slate-500 dark:text-slate-400 text-sm mt-1">
-          Real-time traceability across bookings, invoices, receipts, agreements, fleet updates, and authentication events.
+          Owner-exclusive monitoring across all staff creates, updates, deletes, PDF downloads, field diffs, and protected record edit approvals.
         </p>
       </div>
 
@@ -119,9 +151,18 @@ export default async function AuditLogsPage() {
         </div>
       )}
 
+      {approvalsRes.error && (
+        <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/20 text-xs font-semibold text-amber-700 dark:text-amber-300">
+          Unable to load approval queue: {approvalsRes.error.message}
+        </div>
+      )}
+
       <AuditLogsClient
         logs={normalizedLogs}
         totalCount={countRes.count ?? normalizedLogs.length}
+        approvalRequests={approvalRequests}
+        staffOptions={staffOptions}
+        initialTab={initialTab}
       />
     </div>
   )

@@ -10,7 +10,11 @@ export default async function EditVehiclePage({ params }: PageProps) {
   const { id } = await params
   const supabase = await createClient()
 
-  const [vehicleRes, categoriesRes, ownersRes, docsRes, mediaRes] = await Promise.all([
+  const {
+    data: { user },
+  } = await supabase.auth.getUser()
+
+  const [vehicleRes, categoriesRes, ownersRes, docsRes, mediaRes, profileRes] = await Promise.all([
     supabase.from('vehicles').select('*').eq('id', id).single(),
     supabase
       .from('vehicle_categories')
@@ -34,6 +38,9 @@ export default async function EditVehiclePage({ params }: PageProps) {
       .select('*')
       .eq('vehicle_id', id)
       .order('created_at', { ascending: false }),
+    user
+      ? supabase.from('profiles').select('role').eq('id', user.id).maybeSingle()
+      : Promise.resolve({ data: null }),
   ])
 
   if (vehicleRes.error || !vehicleRes.data) {
@@ -47,6 +54,7 @@ export default async function EditVehiclePage({ params }: PageProps) {
       owners={ownersRes.data || []}
       existingDocuments={docsRes.data || []}
       existingMedia={mediaRes.error ? [] : mediaRes.data || []}
+      userRole={profileRes.data?.role || 'viewer'}
     />
   )
 }

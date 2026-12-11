@@ -1,6 +1,8 @@
+import { NextResponse } from 'next/server'
 import { jsonErr, jsonOk, omitKeys, parseJsonBody, requireAuthenticatedUser } from '@/lib/api/route-helpers'
 import { customerSchema } from '@/lib/validations/master-data'
 import { searchCustomersInDb } from '@/lib/crm/customer-search'
+import { executeLockedEntityUpdate } from '@/lib/audit/edit-lock-server'
 import { revalidatePath } from 'next/cache'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
@@ -268,37 +270,60 @@ export async function PATCH(request: Request) {
       account_number: cleanOpt(body.account_number),
       bank_swift_or_notes: cleanOpt(body.bank_swift_or_notes),
       updated_by: user.id,
-      updated_at: new Date().toISOString(),
     }
 
-    let { error } = await supabase.from('customers').update(updatePayload).eq('id', id)
+    const { data: existingCustomer } = await supabase
+      .from('customers')
+      .select('customer_code, full_name')
+      .eq('id', id)
+      .maybeSingle()
 
-    if (error && /bank_name|bank_branch|account_holder_name|account_number|bank_swift_or_notes|PGRST204/i.test(error.message || '')) {
-      const legacyPayload = omitKeys(updatePayload, [
-        'bank_name',
-        'bank_branch',
-        'account_holder_name',
-        'account_number',
-        'bank_swift_or_notes',
-      ])
-      const retry = await supabase.from('customers').update(legacyPayload).eq('id', id)
-      error = retry.error
-    }
+    const entityLabel = existingCustomer
+      ? `${existingCustomer.customer_code || ''} (${parsed.data.full_name || existingCustomer.full_name})`.trim()
+      : parsed.data.full_name
 
-    if (error) {
-      return jsonErr(`Failed to update customer: ${error.message}`, 400)
-    }
+    const changeReason =
+      cleanOpt(body.changeReason) ?? cleanOpt(body.change_reason)
 
-    await supabase.rpc('log_audit_action_internal', {
-      p_action: 'UPDATE_CUSTOMER',
-      p_entity_type: 'customer',
-      p_entity_id: id,
-      p_description: `Updated customer details (${parsed.data.full_name})`,
+    const lockRes = await executeLockedEntityUpdate({
+      supabase,
+      user,
+      entityType: 'customer',
+      entityId: id,
+      entityLabel,
+      referenceCode: existingCustomer?.customer_code || null,
+      candidatePayload: updatePayload,
+      changeReason,
+      auditUpdateAction: 'UPDATE_CUSTOMER',
+      auditEntityType: 'customer',
+      descriptionPrefix: 'Updated customer',
     })
+
+    if (!lockRes.success) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: lockRes.error || 'Failed to update customer.',
+          requiresReason: Boolean(lockRes.requiresReason),
+          modifiedFields: lockRes.modifiedFields || [],
+          modifiedFieldLabels: lockRes.modifiedFieldLabels || [],
+        },
+        { status: lockRes.statusCode || 400 }
+      )
+    }
 
     revalidatePath(`/dashboard/customers/${id}`)
     revalidatePath('/dashboard/customers')
-    return jsonOk({ id })
+    revalidatePath('/dashboard/audit-logs')
+    return jsonOk({
+      id,
+      pendingApproval: Boolean(lockRes.pendingApproval),
+      approvalRequestId: lockRes.approvalRequestId || null,
+      appliedEmptyFields: lockRes.appliedEmptyFields || [],
+      modifiedFields: lockRes.modifiedFields || [],
+      staffEditCount: lockRes.staffEditCount,
+      message: lockRes.message,
+    })
   } catch (err: unknown) {
     return jsonErr(err instanceof Error ? err.message : 'Unexpected server error updating customer.', 500)
   }

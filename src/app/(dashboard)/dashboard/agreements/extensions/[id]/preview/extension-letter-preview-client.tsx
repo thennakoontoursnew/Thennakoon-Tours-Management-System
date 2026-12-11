@@ -82,6 +82,12 @@ export function ExtensionLetterPreviewClient({
           extension?.id ? String(extension.id) : null
         ),
         category: isOwner ? 'Agreements/Owner' : 'Agreements/User',
+        logDownload: true,
+        entityId: extension?.id ? String(extension.id) : null,
+        referenceCode:
+          typeof extension?.extension_number === 'string'
+            ? extension.extension_number
+            : pdfFilename,
       })
     } catch (err) {
       console.error('Failed to generate extension PDF:', err)

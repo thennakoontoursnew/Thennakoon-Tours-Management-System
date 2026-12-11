@@ -1,6 +1,6 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
-import { isPrimarySystemOwner } from '@/lib/auth/owner-guard'
+import { isOwnerRole, isPrimarySystemOwner } from '@/lib/auth/owner-guard'
 
 export async function updateSession(request: NextRequest) {
   const { pathname, searchParams } = request.nextUrl
@@ -157,6 +157,12 @@ export async function updateSession(request: NextRequest) {
     // 5. Role-based sub-route authorization
     if (pathname.startsWith('/dashboard/users')) {
       if (profile.role !== 'owner') {
+        return safeRedirect('/unauthorized')
+      }
+    }
+
+    if (pathname.startsWith('/dashboard/audit-logs')) {
+      if (!isOwnerRole(profile)) {
         return safeRedirect('/unauthorized')
       }
     }

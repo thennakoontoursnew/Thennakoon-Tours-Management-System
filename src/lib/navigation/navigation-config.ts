@@ -462,13 +462,13 @@ export const NAVIGATION_CONFIG: NavigationSection[] = [
       },
       {
         id: 'audit_logs',
-        label: 'Audit Logs',
+        label: 'Staff Activity Log Sheet',
         href: '/dashboard/audit-logs',
         iconName: 'ScrollText',
         sectionId: 'system',
-        requiredRoles: ['owner', 'admin'],
+        requiredRoles: ['owner'],
         enabled: true,
-        keywords: ['audit', 'logs', 'activity', 'history', 'security'],
+        keywords: ['audit', 'logs', 'activity', 'staff', 'approvals', 'history', 'security'],
       },
       {
         id: 'test_data_reset',

@@ -214,6 +214,9 @@ export function UserAgreementPreviewClient({
       archiveJsPdfInBackground(doc, {
         filename: buildPcloudPdfFilename('User-Agreement', docNum, activeAgreementData?.id),
         category: 'Agreements/User',
+        logDownload: true,
+        entityId: activeAgreementData?.id || null,
+        referenceCode: docNum,
       })
     } catch (err: unknown) {
       console.error('Failed to generate User Agreement PDF:', err)

@@ -11,6 +11,7 @@ import {
   FileSignature,
   KeyRound,
   RotateCcw,
+  ShieldAlert,
   UserPlus,
   Wrench,
   X,
@@ -34,6 +35,8 @@ const URGENCY_BADGE: Record<UpcomingTaskUrgency, string> = {
 
 function getCategoryIcon(category: UpcomingTaskCategory) {
   switch (category) {
+    case 'approval':
+      return <ShieldAlert className="w-4 h-4 text-rose-600 dark:text-rose-400" />
     case 'handover':
       return <KeyRound className="w-4 h-4 text-blue-600 dark:text-blue-400" />
     case 'return':
@@ -167,6 +170,11 @@ export function UpcomingTasksPopup({ initialData }: { initialData: UpcomingTasks
 
         {/* Category Summary Strip */}
         <div className="px-6 py-2.5 bg-slate-50 dark:bg-slate-950/50 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-2 text-[11px]">
+          {initialData.counts.approval > 0 && (
+            <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300 font-bold">
+              {initialData.counts.approval} Edit Approval{initialData.counts.approval > 1 ? 's' : ''}
+            </span>
+          )}
           {initialData.counts.handover > 0 && (
             <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300 font-semibold">
               {initialData.counts.handover} Handover{initialData.counts.handover > 1 ? 's' : ''}
