@@ -61,6 +61,12 @@ interface FuelTrackingClientProps {
 
 const FUEL_TYPES = ['diesel', 'petrol', 'electric', 'hybrid', 'cng', 'lpg']
 
+function normalizeVehicleFuelForLog(rawFuel?: string | null): string {
+  const lower = (rawFuel || '').trim().toLowerCase()
+  if (lower === 'plug_in_hybrid') return 'hybrid'
+  return FUEL_TYPES.includes(lower) ? lower : 'diesel'
+}
+
 function FuelLogModal({
   onClose,
   vehicles,
@@ -84,7 +90,7 @@ function FuelLogModal({
           vehicle_id: initialLog.vehicle_id || '',
           driver_id: initialLog.driver_id || '',
           log_date: initialLog.log_date || today,
-          fuel_type: initialLog.fuel_type || 'diesel',
+          fuel_type: normalizeVehicleFuelForLog(initialLog.fuel_type),
           liters: String(initialLog.liters ?? ''),
           cost_per_liter: String(initialLog.cost_per_liter ?? ''),
           odometer_reading:
@@ -101,7 +107,7 @@ function FuelLogModal({
           vehicle_id: vehicles[0]?.id || '',
           driver_id: '',
           log_date: today,
-          fuel_type: vehicles[0]?.fuel_type || 'diesel',
+          fuel_type: normalizeVehicleFuelForLog(vehicles[0]?.fuel_type),
           liters: '',
           cost_per_liter: '',
           odometer_reading: '',
@@ -120,7 +126,7 @@ function FuelLogModal({
     setForm((prev) => ({
       ...prev,
       vehicle_id: newVehicleId,
-      fuel_type: picked?.fuel_type || prev.fuel_type,
+      fuel_type: picked ? normalizeVehicleFuelForLog(picked.fuel_type) : prev.fuel_type,
     }))
   }
 

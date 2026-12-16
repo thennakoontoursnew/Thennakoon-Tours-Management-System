@@ -111,12 +111,81 @@ export interface MaintenanceCompletionInput {
   responsible_party?: 'company' | 'owner' | 'customer'
 }
 
+const VALID_INSPECTION_TYPES = new Set([
+  'pre_handover',
+  'return',
+  'general',
+  'maintenance',
+  'damage',
+  'pre_onboarding',
+  'onboarding',
+])
+const VALID_INSPECTION_CONDITIONS = new Set([
+  'pass',
+  'fail',
+  'conditional',
+  'attention_required',
+  'damage_found',
+  'maintenance_required',
+])
+const VALID_INSPECTION_STATUSES = new Set(['draft', 'in_progress', 'completed', 'cancelled'])
+const VALID_TASK_TYPES = new Set([
+  'routine_service',
+  'oil_change',
+  'filter_change',
+  'tyres',
+  'brake_service',
+  'battery',
+  'air_conditioning',
+  'electrical',
+  'engine_repair',
+  'body_repair',
+  'accident_repair',
+  'cleaning_detailing',
+  'inspection_followup',
+  'other',
+])
+const VALID_TASK_PRIORITIES = new Set(['low', 'normal', 'high', 'critical'])
+
+function cleanAllowedEnum(
+  raw: unknown,
+  allowed: Set<string>,
+  fallback: string,
+  fieldLabel: string
+): string {
+  const val = typeof raw === 'string' ? raw.trim().toLowerCase() : ''
+  if (!val) return fallback
+  if (!allowed.has(val)) {
+    throw new Error(`${fieldLabel}: invalid option "${raw}". Allowed: ${Array.from(allowed).join(', ')}`)
+  }
+  return val
+}
+
 export async function createVehicleInspectionAction(inspectionData: VehicleInspectionPayload) {
   const supabase = await createClient()
 
   const {
     data: { user },
   } = await supabase.auth.getUser()
+
+  const resolvedInspectionType = cleanAllowedEnum(
+    inspectionData.inspection_type,
+    VALID_INSPECTION_TYPES,
+    'general',
+    'Inspection Type'
+  )
+  const resolvedCondition = cleanAllowedEnum(
+    inspectionData.overall_condition,
+    VALID_INSPECTION_CONDITIONS,
+    'pass',
+    'Overall Condition'
+  )
+  const resolvedStatus = cleanAllowedEnum(
+    inspectionData.status,
+    VALID_INSPECTION_STATUSES,
+    'completed',
+    'Inspection Status'
+  )
 
   const inspNum = `INS-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`
 
@@ -149,12 +218,12 @@ export async function createVehicleInspectionAction(inspectionData: VehicleInspe
       booking_id: inspectionData.booking_id || null,
       agreement_id: inspectionData.agreement_id || null,
       inspector_id: user?.id || null,
-      inspection_type: inspectionData.inspection_type || 'general',
+      inspection_type: resolvedInspectionType,
       inspection_date: inspectionData.inspection_date || new Date().toISOString(),
       odometer_reading: odoVal,
       fuel_level_percent: fuelVal,
-      overall_condition: inspectionData.overall_condition || 'pass',
-      status: inspectionData.status || 'completed',
+      overall_condition: resolvedCondition,
+      status: resolvedStatus,
       checklist_data: inspectionData.checklist_data || {},
       damage_notes: inspectionData.damage_notes || null,
       user_deductions_json: Array.isArray(inspectionData.user_deductions_json)
@@ -266,6 +335,25 @@ export async function updateVehicleInspectionAction(inspectionId: string, inspec
       ? Number(inspectionData.fuel_level_percent)
       : null
 
+  const resolvedInspectionType = cleanAllowedEnum(
+    inspectionData.inspection_type,
+    VALID_INSPECTION_TYPES,
+    'general',
+    'Inspection Type'
+  )
+  const resolvedCondition = cleanAllowedEnum(
+    inspectionData.overall_condition,
+    VALID_INSPECTION_CONDITIONS,
+    'pass',
+    'Overall Condition'
+  )
+  const resolvedStatus = cleanAllowedEnum(
+    inspectionData.status,
+    VALID_INSPECTION_STATUSES,
+    'completed',
+    'Inspection Status'
+  )
+
   const targetVehicleId = inspectionData.vehicle_id || existing.vehicle_id
 
   const { error } = await supabase
@@ -274,11 +362,11 @@ export async function updateVehicleInspectionAction(inspectionId: string, inspec
       vehicle_id: targetVehicleId,
       booking_id: inspectionData.booking_id || null,
       agreement_id: inspectionData.agreement_id || null,
-      inspection_type: inspectionData.inspection_type || 'general',
+      inspection_type: resolvedInspectionType,
       odometer_reading: odoVal,
       fuel_level_percent: fuelVal,
-      overall_condition: inspectionData.overall_condition || 'pass',
-      status: inspectionData.status || 'completed',
+      overall_condition: resolvedCondition,
+      status: resolvedStatus,
       checklist_data: inspectionData.checklist_data || {},
       damage_notes: inspectionData.damage_notes || null,
       user_deductions_json: Array.isArray(inspectionData.user_deductions_json)
@@ -399,6 +487,15 @@ export async function createMaintenanceTaskAction(taskData: MaintenanceTaskInput
       return { success: false, error: 'Vehicle and maintenance task title are required.' }
     }
 
+    const resolvedTaskType = (taskData.task_type || '').trim().toLowerCase() || 'routine_service'
+    if (!VALID_TASK_TYPES.has(resolvedTaskType)) {
+      return { success: false, error: `Task Type: invalid option "${taskData.task_type}".` }
+    }
+    const resolvedPriority = (taskData.priority || '').trim().toLowerCase() || 'normal'
+    if (!VALID_TASK_PRIORITIES.has(resolvedPriority)) {
+      return { success: false, error: `Priority: expected low, normal, high, or critical.` }
+    }
+
     const taskNum = `MNT-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`
 
     const { data: task, error } = await supabase
@@ -409,10 +506,10 @@ export async function createMaintenanceTaskAction(taskData: MaintenanceTaskInput
         inspection_id: taskData.inspection_id || null,
         damage_id: taskData.damage_id || null,
         booking_id: taskData.booking_id || null,
-        task_type: taskData.task_type || 'routine_service',
+        task_type: resolvedTaskType,
         title: taskData.title.trim(),
         description: taskData.description?.trim() || null,
-        priority: taskData.priority || 'normal',
+        priority: resolvedPriority,
         status: 'scheduled',
         scheduled_date: taskData.scheduled_date || new Date().toISOString().slice(0, 10),
         scheduled_mileage: taskData.scheduled_mileage || null,

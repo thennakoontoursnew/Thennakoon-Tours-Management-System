@@ -2,7 +2,8 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
-import { customerSchema, customerNoteSchema } from '@/lib/validations/master-data'
+import { customerSchema, customerNoteSchema, formatZodIssueError } from '@/lib/validations/master-data'
+import { getErrorMessage } from '@/lib/validations/zod-helpers'
 import { z } from 'zod'
 
 type CustomerInput = z.infer<typeof customerSchema>
@@ -33,7 +34,7 @@ export async function createCustomer(values: CustomerInput, tagIds: string[] = [
 
     const parsed = customerSchema.safeParse(values)
     if (!parsed.success) {
-      return { success: false, error: parsed.error.issues[0].message }
+      return { success: false, error: formatZodIssueError(parsed.error) }
     }
 
     // Explicitly normalize optional date fields and optional strings to NULL instead of empty strings ""
@@ -53,7 +54,7 @@ export async function createCustomer(values: CustomerInput, tagIds: string[] = [
       city: values.city?.trim() || null,
       country: values.country?.trim() || null,
       driving_license_number: values.driving_license_number?.trim() || null,
-      source: (values.source?.trim() as any) || null,
+      source: parsed.data.source || null,
       preferred_vehicle_id: values.preferred_vehicle_id?.trim() || null,
       signature_url: values.signature_url?.trim() || null,
       notes: values.notes?.trim() || null,
@@ -97,8 +98,8 @@ export async function createCustomer(values: CustomerInput, tagIds: string[] = [
     revalidatePath('/dashboard/customers')
     revalidatePath('/dashboard')
     return { success: true, customerId: newCustomer.id }
-  } catch (err: any) {
-    return { success: false, error: err.message || 'Failed to create customer.' }
+  } catch (err: unknown) {
+    return { success: false, error: getErrorMessage(err, 'Failed to create customer.') }
   }
 }
 
@@ -128,7 +129,7 @@ export async function updateCustomer(id: string, values: CustomerInput, tagIds?:
 
     const parsed = customerSchema.safeParse(values)
     if (!parsed.success) {
-      return { success: false, error: parsed.error.issues[0].message }
+      return { success: false, error: formatZodIssueError(parsed.error) }
     }
 
     // Explicitly normalize optional date fields and optional strings to NULL instead of empty strings ""
@@ -148,7 +149,7 @@ export async function updateCustomer(id: string, values: CustomerInput, tagIds?:
       city: values.city?.trim() || null,
       country: values.country?.trim() || null,
       driving_license_number: values.driving_license_number?.trim() || null,
-      source: (values.source?.trim() as any) || null,
+      source: parsed.data.source || null,
       preferred_vehicle_id: values.preferred_vehicle_id?.trim() || null,
       signature_url: values.signature_url?.trim() || null,
       notes: values.notes?.trim() || null,
@@ -191,8 +192,8 @@ export async function updateCustomer(id: string, values: CustomerInput, tagIds?:
     revalidatePath('/dashboard/customers')
     revalidatePath(`/dashboard/customers/${id}`)
     return { success: true }
-  } catch (err: any) {
-    return { success: false, error: err.message || 'Failed to update customer.' }
+  } catch (err: unknown) {
+    return { success: false, error: getErrorMessage(err, 'Failed to update customer.') }
   }
 }
 
@@ -236,8 +237,8 @@ export async function archiveCustomer(id: string) {
     revalidatePath('/dashboard/customers')
     revalidatePath('/dashboard/customers/archived')
     return { success: true }
-  } catch (err: any) {
-    return { success: false, error: err.message || 'Failed to archive customer.' }
+  } catch (err: unknown) {
+    return { success: false, error: getErrorMessage(err, 'Failed to archive customer.') }
   }
 }
 
@@ -281,8 +282,8 @@ export async function restoreCustomer(id: string) {
     revalidatePath('/dashboard/customers')
     revalidatePath('/dashboard/customers/archived')
     return { success: true }
-  } catch (err: any) {
-    return { success: false, error: err.message || 'Failed to restore customer.' }
+  } catch (err: unknown) {
+    return { success: false, error: getErrorMessage(err, 'Failed to restore customer.') }
   }
 }
 
@@ -315,7 +316,7 @@ export async function addCustomerNote(customerId: string, noteText: string) {
 
     revalidatePath(`/dashboard/customers/${customerId}`)
     return { success: true }
-  } catch (err: any) {
-    return { success: false, error: err.message || 'Failed to add note.' }
+  } catch (err: unknown) {
+    return { success: false, error: getErrorMessage(err, 'Failed to add note.') }
   }
 }

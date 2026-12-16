@@ -2,7 +2,8 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
-import { bookingSchema, sanitizePayload } from '@/lib/validations/sales-documents'
+import { bookingSchema, formatZodIssueError, sanitizePayload } from '@/lib/validations/sales-documents'
+import { getErrorMessage } from '@/lib/validations/zod-helpers'
 import { z } from 'zod'
 
 type BookingInput = z.infer<typeof bookingSchema>
@@ -26,8 +27,8 @@ export async function checkAvailabilityAction(vehicleId: string, startAt: string
       conflictReason: data[0].conflict_reason,
       conflictingBookingNumber: data[0].conflicting_booking_number,
     }
-  } catch (err: any) {
-    return { isAvailable: false, conflictReason: err.message }
+  } catch (err: unknown) {
+    return { isAvailable: false, conflictReason: getErrorMessage(err, 'Availability check failed.') }
   }
 }
 
@@ -38,7 +39,7 @@ export async function createBooking(values: BookingInput) {
     if (!user) return { success: false, error: 'Not authenticated.' }
 
     const parsed = bookingSchema.safeParse(values)
-    if (!parsed.success) return { success: false, error: parsed.error.issues[0].message }
+    if (!parsed.success) return { success: false, error: formatZodIssueError(parsed.error) }
 
     const { vehicles, ...headerData } = parsed.data
 
@@ -104,8 +105,8 @@ export async function createBooking(values: BookingInput) {
     revalidatePath('/dashboard/bookings')
     revalidatePath('/dashboard')
     return { success: true, bookingId: booking.id }
-  } catch (err: any) {
-    return { success: false, error: err.message || 'Failed to create booking.' }
+  } catch (err: unknown) {
+    return { success: false, error: getErrorMessage(err, 'Failed to create booking.') }
   }
 }
 
@@ -144,7 +145,7 @@ export async function updateBookingStatus(id: string, newStatus: string, reason?
       }
     }
 
-    const updatePayload: any = { status: newStatus, updated_by: user.id, updated_at: new Date().toISOString() }
+    const updatePayload: Record<string, unknown> = { status: newStatus, updated_by: user.id, updated_at: new Date().toISOString() }
     if (newStatus === 'confirmed') updatePayload.confirmed_at = new Date().toISOString()
     if (newStatus === 'completed') updatePayload.completed_at = new Date().toISOString()
     if (newStatus === 'cancelled') updatePayload.cancelled_at = new Date().toISOString()
@@ -181,8 +182,8 @@ export async function updateBookingStatus(id: string, newStatus: string, reason?
     revalidatePath('/dashboard/bookings')
     revalidatePath(`/dashboard/bookings/${id}`)
     return { success: true }
-  } catch (err: any) {
-    return { success: false, error: err.message || 'Failed to update booking status.' }
+  } catch (err: unknown) {
+    return { success: false, error: getErrorMessage(err, 'Failed to update booking status.') }
   }
 }
 
@@ -209,8 +210,8 @@ export async function archiveBookingAction(bookingId: string) {
 
     revalidatePath('/dashboard/bookings')
     return { success: true }
-  } catch (err: any) {
-    return { success: false, error: err.message || 'Failed to archive booking.' }
+  } catch (err: unknown) {
+    return { success: false, error: getErrorMessage(err, 'Failed to archive booking.') }
   }
 }
 
@@ -248,7 +249,13 @@ export async function checkDriverAvailabilityAction(driverId: string, startAt: s
     if (overlappingBvs && overlappingBvs.length > 0) {
       for (const item of overlappingBvs) {
         if (excludeBookingVehicleId && item.id === excludeBookingVehicleId) continue
-        const b = item.booking as any
+        const rawBooking = Array.isArray(item.booking) ? item.booking[0] : item.booking
+        const b = rawBooking as {
+          booking_number?: string | null
+          status?: string | null
+          rental_start_at: string
+          rental_end_at: string
+        } | null
         if (b && b.status !== 'cancelled') {
           const bStart = new Date(b.rental_start_at).getTime()
           const bEnd = new Date(b.rental_end_at).getTime()
@@ -266,8 +273,8 @@ export async function checkDriverAvailabilityAction(driverId: string, startAt: s
     }
 
     return { isAvailable: true, conflictReason: 'Available' }
-  } catch (err: any) {
-    return { isAvailable: false, conflictReason: err.message || 'Driver availability check failed.' }
+  } catch (err: unknown) {
+    return { isAvailable: false, conflictReason: getErrorMessage(err, 'Driver availability check failed.') }
   }
 }
 
@@ -313,7 +320,8 @@ export async function assignBookingVehicleDriver(bookingVehicleId: string, booki
       if (drv) driverName = `${drv.full_name} (${drv.driver_code})`
     }
 
-    const vehName = (bv.vehicle as any)?.vehicle_name || 'Vehicle'
+    const vehRelation = Array.isArray(bv.vehicle) ? bv.vehicle[0] : bv.vehicle
+    const vehName = (vehRelation as { vehicle_name?: string | null } | null)?.vehicle_name || 'Vehicle'
     await supabase.from('document_activity_logs').insert({
       document_type: 'booking',
       document_id: bookingId,
@@ -333,7 +341,7 @@ export async function assignBookingVehicleDriver(bookingVehicleId: string, booki
     revalidatePath(`/dashboard/bookings/${bookingId}`)
     revalidatePath('/dashboard/bookings')
     return { success: true }
-  } catch (err: any) {
-    return { success: false, error: err.message || 'Failed to update driver assignment.' }
+  } catch (err: unknown) {
+    return { success: false, error: getErrorMessage(err, 'Failed to update driver assignment.') }
   }
 }

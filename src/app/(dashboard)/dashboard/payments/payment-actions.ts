@@ -2,7 +2,7 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
-import { paymentSchema, sanitizePayload } from '@/lib/validations/sales-documents'
+import { formatZodIssueError, paymentSchema, sanitizePayload } from '@/lib/validations/sales-documents'
 import { PAYMENT_FOR_MAP, type PaymentForType } from '@/lib/finance/payment-constants'
 import { z } from 'zod'
 
@@ -34,7 +34,7 @@ export async function recordPaymentAction(values: PaymentInput) {
 
     const parsed = paymentSchema.safeParse(values)
     if (!parsed.success) {
-      return { success: false, error: parsed.error.issues[0]?.message || 'Invalid payment input.' }
+      return { success: false, error: formatZodIssueError(parsed.error) }
     }
 
     const payload = sanitizePayload(parsed.data)

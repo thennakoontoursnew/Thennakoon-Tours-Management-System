@@ -3,7 +3,8 @@
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { revalidatePath } from 'next/cache'
-import { vehicleSchema, vehicleCategorySchema, inlineOwnerSchema } from '@/lib/validations/master-data'
+import { vehicleSchema, vehicleCategorySchema, inlineOwnerSchema, formatZodIssueError } from '@/lib/validations/master-data'
+import { getErrorMessage } from '@/lib/validations/zod-helpers'
 import { schedulePcloudMirror } from '@/lib/storage/pcloud-sync'
 import { isOwnerRole } from '@/lib/auth/owner-guard'
 import { executeLockedEntityUpdate } from '@/lib/audit/edit-lock-server'
@@ -24,27 +25,30 @@ export interface VehicleWithOwnerInput {
   change_reason?: string | null
 }
 
-async function getNextOwnerNumber(supabase: any): Promise<string> {
+async function getNextOwnerNumber(supabase: Awaited<ReturnType<typeof createClient>>): Promise<string> {
   try {
     const { data } = await supabase.rpc('generate_next_owner_number_v2')
     if (data) return data
-  } catch (_) {}
+  } catch { /* ignore */ }
   try {
     const { data } = await supabase.rpc('generate_next_owner_number')
     if (data) return data
-  } catch (_) {}
+  } catch { /* ignore */ }
   return `OWN-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`
 }
 
 async function createInlineOwnerRecord(
-  supabase: any,
+  supabase: Awaited<ReturnType<typeof createClient>>,
   userId: string,
   ownerData: InlineOwnerInput,
   vehicleRates: VehicleInput
-): Promise<{ owner?: any; error?: string }> {
+): Promise<{
+  owner?: { id: string; owner_number?: string | null; full_name?: string | null; mobile?: string | null; whatsapp?: string | null }
+  error?: string
+}> {
   const parsedOwner = inlineOwnerSchema.safeParse(ownerData)
   if (!parsedOwner.success) {
-    return { error: parsedOwner.error.issues[0].message }
+    return { error: formatZodIssueError(parsedOwner.error) }
   }
 
   const d = parsedOwner.data
@@ -97,7 +101,7 @@ async function createInlineOwnerRecord(
       p_description: `Registered vehicle owner ${owner.owner_number || ''} (${owner.full_name}) inline`.trim(),
       p_metadata: { owner_number: owner.owner_number, full_name: owner.full_name },
     })
-  } catch (_) {}
+  } catch { /* ignore */ }
 
   return { owner }
 }
@@ -138,7 +142,7 @@ function buildVehicleDbPayload(
       ? Number(parsedData.current_mileage || 0) + serviceIntervalKm
       : null
 
-  const payload: Record<string, any> = {
+  const payload: Record<string, unknown> = {
     ...parsedData,
     next_service_date: rawValues.next_service_date?.trim() || null,
     insurance_expiry: rawValues.insurance_expiry?.trim() || null,
@@ -202,7 +206,7 @@ export async function createVehicleCategory(values: CategoryInput) {
     if (!user) return { success: false, error: 'Not authenticated.' }
 
     const parsed = vehicleCategorySchema.safeParse(values)
-    if (!parsed.success) return { success: false, error: parsed.error.issues[0].message }
+    if (!parsed.success) return { success: false, error: formatZodIssueError(parsed.error) }
 
     const { data: newCat, error } = await supabase
       .from('vehicle_categories')
@@ -230,8 +234,8 @@ export async function createVehicleCategory(values: CategoryInput) {
     revalidatePath('/dashboard/vehicles/categories')
     revalidatePath('/dashboard/vehicles')
     return { success: true }
-  } catch (err: any) {
-    return { success: false, error: err.message || 'Failed to create category.' }
+  } catch (err: unknown) {
+    return { success: false, error: getErrorMessage(err, 'Failed to create category.') }
   }
 }
 
@@ -242,7 +246,7 @@ export async function updateVehicleCategory(id: string, values: CategoryInput) {
     if (!user) return { success: false, error: 'Not authenticated.' }
 
     const parsed = vehicleCategorySchema.safeParse(values)
-    if (!parsed.success) return { success: false, error: parsed.error.issues[0].message }
+    if (!parsed.success) return { success: false, error: formatZodIssueError(parsed.error) }
 
     const { error } = await supabase
       .from('vehicle_categories')
@@ -265,14 +269,14 @@ export async function updateVehicleCategory(id: string, values: CategoryInput) {
     revalidatePath('/dashboard/vehicles/categories')
     revalidatePath('/dashboard/vehicles')
     return { success: true }
-  } catch (err: any) {
-    return { success: false, error: err.message || 'Failed to update category.' }
+  } catch (err: unknown) {
+    return { success: false, error: getErrorMessage(err, 'Failed to update category.') }
   }
 }
 
 // Shared helper to resolve owner ID / snapshot based on mode
 async function resolveVehicleOwnerForAction(
-  supabase: any,
+  supabase: Awaited<ReturnType<typeof createClient>>,
   userId: string,
   ownershipMode: OwnershipMode,
   existingOwnerId: string | null | undefined,
@@ -354,7 +358,7 @@ export async function createVehicleWithOptionalOwner(input: VehicleWithOwnerInpu
     if (!user) return { success: false, error: 'Not authenticated.' }
 
     const parsed = vehicleSchema.safeParse(input.vehicle)
-    if (!parsed.success) return { success: false, error: parsed.error.issues[0].message }
+    if (!parsed.success) return { success: false, error: formatZodIssueError(parsed.error) }
 
     const { resolvedOwner, createdOwnerId, error: ownerErr } = await resolveVehicleOwnerForAction(
       supabase,
@@ -380,7 +384,7 @@ export async function createVehicleWithOptionalOwner(input: VehicleWithOwnerInpu
       if (createdOwnerId) {
         try {
           await supabase.from('vehicle_owners').delete().eq('id', createdOwnerId)
-        } catch (_) {}
+        } catch { /* ignore */ }
       }
       const msg = insertError?.message.toLowerCase() || ''
       if (msg.includes('registration_number')) return { success: false, error: 'A vehicle with this registration number already exists.' }
@@ -399,8 +403,8 @@ export async function createVehicleWithOptionalOwner(input: VehicleWithOwnerInpu
     revalidatePath('/dashboard/fleet/owners')
     revalidatePath('/dashboard')
     return { success: true, vehicleId: newVehicle.id, ownerId: resolvedOwner.id }
-  } catch (err: any) {
-    return { success: false, error: err.message || 'Failed to create vehicle.' }
+  } catch (err: unknown) {
+    return { success: false, error: getErrorMessage(err, 'Failed to create vehicle.') }
   }
 }
 
@@ -420,7 +424,7 @@ export async function updateVehicleWithOptionalOwner(id: string, input: VehicleW
     if (!user) return { success: false, error: 'Not authenticated.' }
 
     const parsed = vehicleSchema.safeParse(input.vehicle)
-    if (!parsed.success) return { success: false, error: parsed.error.issues[0].message }
+    if (!parsed.success) return { success: false, error: formatZodIssueError(parsed.error) }
 
     const [{ data: existingVehicle }, { data: callerProfile }] = await Promise.all([
       supabase.from('vehicles').select('*').eq('id', id).maybeSingle(),
@@ -475,7 +479,7 @@ export async function updateVehicleWithOptionalOwner(id: string, input: VehicleW
       if (createdOwnerId) {
         try {
           await supabase.from('vehicle_owners').delete().eq('id', createdOwnerId)
-        } catch (_) {}
+        } catch { /* ignore */ }
       }
       const msg = (lockRes.error || '').toLowerCase()
       const friendlyError = msg.includes('registration_number')
@@ -505,8 +509,8 @@ export async function updateVehicleWithOptionalOwner(id: string, input: VehicleW
       staffEditCount: lockRes.staffEditCount,
       message: lockRes.message,
     }
-  } catch (err: any) {
-    return { success: false, error: err.message || 'Failed to update vehicle.' }
+  } catch (err: unknown) {
+    return { success: false, error: getErrorMessage(err, 'Failed to update vehicle.') }
   }
 }
 
@@ -523,7 +527,7 @@ export async function updateVehicle(id: string, values: VehicleInput & { changeR
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) return { success: false, error: 'Not authenticated.' }
       const parsed = vehicleSchema.safeParse(values)
-      if (!parsed.success) return { success: false, error: parsed.error.issues[0].message }
+      if (!parsed.success) return { success: false, error: formatZodIssueError(parsed.error) }
       const payload = buildVehicleDbPayload(parsed.data, values, user.id, false)
       const regNo = parsed.data.registration_number || ''
       const lockRes = await executeLockedEntityUpdate({
@@ -560,8 +564,8 @@ export async function updateVehicle(id: string, values: VehicleInput & { changeR
         staffEditCount: lockRes.staffEditCount,
         message: lockRes.message,
       }
-    } catch (err: any) {
-      return { success: false, error: err.message || 'Failed to update vehicle.' }
+    } catch (err: unknown) {
+      return { success: false, error: getErrorMessage(err, 'Failed to update vehicle.') }
     }
   }
 
@@ -596,8 +600,8 @@ export async function archiveVehicle(id: string) {
     revalidatePath('/dashboard/vehicles')
     revalidatePath('/dashboard/vehicles/archived')
     return { success: true }
-  } catch (err: any) {
-    return { success: false, error: err.message || 'Failed to archive vehicle.' }
+  } catch (err: unknown) {
+    return { success: false, error: getErrorMessage(err, 'Failed to archive vehicle.') }
   }
 }
 
@@ -624,8 +628,8 @@ export async function restoreVehicle(id: string) {
     revalidatePath('/dashboard/vehicles')
     revalidatePath('/dashboard/vehicles/archived')
     return { success: true }
-  } catch (err: any) {
-    return { success: false, error: err.message || 'Failed to restore vehicle.' }
+  } catch (err: unknown) {
+    return { success: false, error: getErrorMessage(err, 'Failed to restore vehicle.') }
   }
 }
 
@@ -713,8 +717,8 @@ export async function uploadVehicleImage(formData: FormData) {
 
     revalidatePath(`/dashboard/vehicles/${vehicleId}`)
     return { success: true }
-  } catch (err: any) {
-    return { success: false, error: err.message || 'Image upload failed.' }
+  } catch (err: unknown) {
+    return { success: false, error: getErrorMessage(err, 'Image upload failed.') }
   }
 }
 
@@ -736,8 +740,8 @@ export async function setPrimaryVehicleImage(vehicleId: string, imageId: string)
 
     revalidatePath(`/dashboard/vehicles/${vehicleId}`)
     return { success: true }
-  } catch (err: any) {
-    return { success: false, error: err.message }
+  } catch (err: unknown) {
+    return { success: false, error: getErrorMessage(err, 'Failed to set primary vehicle image.') }
   }
 }
 
@@ -756,7 +760,7 @@ export async function deleteVehicleImage(imageId: string, vehicleId: string, sto
 
     revalidatePath(`/dashboard/vehicles/${vehicleId}`)
     return { success: true }
-  } catch (err: any) {
-    return { success: false, error: err.message }
+  } catch (err: unknown) {
+    return { success: false, error: getErrorMessage(err, 'Failed to set primary vehicle image.') }
   }
 }

@@ -3,7 +3,8 @@
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { revalidatePath } from 'next/cache'
-import { driverSchema } from '@/lib/validations/master-data'
+import { driverSchema, formatZodIssueError } from '@/lib/validations/master-data'
+import { getErrorMessage } from '@/lib/validations/zod-helpers'
 import { schedulePcloudMirror } from '@/lib/storage/pcloud-sync'
 import { executeLockedEntityUpdate } from '@/lib/audit/edit-lock-server'
 import { z } from 'zod'
@@ -20,7 +21,7 @@ export async function createDriver(values: DriverInput) {
     if (!user) return { success: false, error: 'Not authenticated.' }
 
     const parsed = driverSchema.safeParse(values)
-    if (!parsed.success) return { success: false, error: parsed.error.issues[0].message }
+    if (!parsed.success) return { success: false, error: formatZodIssueError(parsed.error) }
 
     const payload = {
       ...parsed.data,
@@ -62,8 +63,8 @@ export async function createDriver(values: DriverInput) {
     revalidatePath('/dashboard/drivers')
     revalidatePath('/dashboard')
     return { success: true, driverId: newDriver.id }
-  } catch (err: any) {
-    return { success: false, error: err.message || 'Failed to create driver.' }
+  } catch (err: unknown) {
+    return { success: false, error: getErrorMessage(err, 'Failed to create driver.') }
   }
 }
 
@@ -74,7 +75,7 @@ export async function updateDriver(id: string, values: DriverInput) {
     if (!user) return { success: false, error: 'Not authenticated.' }
 
     const parsed = driverSchema.safeParse(values)
-    if (!parsed.success) return { success: false, error: parsed.error.issues[0].message }
+    if (!parsed.success) return { success: false, error: formatZodIssueError(parsed.error) }
 
     const payload = {
       ...parsed.data,
@@ -142,8 +143,8 @@ export async function updateDriver(id: string, values: DriverInput) {
       staffEditCount: lockRes.staffEditCount,
       message: lockRes.message,
     }
-  } catch (err: any) {
-    return { success: false, error: err.message || 'Failed to update driver.' }
+  } catch (err: unknown) {
+    return { success: false, error: getErrorMessage(err, 'Failed to update driver.') }
   }
 }
 
@@ -170,8 +171,8 @@ export async function archiveDriver(id: string) {
     revalidatePath('/dashboard/drivers')
     revalidatePath('/dashboard/drivers/archived')
     return { success: true }
-  } catch (err: any) {
-    return { success: false, error: err.message || 'Failed to archive driver.' }
+  } catch (err: unknown) {
+    return { success: false, error: getErrorMessage(err, 'Failed to archive driver.') }
   }
 }
 
@@ -198,8 +199,8 @@ export async function restoreDriver(id: string) {
     revalidatePath('/dashboard/drivers')
     revalidatePath('/dashboard/drivers/archived')
     return { success: true }
-  } catch (err: any) {
-    return { success: false, error: err.message || 'Failed to restore driver.' }
+  } catch (err: unknown) {
+    return { success: false, error: getErrorMessage(err, 'Failed to restore driver.') }
   }
 }
 
@@ -208,7 +209,7 @@ export async function uploadDriverDocument(formData: FormData) {
   try {
     const driverId = formData.get('driver_id') as string
     const documentType = formData.get('document_type') as string
-    let expiryDate = (formData.get('expiry_date') as string)?.trim() || null
+    const expiryDate = (formData.get('expiry_date') as string)?.trim() || null
 
     const file = formData.get('file') as File
 
@@ -283,8 +284,8 @@ export async function uploadDriverDocument(formData: FormData) {
 
     revalidatePath(`/dashboard/drivers/${driverId}`)
     return { success: true }
-  } catch (err: any) {
-    return { success: false, error: err.message || 'Document upload failed.' }
+  } catch (err: unknown) {
+    return { success: false, error: getErrorMessage(err, 'Document upload failed.') }
   }
 }
 
@@ -302,7 +303,7 @@ export async function deleteDriverDocument(documentId: string, driverId: string,
 
     revalidatePath(`/dashboard/drivers/${driverId}`)
     return { success: true }
-  } catch (err: any) {
-    return { success: false, error: err.message }
+  } catch (err: unknown) {
+    return { success: false, error: getErrorMessage(err, 'Failed to delete driver document.') }
   }
 }

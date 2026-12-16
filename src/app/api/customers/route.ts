@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { jsonErr, jsonOk, omitKeys, parseJsonBody, requireAuthenticatedUser } from '@/lib/api/route-helpers'
-import { customerSchema } from '@/lib/validations/master-data'
+import { customerSchema, formatZodIssueError } from '@/lib/validations/master-data'
 import { searchCustomersInDb } from '@/lib/crm/customer-search'
 import { executeLockedEntityUpdate } from '@/lib/audit/edit-lock-server'
 import { revalidatePath } from 'next/cache'
@@ -37,6 +37,18 @@ const cleanDateOpt = (v: unknown): string | null => {
   return /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? trimmed : null
 }
 
+function normalizeCustomerBody(raw: Record<string, unknown>): Record<string, unknown> {
+  const companyVal = cleanOpt(raw.company_name)
+  const rawType = typeof raw.customer_type === 'string' ? raw.customer_type.trim() : ''
+  const resolvedType = rawType || (companyVal ? 'company' : 'individual')
+  const addressLine1 = cleanOpt(raw.address_line_1) ?? cleanOpt(raw.address)
+  return {
+    ...raw,
+    customer_type: resolvedType,
+    address_line_1: addressLine1,
+  }
+}
+
 async function generateNextCustomerCode(supabase: SupabaseClient): Promise<string> {
   const { data: rows } = await supabase
     .from('customers')
@@ -66,15 +78,15 @@ export async function POST(request: Request) {
     const parsedBody = await parseJsonBody(request)
     if (!parsedBody.ok) return parsedBody.response
 
-    const raw = parsedBody.body
+    const raw = normalizeCustomerBody(parsedBody.body)
     const parsed = customerSchema.safeParse(raw)
     if (!parsed.success) {
-      return jsonErr(parsed.error.issues[0]?.message || 'Invalid customer data.', 400)
+      return jsonErr(formatZodIssueError(parsed.error), 400)
     }
 
     const { supabase, user } = auth
     const tagIds = Array.isArray(raw.tagIds) ? raw.tagIds.map(String).filter(Boolean) : []
-    const addressLine1 = cleanOpt(raw.address_line_1)
+    const addressLine1 = cleanOpt(raw.address_line_1) ?? cleanOpt(raw.address)
 
     const payload: Record<string, unknown> = {
       ...parsed.data,
@@ -237,12 +249,13 @@ export async function PATCH(request: Request) {
       return jsonOk({ id, risk_flag: riskFlag })
     }
 
-    const parsed = customerSchema.safeParse(body)
+    const normalizedBody = normalizeCustomerBody(body)
+    const parsed = customerSchema.safeParse(normalizedBody)
     if (!parsed.success) {
-      return jsonErr(parsed.error.issues[0]?.message || 'Invalid customer update payload.', 400)
+      return jsonErr(formatZodIssueError(parsed.error), 400)
     }
 
-    const addressLine1 = cleanOpt(body.address_line_1)
+    const addressLine1 = cleanOpt(normalizedBody.address_line_1)
     const updatePayload: Record<string, unknown> = {
       ...parsed.data,
       date_of_birth: cleanDateOpt(body.date_of_birth),

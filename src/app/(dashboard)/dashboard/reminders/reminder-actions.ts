@@ -37,19 +37,25 @@ export async function createManualReminderAction(reminderData: {
       return { success: false, error: 'Reminder title is required.' }
     }
 
+    const validPriorities = new Set(['low', 'normal', 'high', 'critical'])
+    const rawPriority = (reminderData.priority || '').trim().toLowerCase() || 'normal'
+    if (!validPriorities.has(rawPriority)) {
+      return { success: false, error: 'Priority: expected one of low, normal, high, or critical.' }
+    }
+
     const remNum = `REM-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`
 
     const { error } = await supabase.from('reminders').insert({
       reminder_number: remNum,
-      reminder_type: reminderData.reminder_type || 'general',
-      entity_type: reminderData.entity_type || 'general',
-      entity_id: reminderData.entity_id || null,
+      reminder_type: reminderData.reminder_type?.trim() || 'general',
+      entity_type: reminderData.entity_type?.trim() || 'general',
+      entity_id: reminderData.entity_id?.trim() || null,
       title,
       message: reminderData.message?.trim() || title,
-      priority: reminderData.priority || 'normal',
-      due_at: reminderData.due_at || new Date().toISOString(),
+      priority: rawPriority,
+      due_at: reminderData.due_at?.trim() || new Date().toISOString(),
       status: 'pending',
-      assigned_to: reminderData.assigned_to || user.id,
+      assigned_to: reminderData.assigned_to?.trim() || user.id,
       source: 'manual',
       metadata: reminderData.metadata || {},
       created_by: user.id,

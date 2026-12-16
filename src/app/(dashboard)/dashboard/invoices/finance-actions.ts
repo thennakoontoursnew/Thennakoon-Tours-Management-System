@@ -157,9 +157,13 @@ export async function createExpenseAction(expenseData: Record<string, any>) {
     const expenseNum = `EXP-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`
     const resolvedDate = expenseData.expense_date || new Date().toISOString().slice(0, 10)
     const resolvedBillingMonth = expenseData.billing_month || String(resolvedDate).slice(0, 7)
-    const resolvedResponsibleParty = ['company', 'owner', 'customer'].includes(String(expenseData.responsible_party))
-      ? String(expenseData.responsible_party)
+    const rawRespParty = String(expenseData.responsible_party || 'company').trim().toLowerCase()
+    const resolvedResponsibleParty = ['company', 'owner', 'customer'].includes(rawRespParty)
+      ? rawRespParty
       : 'company'
+    const validPayMethods = ['cash', 'bank_transfer', 'card', 'online', 'cheque', 'other']
+    const rawPayMethod = String(expenseData.payment_method || 'cash').trim().toLowerCase()
+    const resolvedPaymentMethod = validPayMethods.includes(rawPayMethod) ? rawPayMethod : 'cash'
     const settledIds: string[] = Array.isArray(expenseData.settled_deduction_expense_ids)
       ? expenseData.settled_deduction_expense_ids.map(String).filter(Boolean)
       : []
@@ -170,11 +174,11 @@ export async function createExpenseAction(expenseData: Record<string, any>) {
         expense_number: expenseNum,
         expense_date: resolvedDate,
         billing_month: resolvedBillingMonth,
-        category: expenseData.category || 'other',
+        category: String(expenseData.category || '').trim() || 'other',
         responsible_party: resolvedResponsibleParty,
         description: String(expenseData.description).trim(),
         amount: numericAmount,
-        payment_method: expenseData.payment_method || 'cash',
+        payment_method: resolvedPaymentMethod,
         supplier_name: expenseData.supplier_name || null,
         reference_number: expenseData.reference_number || null,
         vehicle_id: expenseData.vehicle_id || null,
@@ -261,9 +265,13 @@ export async function updateExpenseAction(expenseId: string, expenseData: Record
 
     const resolvedDate = expenseData.expense_date || new Date().toISOString().slice(0, 10)
     const resolvedBillingMonth = expenseData.billing_month || String(resolvedDate).slice(0, 7)
-    const resolvedResponsibleParty = ['company', 'owner', 'customer'].includes(String(expenseData.responsible_party))
-      ? String(expenseData.responsible_party)
+    const rawRespParty = String(expenseData.responsible_party || 'company').trim().toLowerCase()
+    const resolvedResponsibleParty = ['company', 'owner', 'customer'].includes(rawRespParty)
+      ? rawRespParty
       : 'company'
+    const validPayMethods = ['cash', 'bank_transfer', 'card', 'online', 'cheque', 'other']
+    const rawPayMethod = String(expenseData.payment_method || 'cash').trim().toLowerCase()
+    const resolvedPaymentMethod = validPayMethods.includes(rawPayMethod) ? rawPayMethod : 'cash'
     const settledIds: string[] = Array.isArray(expenseData.settled_deduction_expense_ids)
       ? expenseData.settled_deduction_expense_ids.map(String).filter(Boolean)
       : []
@@ -273,11 +281,11 @@ export async function updateExpenseAction(expenseId: string, expenseData: Record
       .update({
         expense_date: resolvedDate,
         billing_month: resolvedBillingMonth,
-        category: expenseData.category || 'other',
+        category: String(expenseData.category || '').trim() || 'other',
         responsible_party: resolvedResponsibleParty,
         description: String(expenseData.description).trim(),
         amount: numericAmount,
-        payment_method: expenseData.payment_method || 'cash',
+        payment_method: resolvedPaymentMethod,
         supplier_name: expenseData.supplier_name || null,
         reference_number: expenseData.reference_number || null,
         vehicle_id: expenseData.vehicle_id || null,

@@ -3,6 +3,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
+import { formatZodIssueError, preprocessEnumValue } from '@/lib/validations/zod-helpers'
 
 const VALID_LEAD_SOURCES = [
   'facebook',
@@ -64,7 +65,10 @@ const createLeadSchema = z.object({
   mobile: z.string().trim().min(5, 'Valid mobile number is required.'),
   whatsapp: z.unknown().optional(),
   email: z.unknown().optional(),
-  source: z.enum(VALID_LEAD_SOURCES).default('whatsapp'),
+  source: z.preprocess(
+    (val) => preprocessEnumValue(val) ?? 'whatsapp',
+    z.enum(VALID_LEAD_SOURCES).default('whatsapp')
+  ),
   enquiry_type: z.unknown().optional(),
   interested_vehicle_name: z.unknown().optional(),
   pickup_date: z.unknown().optional(),
@@ -73,8 +77,14 @@ const createLeadSchema = z.object({
   destination: z.unknown().optional(),
   estimated_budget: z.union([z.number(), z.string(), z.null()]).optional(),
   notes: z.unknown().optional(),
-  priority: z.enum(VALID_LEAD_PRIORITIES).default('medium'),
-  status: z.enum(VALID_LEAD_STATUSES).default('new'),
+  priority: z.preprocess(
+    (val) => preprocessEnumValue(val) ?? 'medium',
+    z.enum(VALID_LEAD_PRIORITIES).default('medium')
+  ),
+  status: z.preprocess(
+    (val) => preprocessEnumValue(val) ?? 'new',
+    z.enum(VALID_LEAD_STATUSES).default('new')
+  ),
 })
 
 export interface LeadActionResult {
@@ -100,7 +110,7 @@ export async function createLeadAction(leadData: Record<string, unknown>): Promi
     if (!parsed.success) {
       return {
         success: false,
-        error: parsed.error.issues[0]?.message || 'Please check the lead fields and try again.',
+        error: formatZodIssueError(parsed.error),
       }
     }
 
@@ -290,6 +300,7 @@ export async function convertLeadToCustomerAction(leadId: string): Promise<LeadA
     const { data: newCustomer, error: custErr } = await supabase
       .from('customers')
       .insert({
+        customer_type: 'individual',
         full_name: lead.prospect_name,
         mobile: lead.mobile,
         whatsapp: lead.whatsapp || lead.mobile,

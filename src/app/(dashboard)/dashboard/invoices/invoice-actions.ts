@@ -2,7 +2,7 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
-import { invoiceSchema, sanitizePayload } from '@/lib/validations/sales-documents'
+import { formatZodIssueError, invoiceSchema, sanitizePayload } from '@/lib/validations/sales-documents'
 import { z } from 'zod'
 import { calculateCommercialInvoiceFinancials } from '@/lib/utils/relation-utils'
 import { normalizeReturnChargeType } from '@/lib/bookings/return-settlement-utils'
@@ -29,7 +29,7 @@ export async function createInvoice(values: InvoiceInput) {
     const isAuthorizedToEdit = ['owner', 'admin', 'manager', 'finance_staff', 'booking_staff'].includes(userRole)
 
     const parsed = invoiceSchema.safeParse(values)
-    if (!parsed.success) return { success: false, error: parsed.error.issues[0].message }
+    if (!parsed.success) return { success: false, error: formatZodIssueError(parsed.error) }
 
     const { items, deduction_items, ...headerData } = parsed.data
 
@@ -214,7 +214,7 @@ export async function updateInvoiceAction(invoiceId: string, values: InvoiceInpu
     }
 
     const parsed = invoiceSchema.safeParse(values)
-    if (!parsed.success) return { success: false, error: parsed.error.issues[0].message }
+    if (!parsed.success) return { success: false, error: formatZodIssueError(parsed.error) }
 
     const { items, deduction_items, ...headerData } = parsed.data
 

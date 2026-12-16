@@ -2,7 +2,8 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
-import { quotationSchema } from '@/lib/validations/sales-documents'
+import { formatZodIssueError, quotationSchema } from '@/lib/validations/sales-documents'
+import { getErrorMessage } from '@/lib/validations/zod-helpers'
 import { normalizeNewlines } from '@/lib/utils/formatters'
 import { calculateRentalDuration, getBillableUnitsForRateType, type RentalRateType } from '@/lib/utils/rental-duration'
 import { validateVehiclesAvailabilityForDateRange } from '@/lib/fleet/vehicle-availability-server'
@@ -11,8 +12,8 @@ import { z } from 'zod'
 
 type QuotationInput = z.infer<typeof quotationSchema>
 
-function sanitizePayload(obj: Record<string, any>) {
-  const clean: Record<string, any> = {}
+function sanitizePayload(obj: Record<string, unknown>) {
+  const clean: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(obj)) {
     if (value === undefined || value === '') {
       clean[key] = null
@@ -34,7 +35,7 @@ export async function createQuotation(values: QuotationInput) {
 
     const parsed = quotationSchema.safeParse(values)
     if (!parsed.success) {
-      return { success: false, error: parsed.error.issues[0].message }
+      return { success: false, error: formatZodIssueError(parsed.error) }
     }
 
     const { items, ...headerData } = parsed.data
@@ -166,8 +167,8 @@ export async function createQuotation(values: QuotationInput) {
     revalidatePath('/dashboard/quotations')
     revalidatePath('/dashboard')
     return { success: true, quotationId: quotation.id }
-  } catch (err: any) {
-    return { success: false, error: err.message || 'Failed to create quotation.' }
+  } catch (err: unknown) {
+    return { success: false, error: getErrorMessage(err, 'Failed to create quotation.') }
   }
 }
 
@@ -188,7 +189,7 @@ export async function updateQuotation(id: string, values: QuotationInput) {
     }
 
     const parsed = quotationSchema.safeParse(values)
-    if (!parsed.success) return { success: false, error: parsed.error.issues[0].message }
+    if (!parsed.success) return { success: false, error: formatZodIssueError(parsed.error) }
 
     const { items, ...headerData } = parsed.data
 
@@ -297,8 +298,8 @@ export async function updateQuotation(id: string, values: QuotationInput) {
     revalidatePath('/dashboard/quotations')
     revalidatePath(`/dashboard/quotations/${id}`)
     return { success: true }
-  } catch (err: any) {
-    return { success: false, error: err.message || 'Failed to update quotation.' }
+  } catch (err: unknown) {
+    return { success: false, error: getErrorMessage(err, 'Failed to update quotation.') }
   }
 }
 
@@ -334,8 +335,8 @@ export async function changeQuotationStatus(id: string, newStatus: string) {
     revalidatePath(`/dashboard/quotations/${id}`)
     revalidatePath('/dashboard/quotations')
     return { success: true }
-  } catch (err: any) {
-    return { success: false, error: err.message }
+  } catch (err: unknown) {
+    return { success: false, error: getErrorMessage(err, 'Failed to change quotation status.') }
   }
 }
 
@@ -369,7 +370,14 @@ export async function duplicateQuotation(id: string) {
     }
     const newQuotationNumber = `QT-${year}-${String(nextSeq).padStart(6, '0')}`
 
-    const { id: _, created_at: __, updated_at: ___, quotation_number: ____, items: origItems, ...headerCopy } = orig
+    const { items: origItems, ...restOrig } = orig as Record<string, unknown> & {
+      items?: Array<Record<string, unknown>>
+    }
+    const headerCopy = Object.fromEntries(
+      Object.entries(restOrig).filter(
+        ([k]) => !['id', 'created_at', 'updated_at', 'quotation_number'].includes(k)
+      )
+    )
 
     const payload = {
       ...headerCopy,
@@ -389,13 +397,14 @@ export async function duplicateQuotation(id: string) {
     if (insErr || !newQt) return { success: false, error: insErr?.message || 'Failed to duplicate quotation.' }
 
     if (origItems && origItems.length > 0) {
-      const itemRows = origItems.map((it: any) => {
-        const { id: itemUuid, quotation_id: origId, created_at: cat, updated_at: uat, ...itemData } = it
-        return {
-          quotation_id: newQt.id,
-          ...itemData,
-        }
-      })
+      const itemRows = origItems.map((it) =>
+        Object.fromEntries([
+          ['quotation_id', newQt.id],
+          ...Object.entries(it).filter(
+            ([k]) => !['id', 'quotation_id', 'created_at', 'updated_at'].includes(k)
+          ),
+        ])
+      )
       await supabase.from('quotation_items').insert(itemRows)
     }
 
@@ -410,8 +419,8 @@ export async function duplicateQuotation(id: string) {
 
     revalidatePath('/dashboard/quotations')
     return { success: true, quotationId: newQt.id }
-  } catch (err: any) {
-    return { success: false, error: err.message || 'Failed to duplicate quotation.' }
+  } catch (err: unknown) {
+    return { success: false, error: getErrorMessage(err, 'Failed to duplicate quotation.') }
   }
 }
 
@@ -466,7 +475,7 @@ export async function convertQuotationToBooking(id: string) {
       bookingId: res.booking_id,
       bookingNumber: res.booking_number,
     }
-  } catch (err: any) {
-    return { success: false, error: err.message || 'Booking conversion failed. No partial booking was created.' }
+  } catch (err: unknown) {
+    return { success: false, error: getErrorMessage(err, 'Booking conversion failed. No partial booking was created.') }
   }
 }

@@ -2,6 +2,7 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
+import { getErrorMessage } from '@/lib/validations/zod-helpers'
 import { getInitialUserAgreementFormData } from '@/lib/agreements/user-agreement-service'
 import { USER_AGREEMENT_VERSION, USER_AGREEMENT_COMPANY_REG_NO } from '@/lib/agreements/templates/user-agreement-v1'
 import {
@@ -74,7 +75,7 @@ export async function createAgreementFromBooking(bookingId: string) {
               updated_at: new Date().toISOString(),
             })
             .eq('id', existingAgr.id)
-        } catch (_) {}
+        } catch { /* ignore */ }
       }
 
       return {
@@ -113,7 +114,7 @@ export async function createAgreementFromBooking(bookingId: string) {
       if (tmpl?.sections_json && Array.isArray(tmpl.sections_json) && tmpl.sections_json.length > 0) {
         masterUserSections = tmpl.sections_json
       }
-    } catch (_) {}
+    } catch { /* ignore */ }
 
     const { data: userProfile } = await supabase
       .from('profiles')
@@ -354,9 +355,76 @@ export async function createAgreementFromBooking(bookingId: string) {
     revalidatePath('/dashboard/agreements')
     revalidatePath(`/dashboard/bookings/${bookingId}`)
     return { success: true, agreementId: agr.id, agreementNumber: agr.agreement_number }
-  } catch (err: any) {
-    return { success: false, error: err.message || 'Agreement generation failed.' }
+  } catch (err: unknown) {
+    return { success: false, error: getErrorMessage(err, 'Agreement generation failed.') }
   }
+}
+
+interface OwnerAgreementSignatoryData {
+  signature_mode?: string
+  company_rep_id?: string
+  company_rep_name?: string
+  company_rep_designation?: string
+  company_rep_nic?: string
+  company_rep_address?: string
+  company_rep_signature_url?: string | null
+  custom_signature_url?: string | null
+  saved_signature_url?: string | null
+  signing_location?: string
+  company_witness_name?: string
+  company_witness_nic?: string
+  owner_witness_name?: string
+  owner_witness_nic?: string
+  owner_witness_address?: string
+  owner_witness_contact?: string
+  [key: string]: unknown
+}
+
+interface OwnerAgreementJsonData {
+  signing_location?: string
+  execution_date?: string
+  execution_date_formatted?: string
+  start_date_formatted?: string
+  end_date_formatted?: string
+  handover_date?: string
+  handover_date_formatted?: string
+  term_duration?: string
+  special_remarks?: string
+  signatories?: OwnerAgreementSignatoryData
+  financials?: {
+    monthly_mileage_quota_km?: number
+    allowed_km_per_day?: number
+    extra_km_charge?: number
+    excess_mileage_rate_per_km?: number
+    monthly_rental?: number
+    payment_day_of_month?: string
+    service_interval_km?: number
+    renewal_charge?: number
+    [key: string]: unknown
+  }
+  owner?: {
+    full_name?: string
+    national_id?: string
+    address?: string
+    phone?: string
+    email?: string
+    [key: string]: unknown
+  }
+  vehicle?: {
+    make_model?: string
+    registration_number?: string
+    chassis_number?: string
+    engine_number?: string
+    [key: string]: unknown
+  }
+  bank_details?: {
+    account_holder_name?: string
+    bank_name?: string
+    bank_branch?: string
+    bank_account_number?: string
+    [key: string]: unknown
+  }
+  [key: string]: unknown
 }
 
 // =============================================
@@ -383,12 +451,27 @@ export async function createOwnerAgreementAction(data: {
   termination_notice_days?: number
   terms_and_conditions?: string
   special_conditions?: string
-  agreement_data?: Record<string, any>
+  agreement_data?: Record<string, unknown>
 }) {
   try {
     const supabase = await createClient()
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return { success: false, error: 'Not authenticated.' }
+
+    const validSettlementRules = new Set(['fixed_daily', 'percentage', 'fixed_monthly', 'per_booking', 'manual'])
+    const normalizedSettlement = (data.settlement_rule || '').trim().toLowerCase() || 'fixed_monthly'
+    if (!validSettlementRules.has(normalizedSettlement)) {
+      return {
+        success: false,
+        error: `Settlement Rule: expected one of fixed_daily, percentage, fixed_monthly, per_booking, or manual.`,
+      }
+    }
+    if (!data.vehicle_owner_id?.trim()) {
+      return { success: false, error: 'Vehicle Owner: please select a vehicle owner.' }
+    }
+    if (!data.agreement_start_date?.trim()) {
+      return { success: false, error: 'Agreement Start Date is required.' }
+    }
 
     // Overlap validation: Check if selected vehicle(s) already have an active Owner Agreement
     if (data.vehicle_ids && data.vehicle_ids.length > 0) {
@@ -398,14 +481,23 @@ export async function createOwnerAgreementAction(data: {
         .in('vehicle_id', data.vehicle_ids)
 
       if (overlappingVehicles && overlappingVehicles.length > 0) {
-        const activeOverlap = overlappingVehicles.find((ov: any) => {
+        type OverlapAgr = {
+          agreement_number?: string | null
+          status?: string | null
+          vehicle_owner?: { full_name?: string | null } | Array<{ full_name?: string | null }> | null
+        }
+        const activeOverlap = overlappingVehicles.find((ov: { agreement?: OverlapAgr | OverlapAgr[] | null }) => {
           const agr = Array.isArray(ov.agreement) ? ov.agreement[0] : ov.agreement
           return agr?.status === 'active'
         })
 
         if (activeOverlap) {
-          const agrObj: any = Array.isArray(activeOverlap.agreement) ? activeOverlap.agreement[0] : activeOverlap.agreement
-          const ownerObj: any = Array.isArray(agrObj?.vehicle_owner) ? agrObj.vehicle_owner[0] : agrObj?.vehicle_owner
+          const agrObj: OverlapAgr | null | undefined = Array.isArray(activeOverlap.agreement)
+            ? activeOverlap.agreement[0]
+            : activeOverlap.agreement
+          const ownerObj = Array.isArray(agrObj?.vehicle_owner)
+            ? agrObj?.vehicle_owner[0]
+            : agrObj?.vehicle_owner
           const agrNum = agrObj?.agreement_number || 'OAG-XXXX'
           const ownerName = ownerObj?.full_name || 'Owner'
           return {
@@ -421,7 +513,7 @@ export async function createOwnerAgreementAction(data: {
     try {
       const { data: generated } = await supabase.rpc('generate_next_owner_agreement_number')
       if (generated) oagNumber = generated
-    } catch (_) {}
+    } catch { /* ignore */ }
 
     // Fetch active owner_agreement master template from document_templates
     let masterOwnerTemplateBody = DEFAULT_OWNER_AGREEMENT_TEMPLATE_BODY
@@ -438,7 +530,7 @@ export async function createOwnerAgreementAction(data: {
       if (tmpl?.sections_json && Array.isArray(tmpl.sections_json) && tmpl.sections_json.length > 0) {
         masterOwnerSections = tmpl.sections_json
       }
-    } catch (_) {}
+    } catch { /* ignore */ }
 
     const [{ data: callerProfile }, { data: companySettingsRow }] = await Promise.all([
       supabase
@@ -453,8 +545,8 @@ export async function createOwnerAgreementAction(data: {
       ? callerProfile.role.replace(/_/g, ' ').replace(/\b\w/g, (l: string) => l.toUpperCase())
       : 'Authorized Officer'
 
-    const agrData = data.agreement_data || {}
-    const rawSig = agrData.signatories || {}
+    const agrData = (data.agreement_data || {}) as OwnerAgreementJsonData
+    const rawSig: OwnerAgreementSignatoryData = agrData.signatories || {}
     const defaultOfficeAddress =
       companySettingsRow?.address || 'No. 146/5A, Dutugamunu Street, Caldera Gardens, Kohuwala.'
     const resolvedSignatureMode: 'auto' | 'manual' | 'custom' =
@@ -529,7 +621,7 @@ export async function createOwnerAgreementAction(data: {
 
     const ownerPrimaryDate = agrData.execution_date || data.agreement_start_date || agrData.execution_date_formatted
     const ownerEndDate = data.agreement_end_date || agrData.end_date_formatted
-    const ownerTemplateVariables: Record<string, any> = {
+    const ownerTemplateVariables: Record<string, string | number | null | undefined> = {
       agreement_date: agrData.execution_date_formatted || agrData.execution_date || data.agreement_start_date,
       agreement_day: formatOrdinalDay(ownerPrimaryDate),
       agreement_date_day: formatOrdinalDay(ownerPrimaryDate),
@@ -586,8 +678,8 @@ export async function createOwnerAgreementAction(data: {
         agreement_number: oagNumber,
         vehicle_owner_id: data.vehicle_owner_id,
         agreement_start_date: data.agreement_start_date,
-        agreement_end_date: data.agreement_end_date || null,
-        settlement_rule: data.settlement_rule,
+        agreement_end_date: data.agreement_end_date?.trim() || null,
+        settlement_rule: (data.settlement_rule || '').trim().toLowerCase() || 'fixed_monthly',
         revenue_share_pct: data.revenue_share_pct || null,
         flat_rate_per_day: data.flat_rate_per_day || null,
         fixed_monthly_amount: data.fixed_monthly_amount || null,
@@ -642,8 +734,8 @@ export async function createOwnerAgreementAction(data: {
     revalidatePath('/dashboard/fleet/owners')
     revalidatePath('/dashboard/vehicles')
     return { success: true, agreement }
-  } catch (err: any) {
-    return { success: false, error: err.message || 'Owner Agreement creation failed.' }
+  } catch (err: unknown) {
+    return { success: false, error: getErrorMessage(err, 'Owner Agreement creation failed.') }
   }
 }
 
@@ -656,7 +748,7 @@ export async function updateOwnerAgreementStatusAction(id: string, status: strin
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return { success: false, error: 'Not authenticated.' }
 
-    const updatePayload: any = { status, updated_at: new Date().toISOString() }
+    const updatePayload: Record<string, unknown> = { status, updated_at: new Date().toISOString() }
 
     if (status === 'active') updatePayload.activated_at = new Date().toISOString()
     if (status === 'completed') updatePayload.completed_at = new Date().toISOString()
@@ -680,8 +772,8 @@ export async function updateOwnerAgreementStatusAction(id: string, status: strin
 
     revalidatePath('/dashboard/agreements')
     return { success: true }
-  } catch (err: any) {
-    return { success: false, error: err.message || 'Status update failed.' }
+  } catch (err: unknown) {
+    return { success: false, error: getErrorMessage(err, 'Status update failed.') }
   }
 }
 
@@ -695,8 +787,8 @@ export async function updateOwnerAgreementDetailsAction(
     agreement_end_date?: string
     settlement_rule?: string
     fixed_monthly_amount?: number
-    agreement_data?: Record<string, any>
-    rendered_sections_snapshot?: any
+    agreement_data?: Record<string, unknown>
+    rendered_sections_snapshot?: unknown
     rendered_content_snapshot?: string
     special_conditions?: string
     terms_and_conditions?: string
@@ -707,7 +799,7 @@ export async function updateOwnerAgreementDetailsAction(
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return { success: false, error: 'Not authenticated.' }
 
-    const updatePayload: any = {
+    const updatePayload: Record<string, unknown> = {
       updated_at: new Date().toISOString(),
     }
 
@@ -739,7 +831,7 @@ export async function updateOwnerAgreementDetailsAction(
     revalidatePath(`/dashboard/agreements/owner/${id}`)
     revalidatePath(`/dashboard/agreements/owner/${id}/preview`)
     return { success: true }
-  } catch (err: any) {
-    return { success: false, error: err.message || 'Details update failed.' }
+  } catch (err: unknown) {
+    return { success: false, error: getErrorMessage(err, 'Details update failed.') }
   }
 }

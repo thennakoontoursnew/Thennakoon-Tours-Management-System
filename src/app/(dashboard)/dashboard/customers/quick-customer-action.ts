@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 
 interface QuickCustomerInput {
+  customer_type?: string | null
   full_name: string
   mobile: string
   nic?: string | null
@@ -12,7 +13,7 @@ interface QuickCustomerInput {
   address?: string | null
 }
 
-async function generateNextCustomerCode(supabase: any): Promise<string> {
+async function generateNextCustomerCode(supabase: Awaited<ReturnType<typeof createClient>>): Promise<string> {
   const { data: rows } = await supabase
     .from('customers')
     .select('customer_code')
@@ -46,13 +47,24 @@ export async function createQuickCustomer(input: QuickCustomerInput) {
 
     const customerCode = await generateNextCustomerCode(supabase)
     const addressVal = input.address?.trim() || null
+    const companyVal = input.company_name?.trim() || null
+    const rawType = (input.customer_type || '').trim().toLowerCase()
+    const resolvedType =
+      rawType === 'company' || rawType === 'corporate'
+        ? 'company'
+        : rawType === 'individual'
+          ? 'individual'
+          : companyVal
+            ? 'company'
+            : 'individual'
 
     const basePayload = {
+      customer_type: resolvedType,
       full_name: input.full_name.trim(),
       mobile: input.mobile.trim(),
       nic: input.nic?.trim() || null,
       email: input.email?.trim() ? input.email.trim().toLowerCase() : null,
-      company_name: input.company_name?.trim() || null,
+      company_name: companyVal,
       address: addressVal,
       address_line_1: addressVal,
       created_by: user.id,

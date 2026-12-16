@@ -116,6 +116,18 @@ async function advanceVehicleOdometerIfHigher(
   })
 }
 
+const VALID_FUEL_LOG_TYPES = new Set(['petrol', 'diesel', 'electric', 'hybrid', 'cng', 'lpg'])
+
+function normalizeFuelType(rawFuel: unknown): { ok: true; value: string } | { ok: false; error: string } {
+  const raw = typeof rawFuel === 'string' ? rawFuel.trim().toLowerCase() : ''
+  if (!raw) return { ok: true, value: 'diesel' }
+  const mapped = raw === 'plug_in_hybrid' ? 'hybrid' : raw
+  if (!VALID_FUEL_LOG_TYPES.has(mapped)) {
+    return { ok: false, error: `Fuel Type: expected one of petrol, diesel, electric, hybrid, cng, or lpg.` }
+  }
+  return { ok: true, value: mapped }
+}
+
 // =============================================
 // CREATE FUEL LOG
 // =============================================
@@ -125,6 +137,9 @@ export async function createFuelLogAction(data: FuelLogPayload) {
     data: { user },
   } = await supabase.auth.getUser()
   if (!user) return { error: 'Unauthorized' }
+
+  const fuelNorm = normalizeFuelType(data.fuel_type)
+  if (!fuelNorm.ok) return { error: fuelNorm.error }
 
   const liters = Number(data.liters)
   const costPerLiter = Number(data.cost_per_liter)
@@ -146,7 +161,7 @@ export async function createFuelLogAction(data: FuelLogPayload) {
       booking_id: data.booking_id || null,
       driver_id: data.driver_id || null,
       log_date: data.log_date,
-      fuel_type: data.fuel_type || 'diesel',
+      fuel_type: fuelNorm.value,
       liters,
       cost_per_liter: costPerLiter,
       total_cost: totalCost,
@@ -218,7 +233,7 @@ export async function createFuelLogAction(data: FuelLogPayload) {
     newValues: {
       vehicle_id: data.vehicle_id,
       log_date: data.log_date,
-      fuel_type: data.fuel_type || 'diesel',
+      fuel_type: fuelNorm.value,
       liters,
       cost_per_liter: costPerLiter,
       total_cost: totalCost,
@@ -245,6 +260,9 @@ export async function updateFuelLogAction(id: string, data: FuelLogPayload) {
   } = await supabase.auth.getUser()
   if (!user) return { error: 'Unauthorized' }
 
+  const fuelNorm = normalizeFuelType(data.fuel_type)
+  if (!fuelNorm.ok) return { error: fuelNorm.error }
+
   const liters = Number(data.liters)
   const costPerLiter = Number(data.cost_per_liter)
   if (!data.vehicle_id || isNaN(liters) || liters <= 0 || isNaN(costPerLiter) || costPerLiter <= 0) {
@@ -265,7 +283,7 @@ export async function updateFuelLogAction(id: string, data: FuelLogPayload) {
       booking_id: data.booking_id || null,
       driver_id: data.driver_id || null,
       log_date: data.log_date,
-      fuel_type: data.fuel_type || 'diesel',
+      fuel_type: fuelNorm.value,
       liters,
       cost_per_liter: costPerLiter,
       total_cost: totalCost,
@@ -317,7 +335,7 @@ export async function updateFuelLogAction(id: string, data: FuelLogPayload) {
   const fuelDiff = computeFieldDiff(existing as Record<string, unknown>, {
     vehicle_id: data.vehicle_id,
     log_date: data.log_date,
-    fuel_type: data.fuel_type || 'diesel',
+    fuel_type: fuelNorm.value,
     liters,
     cost_per_liter: costPerLiter,
     total_cost: totalCost,

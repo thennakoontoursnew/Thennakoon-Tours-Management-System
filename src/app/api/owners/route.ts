@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { jsonErr, jsonOk, omitKeys, parseJsonBody, requireAuthenticatedUser } from '@/lib/api/route-helpers'
 import { executeLockedEntityUpdate } from '@/lib/audit/edit-lock-server'
+import { formatZodIssueError, vehicleOwnerSchema } from '@/lib/validations/master-data'
 import {
   createOwnerPayoutAction,
   createOwnerStatementAction,
@@ -100,14 +101,19 @@ export async function POST(request: Request) {
     }
 
     if (!String(body.full_name || '').trim()) {
-      return jsonErr('Owner Full Name is required.', 400)
+      return jsonErr('Full Name: Owner Full Name is required.', 400)
+    }
+
+    const parsedOwner = vehicleOwnerSchema.safeParse(body)
+    if (!parsedOwner.success) {
+      return jsonErr(formatZodIssueError(parsedOwner.error), 400)
     }
 
     const { supabase } = auth
     const ownerNumber = await getNextOwnerNumber(supabase)
     const ownerPayload: Record<string, unknown> = {
       owner_number: ownerNumber,
-      ...buildOwnerPayload(body),
+      ...buildOwnerPayload(parsedOwner.data as unknown as Record<string, unknown>),
       is_active: true,
     }
 
@@ -179,7 +185,7 @@ export async function PATCH(request: Request) {
     }
 
     if (!String(body.full_name || '').trim()) {
-      return jsonErr('Owner Full Name is required.', 400)
+      return jsonErr('Full Name: Owner Full Name is required.', 400)
     }
 
     const { supabase, user } = auth
@@ -193,8 +199,16 @@ export async function PATCH(request: Request) {
       return jsonErr('Vehicle owner record not found.', 404)
     }
 
+    const parsedOwner = vehicleOwnerSchema.safeParse(body)
+    if (!parsedOwner.success) {
+      return jsonErr(formatZodIssueError(parsedOwner.error), 400)
+    }
+
     const updatePayload: Record<string, unknown> = {
-      ...buildOwnerPayload(body, existing as Record<string, unknown> | null),
+      ...buildOwnerPayload(
+        parsedOwner.data as unknown as Record<string, unknown>,
+        existing as Record<string, unknown> | null
+      ),
     }
 
     const ownerLabel = `${existing.owner_number || id} (${String(body.full_name || existing.full_name || '').trim()})`.trim()

@@ -260,7 +260,9 @@ export default function EditDriverForm({ driver, existingDocuments = [], userRol
               >
                 <option value="available">Available</option>
                 <option value="assigned">Assigned</option>
+                <option value="on_trip">On Trip</option>
                 <option value="on_leave">On Leave</option>
+                <option value="unavailable">Unavailable</option>
                 <option value="inactive">Inactive</option>
               </select>
             </div>
