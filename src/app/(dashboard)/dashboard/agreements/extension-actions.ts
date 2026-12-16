@@ -10,6 +10,7 @@ import {
 } from '@/lib/agreements/extension-template-renderer'
 import { AgreementSection } from '@/lib/agreements/section-template-renderer'
 import { buildMileageTemplateVariables } from '@/lib/agreements/template-renderer'
+import { buildFallbackNumberPreviews, previewNextDocumentNumber } from '@/lib/utils/document-numbering'
 
 const createExtensionSchema = z.object({
   agreement_type: z.enum(['user', 'owner']),
@@ -33,14 +34,6 @@ const createExtensionSchema = z.object({
 })
 
 export type CreateExtensionInput = z.infer<typeof createExtensionSchema>
-
-async function getNextExtensionNumber(supabase: any): Promise<string> {
-  try {
-    const { data } = await supabase.rpc('generate_next_extension_number')
-    if (data) return data
-  } catch (_) {}
-  return `EXT-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`
-}
 
 export async function createAgreementExtensionAction(values: CreateExtensionInput): Promise<{
   success: boolean
@@ -85,7 +78,11 @@ export async function createAgreementExtensionAction(values: CreateExtensionInpu
       if (staffProf?.signature_url) resolvedSignatureUrl = staffProf.signature_url
     }
 
-    const extensionNumber = await getNextExtensionNumber(dbClient)
+    const previewExtensionNumber = await previewNextDocumentNumber(
+      dbClient,
+      'agreement_extension',
+      buildFallbackNumberPreviews().extensionNumber
+    )
 
     const templateType = d.agreement_type === 'owner' ? 'owner_extension_letter' : 'user_extension_letter'
     const { data: activeTemplate } = await dbClient
@@ -145,7 +142,7 @@ export async function createAgreementExtensionAction(values: CreateExtensionInpu
     })
 
     const snapshotInput = {
-      extension_number: extensionNumber,
+      extension_number: previewExtensionNumber,
       agreement_type: d.agreement_type,
       vehicle_reg_no: d.vehicle_reg_no?.trim() || null,
       recipient_name: d.recipient_name.trim(),
@@ -171,7 +168,6 @@ export async function createAgreementExtensionAction(values: CreateExtensionInpu
     )
 
     const insertPayload = {
-      extension_number: extensionNumber,
       agreement_type: d.agreement_type,
       user_agreement_id: d.agreement_type === 'user' ? d.user_agreement_id : null,
       owner_agreement_id: d.agreement_type === 'owner' ? d.owner_agreement_id : null,
@@ -194,7 +190,7 @@ export async function createAgreementExtensionAction(values: CreateExtensionInpu
       rendered_sections_snapshot: resolvedSections,
     }
 
-    const { data: extension, error: insertError } = await dbClient
+    let { data: extension, error: insertError } = await dbClient
       .from('agreement_extensions')
       .insert(insertPayload)
       .select()
@@ -202,6 +198,23 @@ export async function createAgreementExtensionAction(values: CreateExtensionInpu
 
     if (insertError || !extension) {
       return { success: false, error: insertError?.message || 'Failed to create extension letter.' }
+    }
+
+    if (extension.extension_number && extension.extension_number !== previewExtensionNumber) {
+      const refreshedSnapshot = resolveExtensionLetterSections(rawTemplateSections, {
+        ...snapshotInput,
+        extension_number: extension.extension_number,
+      })
+      const { data: syncedExt } = await dbClient
+        .from('agreement_extensions')
+        .update({
+          rendered_content_snapshot: refreshedSnapshot.resolvedMarkdown,
+          rendered_sections_snapshot: refreshedSnapshot.resolvedSections,
+        })
+        .eq('id', extension.id)
+        .select()
+        .single()
+      if (syncedExt) extension = syncedExt
     }
 
     // Auto-update Parent Agreement Dates & Extended Flag

@@ -250,9 +250,15 @@ export function GoLiveResetClient({ summary: initialSummary }: Props) {
             { label: 'Next Invoice #', val: expected.invoiceNumber },
             { label: 'Next Receipt #', val: expected.receiptNumber },
             { label: 'Next Agreement #', val: expected.agreementNumber },
+            { label: 'Owner Agreement #', val: expected.ownerAgreementNumber || `OWN-AGR-${expected.colomboYear || ''}-000001` },
+            { label: 'Expense Voucher #', val: expected.expenseNumber || `EXP-${expected.colomboYear || ''}-000001` },
+            { label: 'Next Lead #', val: expected.leadNumber || `LD-${expected.colomboYear || ''}-000001` },
+            { label: 'Maintenance #', val: expected.maintenanceNumber || `MNT-${expected.colomboYear || ''}-000001` },
+            { label: 'Inspection #', val: expected.inspectionNumber || `INS-${expected.colomboYear || ''}-000001` },
             { label: 'Customer Code', val: expected.customerCode },
             { label: 'Vehicle Code', val: expected.vehicleCode },
             { label: 'Driver Code', val: expected.driverCode },
+            { label: 'Owner Code', val: expected.ownerCode },
           ].map((item, idx) => (
             <div
               key={idx}

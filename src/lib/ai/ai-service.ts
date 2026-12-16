@@ -34,15 +34,11 @@ export async function generateAIExecutiveBrief(supabase: any, periodKey: string 
     }
   }
 
-  // Save report snapshot to database
+  // Save report snapshot to database (DB DEFAULT assigns sequential AIR/AII numbers atomically)
   try {
-    const { data: reportNum } = await supabase.rpc('generate_next_ai_report_number')
-    const finalReportNum = reportNum || `AIR-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`
-
     const { data: savedReport } = await supabase
       .from('ai_generated_reports')
       .insert({
-        report_number: finalReportNum,
         report_type: 'executive',
         period_start: sanitized.period.startDate,
         period_end: sanitized.period.endDate,
@@ -60,11 +56,7 @@ export async function generateAIExecutiveBrief(supabase: any, periodKey: string 
     if (savedReport?.id && finalBrief.recommendedActions.length > 0) {
       for (const item of finalBrief.recommendedActions) {
         try {
-          const { data: insightNum } = await supabase.rpc('generate_next_ai_insight_number')
-          const finalInsightNum = insightNum || `AII-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`
-
           await supabase.from('ai_insights').insert({
-            insight_number: finalInsightNum,
             category: item.category,
             priority: item.priority,
             title: item.title,
@@ -161,14 +153,10 @@ export async function generateAIForecasts(supabase: any, userId?: string): Promi
     historicalDays: 30,
   })
 
-  // Persist forecasts to database
+  // Persist forecasts to database (DB DEFAULT assigns sequential FCT number atomically)
   try {
     for (const fc of [revenue7d, revenue30d, revenue90d]) {
-      const { data: fcNum } = await supabase.rpc('generate_next_ai_forecast_number')
-      const finalFcNum = fcNum || `FCT-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`
-
       await supabase.from('ai_forecasts').insert({
-        forecast_number: finalFcNum,
         forecast_type: fc.forecast_type,
         period_start: fc.period_start,
         period_end: fc.period_end,

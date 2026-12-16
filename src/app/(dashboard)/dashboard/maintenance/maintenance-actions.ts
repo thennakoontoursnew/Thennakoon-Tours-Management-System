@@ -187,8 +187,6 @@ export async function createVehicleInspectionAction(inspectionData: VehicleInspe
     'Inspection Status'
   )
 
-  const inspNum = `INS-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`
-
   // Fetch current vehicle record to check pre-inspection status
   const { data: currentVehicle } = await supabase
     .from('vehicles')
@@ -213,7 +211,6 @@ export async function createVehicleInspectionAction(inspectionData: VehicleInspe
   const { data: inspection, error } = await supabase
     .from('vehicle_inspections')
     .insert({
-      inspection_number: inspNum,
       vehicle_id: inspectionData.vehicle_id,
       booking_id: inspectionData.booking_id || null,
       agreement_id: inspectionData.agreement_id || null,
@@ -257,6 +254,8 @@ export async function createVehicleInspectionAction(inspectionData: VehicleInspe
     revalidatePath('/dashboard/invoices')
   }
 
+  const assignedInspNum = String(inspection.inspection_number || inspection.id)
+
   // Update vehicle mileage if odometer_reading is provided & higher
   if (odoVal && inspectionData.vehicle_id) {
     const curMile = Number(currentVehicle?.current_mileage || 0)
@@ -267,7 +266,7 @@ export async function createVehicleInspectionAction(inspectionData: VehicleInspe
         odometer: odoVal,
         source_type: 'inspection',
         source_id: inspection.id,
-        notes: `Recorded via ${inspectionData.inspection_type || 'general'} inspection (${inspNum})`,
+        notes: `Recorded via ${inspectionData.inspection_type || 'general'} inspection (${assignedInspNum})`,
         recorded_by: user?.id || null,
       })
     }
@@ -292,8 +291,8 @@ export async function createVehicleInspectionAction(inspectionData: VehicleInspe
     p_action: 'INSPECTION_COMPLETED',
     p_entity_type: 'vehicle',
     p_entity_id: inspectionData.vehicle_id,
-    p_description: `Completed ${inspectionData.inspection_type} inspection (${inspNum}): Condition ${inspectionData.overall_condition}`,
-    p_metadata: { inspection_id: inspection.id, inspection_number: inspNum, overall_condition: inspectionData.overall_condition },
+    p_description: `Completed ${inspectionData.inspection_type} inspection (${assignedInspNum}): Condition ${inspectionData.overall_condition}`,
+    p_metadata: { inspection_id: inspection.id, inspection_number: assignedInspNum, overall_condition: inspectionData.overall_condition },
   })
 
   revalidatePath('/dashboard/fleet')
@@ -496,12 +495,9 @@ export async function createMaintenanceTaskAction(taskData: MaintenanceTaskInput
       return { success: false, error: `Priority: expected low, normal, high, or critical.` }
     }
 
-    const taskNum = `MNT-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`
-
     const { data: task, error } = await supabase
       .from('maintenance_tasks')
       .insert({
-        task_number: taskNum,
         vehicle_id: taskData.vehicle_id,
         inspection_id: taskData.inspection_id || null,
         damage_id: taskData.damage_id || null,
@@ -526,14 +522,15 @@ export async function createMaintenanceTaskAction(taskData: MaintenanceTaskInput
       }
     }
 
+    const assignedTaskNum = String(task.task_number || task.id)
     await supabase.from('vehicles').update({ status: 'maintenance' }).eq('id', taskData.vehicle_id)
 
     await supabase.rpc('log_audit_action_internal', {
       p_action: 'MAINTENANCE_SCHEDULED',
       p_entity_type: 'vehicle',
       p_entity_id: taskData.vehicle_id,
-      p_description: `Scheduled maintenance task ${taskNum}: ${task.title}`,
-      p_metadata: { task_id: task.id, task_number: taskNum },
+      p_description: `Scheduled maintenance task ${assignedTaskNum}: ${task.title}`,
+      p_metadata: { task_id: task.id, task_number: assignedTaskNum },
     })
 
     revalidatePath('/dashboard/maintenance')
@@ -612,12 +609,10 @@ export async function completeMaintenanceTaskAction(taskId: string, completionDa
     }
 
     if (completionData.create_expense && totalCost > 0) {
-      const expNum = `EXP-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`
       const todayStr = new Date().toISOString().slice(0, 10)
       const { data: expense } = await supabase
         .from('expenses')
         .insert({
-          expense_number: expNum,
           expense_date: todayStr,
           billing_month: todayStr.slice(0, 7),
           category: 'maintenance',
@@ -737,12 +732,10 @@ export async function recordVehicleOnboardingInspectionAction(onboardingData: On
     if (existingOwner) {
       linkedOwnerId = existingOwner.id
     } else {
-      // Create new vehicle owner entry in vehicle_owners table
-      const ownerNum = `OWN-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`
+      // Create new vehicle owner entry (DB DEFAULT assigns sequential OWN-000001)
       const { data: newOwner } = await supabase
         .from('vehicle_owners')
         .insert({
-          owner_number: ownerNum,
           full_name: ownerName || 'Partner Owner',
           mobile: ownerPhone || null,
           whatsapp: ownerPhone || null,
@@ -760,15 +753,13 @@ export async function recordVehicleOnboardingInspectionAction(onboardingData: On
     }
   }
 
-  // 3. Insert new vehicle record with status 'pending_inspection'
-  const vCode = `TT-V-${Math.floor(10000 + Math.random() * 90000)}`
+  // 3. Insert new vehicle record with status 'pending_inspection' (DB DEFAULT assigns VEH-000001)
   const brandName = onboardingData.brand?.trim() || onboardingData.vehicle_name.split(' ')[0] || 'Unknown'
   const modelName = onboardingData.model?.trim() || onboardingData.vehicle_name.split(' ').slice(1).join(' ') || 'Standard'
 
   const { data: newVehicle, error: vError } = await supabase
     .from('vehicles')
     .insert({
-      vehicle_code: vCode,
       registration_number: regNorm,
       vehicle_name: onboardingData.vehicle_name.trim(),
       brand: brandName,
@@ -802,6 +793,7 @@ export async function recordVehicleOnboardingInspectionAction(onboardingData: On
 
   // 4. Register Reminders for Insurance & Revenue License Expiry
   const todayStr = new Date().toISOString().slice(0, 10)
+  const vCode = String(newVehicle.vehicle_code || newVehicle.id)
 
   if (onboardingData.insurance_expiry) {
     const isOverdue = onboardingData.insurance_expiry < todayStr
@@ -843,13 +835,10 @@ export async function recordVehicleOnboardingInspectionAction(onboardingData: On
     )
   }
 
-  // 3. Record inspection entry in vehicle_inspections
-  const inspNum = `INS-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`
-
+  // 3. Record inspection entry in vehicle_inspections (DB DEFAULT assigns INS-YYYY-NNNNNN)
   const { data: inspection, error: inspErr } = await supabase
     .from('vehicle_inspections')
     .insert({
-      inspection_number: inspNum,
       vehicle_id: newVehicle.id,
       inspector_id: user?.id || null,
       inspection_type: onboardingData.inspection_type || 'pre_onboarding',
@@ -888,13 +877,15 @@ export async function recordVehicleOnboardingInspectionAction(onboardingData: On
     .update({ status: finalStatus, current_mileage: onboardingData.odometer_reading || 0 })
     .eq('id', newVehicle.id)
 
+  const assignedOnboardInspNum = String(inspection.inspection_number || inspection.id)
+
   if (onboardingData.odometer_reading && onboardingData.odometer_reading > 0) {
     await supabase.from('vehicle_odometer_logs').insert({
       vehicle_id: newVehicle.id,
       odometer: onboardingData.odometer_reading,
       source_type: 'onboarding_inspection',
       source_id: inspection.id,
-      notes: `Onboarding inspection (${inspNum})`,
+      notes: `Onboarding inspection (${assignedOnboardInspNum})`,
       recorded_by: user?.id || null,
     })
   }
@@ -904,8 +895,8 @@ export async function recordVehicleOnboardingInspectionAction(onboardingData: On
     p_action: 'ONBOARDING_INSPECTION_COMPLETED',
     p_entity_type: 'vehicle',
     p_entity_id: newVehicle.id,
-    p_description: `Onboarding inspection (${inspNum}) completed for ${newVehicle.registration_number}: Result=${onboardingData.overall_condition.toUpperCase()}, Status=${finalStatus}`,
-    p_metadata: { inspection_id: inspection.id, inspection_number: inspNum, status: finalStatus },
+    p_description: `Onboarding inspection (${assignedOnboardInspNum}) completed for ${newVehicle.registration_number}: Result=${onboardingData.overall_condition.toUpperCase()}, Status=${finalStatus}`,
+    p_metadata: { inspection_id: inspection.id, inspection_number: assignedOnboardInspNum, status: finalStatus },
   })
 
   revalidatePath('/dashboard/fleet')
@@ -991,11 +982,9 @@ export async function resolveOnboardingManagementDecisionAction(input: Managemen
     }
 
     if (!linkedOwnerId) {
-      const ownerNum = `OWN-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`
       const { data: newOwner } = await supabase
         .from('vehicle_owners')
         .insert({
-          owner_number: ownerNum,
           full_name: ownerName || 'Partner Owner',
           mobile: ownerPhone || null,
           whatsapp: ownerPhone || null,
@@ -1100,11 +1089,9 @@ export async function reconcileMissingVehicleOwnersAction() {
     }
 
     if (!linkedOwnerId) {
-      const ownerNum = `OWN-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`
       const { data: newOwner } = await supabase
         .from('vehicle_owners')
         .insert({
-          owner_number: ownerNum,
           full_name: ownerName,
           mobile: ownerPhone || null,
           whatsapp: ownerPhone || null,

@@ -43,9 +43,7 @@ export async function recordReturnDeductionsAndSyncSettlement(
 
     const damageItems = cleanItems.filter((it) => it.charge_type === 'damage')
     if (damageItems.length > 0 && params.vehicleId) {
-      const year = new Date().getFullYear()
-      const dmgRows = damageItems.map((d, idx) => ({
-        damage_number: `DMG-${year}-${Math.floor(100000 + Math.random() * 900000)}-${idx + 1}`,
+      const dmgRows = damageItems.map((d) => ({
         vehicle_id: params.vehicleId,
         inspection_id: params.inspectionId || null,
         booking_id: params.bookingId,

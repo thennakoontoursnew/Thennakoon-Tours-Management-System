@@ -2,6 +2,10 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
+import {
+  buildFallbackNumberPreviews,
+  getColomboYear,
+} from '@/lib/utils/document-numbering'
 
 export async function getGoLiveResetSummary() {
   try {
@@ -76,7 +80,7 @@ export async function getGoLiveResetSummary() {
       resetDoneByProfile = p
     }
 
-    const currentYear = new Date().getFullYear()
+    const currentYear = getColomboYear()
 
     return {
       success: true,
@@ -105,17 +109,7 @@ export async function getGoLiveResetSummary() {
         leads: cntLeads || 0,
         documentActivityLogs: cntDocumentLogs || 0,
       },
-      expectedNextNumbers: {
-        customerCode: 'CUS-000001',
-        vehicleCode: 'VEH-000001',
-        driverCode: 'DRV-000001',
-        ownerCode: 'OWN-000001',
-        quotationNumber: `QT-${currentYear}-000001`,
-        bookingNumber: `BK-${currentYear}-000001`,
-        invoiceNumber: `INV-${currentYear}-000001`,
-        receiptNumber: `RCPT-${currentYear}-000001`,
-        agreementNumber: `AGR-${currentYear}-000001`,
-      },
+      expectedNextNumbers: buildFallbackNumberPreviews(currentYear),
     }
   } catch (err: any) {
     return { success: false, error: err.message || 'Failed to retrieve Go Live Reset summary.' }
@@ -210,6 +204,13 @@ export async function executeGoLiveResetAction(input: {
 
     if (rpcErr) {
       return { success: false, error: rpcErr.message || 'Failed to execute database reset.' }
+    }
+
+    // Resync all 27 live document & entity number_counters back to clean 000001 baseline
+    try {
+      await supabase.rpc('resync_all_document_counters')
+    } catch {
+      // Non-fatal counter resync fallback
     }
 
     // Revalidate paths across the dashboard

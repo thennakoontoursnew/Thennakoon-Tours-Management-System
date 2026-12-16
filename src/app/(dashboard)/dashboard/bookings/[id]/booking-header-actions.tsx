@@ -36,6 +36,7 @@ interface BookingHeaderActionsProps {
   vehicleId?: string | null
   ownerName?: string | null
   ownerPhone?: string | null
+  nextInvoicePreview?: string
 }
 
 function normalizeSriLankanPhone(phone: string): string {
@@ -75,6 +76,7 @@ export default function BookingHeaderActions({
   vehicleId,
   ownerName,
   ownerPhone,
+  nextInvoicePreview = 'INV-2026-000001',
 }: BookingHeaderActionsProps) {
   const router = useRouter()
   const [isStatusMenuOpen, setIsStatusMenuOpen] = useState(false)
@@ -368,10 +370,10 @@ export default function BookingHeaderActions({
                 <div className="flex-1 min-w-0">
                   <input
                     type="text"
-                    value={isEditingInvoiceNo ? customInvoiceNumber : 'TT-IN-10001'}
+                    value={isEditingInvoiceNo ? customInvoiceNumber : nextInvoicePreview}
                     onChange={(e) => setCustomInvoiceNumber(e.target.value.toUpperCase().trim())}
                     readOnly={!isEditingInvoiceNo}
-                    placeholder="TT-IN-10001"
+                    placeholder={nextInvoicePreview}
                     className={`w-full px-3.5 py-2.5 rounded-xl border text-xs font-mono font-bold transition-all ${
                       isEditingInvoiceNo
                         ? 'bg-white dark:bg-slate-900 border-amber-400 focus:outline-none ring-2 ring-amber-400/20 text-slate-900 dark:text-white'
@@ -388,7 +390,7 @@ export default function BookingHeaderActions({
                       setCustomInvoiceNumber('')
                     } else {
                       setIsEditingInvoiceNo(true)
-                      setCustomInvoiceNumber('TT-IN-10001')
+                      setCustomInvoiceNumber(nextInvoicePreview)
                     }
                   }}
                   className="shrink-0 px-3.5 py-2.5 rounded-xl bg-slate-900 text-white dark:bg-slate-800 text-xs font-bold hover:bg-slate-800 dark:hover:bg-slate-700 transition-all cursor-pointer flex items-center justify-center gap-1.5 shadow-xs"
@@ -409,7 +411,7 @@ export default function BookingHeaderActions({
 
               {isEditingInvoiceNo && (
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
-                  You may change this number before saving. Duplicate invoice numbers are not allowed. Must start with <strong className="font-mono text-amber-500">TT-IN-</strong>.
+                  You may change this number before saving. Duplicate invoice numbers are not allowed. Must match the configured invoice prefix (e.g. <strong className="font-mono text-amber-500">{nextInvoicePreview}</strong>).
                 </p>
               )}
             </div>

@@ -3,35 +3,6 @@
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 
-// Helper for standard owner numbers (OWN-YYYY-XXXXXX with VNO-XXXX fallback)
-async function getNextOwnerNumber(supabase: any) {
-  try {
-    const { data } = await supabase.rpc('generate_next_owner_number_v2')
-    if (data) return data
-  } catch (_) {}
-  const { data } = await supabase.rpc('generate_next_owner_number')
-  return data || `OWN-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`
-}
-
-// Helper for standard settlement numbers (SET-YYYY-XXXXXX with OPY-XXXX fallback)
-async function getNextSettlementNumber(supabase: any) {
-  try {
-    const { data } = await supabase.rpc('generate_next_settlement_number_v2')
-    if (data) return data
-  } catch (_) {}
-  const { data } = await supabase.rpc('generate_next_payout_number')
-  return data || `SET-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`
-}
-
-// Helper for statement numbers (STM-YYYY-XXXXXX)
-async function getNextStatementNumber(supabase: any) {
-  try {
-    const { data } = await supabase.rpc('generate_next_statement_number')
-    if (data) return data
-  } catch (_) {}
-  return `STM-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`
-}
-
 // =============================================
 // CREATE VEHICLE OWNER
 // =============================================
@@ -40,12 +11,9 @@ export async function createVehicleOwnerAction(data: any) {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Unauthorized' }
 
-  const ownerNum = await getNextOwnerNumber(supabase)
-
   const { data: owner, error } = await supabase
     .from('vehicle_owners')
     .insert({
-      owner_number: ownerNum,
       full_name: data.full_name,
       company_name: data.company_name || null,
       owner_type: data.owner_type || 'individual',
@@ -192,8 +160,6 @@ export async function createOwnerPayoutAction(data: any) {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Unauthorized' }
 
-  const payoutNum = await getNextSettlementNumber(supabase)
-
   const grossRevenue = Number(data.gross_revenue || 0)
   const ownerShareAmount = Number(data.owner_share_amount || 0)
   const deductions = Number(data.deductions || 0)
@@ -201,13 +167,12 @@ export async function createOwnerPayoutAction(data: any) {
   const amountPaid = Number(data.amount_paid || (data.status === 'paid' ? netPayout : 0))
   const outstandingBalance = Math.max(0, netPayout - amountPaid)
 
-  // 1. Create Payout record
+  // 1. Create Payout record (DB DEFAULT assigns sequential payout_number atomically)
   const { data: payout, error } = await supabase
     .from('owner_payouts')
     .insert({
       vehicle_owner_id: data.vehicle_owner_id,
       vehicle_id: data.vehicle_id || null,
-      payout_number: payoutNum,
       period_start: data.period_start,
       period_end: data.period_end,
       gross_revenue: grossRevenue,
@@ -233,17 +198,15 @@ export async function createOwnerPayoutAction(data: any) {
   // 2. Link to Stage 6 Finance Expenses if paid/approved (Duplicate-cost protection via source_type & source_id)
   if (['approved', 'paid'].includes(payout.status) && amountPaid > 0) {
     try {
-      const expenseNum = `EXP-OWN-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`
       const { data: expense } = await supabase
         .from('expenses')
         .insert({
-          expense_number: expenseNum,
           category: 'owner_payout',
           amount: amountPaid,
           expense_date: data.payment_date || data.period_end || new Date().toISOString().slice(0, 10),
-          description: `Owner Settlement ${payoutNum} (${data.period_start} to ${data.period_end})`,
+          description: `Owner Settlement ${payout.payout_number} (${data.period_start} to ${data.period_end})`,
           payment_method: 'bank_transfer',
-          reference_number: data.payment_reference || payoutNum,
+          reference_number: data.payment_reference || payout.payout_number,
           vehicle_id: data.vehicle_id || null,
           source_type: 'owner_payout',
           source_id: payout.id,
@@ -307,11 +270,9 @@ export async function updatePayoutStatusAction(payoutId: string, status: string,
           })
           .eq('id', payout.expense_id)
       } else {
-        const expenseNum = `EXP-OWN-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`
         const { data: expense } = await supabase
           .from('expenses')
           .insert({
-            expense_number: expenseNum,
             category: 'owner_payout',
             amount: amountPaid,
             expense_date: paymentDate || new Date().toISOString().slice(0, 10),
@@ -348,8 +309,6 @@ export async function createOwnerStatementAction(data: any) {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Unauthorized' }
 
-  const stmNum = await getNextStatementNumber(supabase)
-
   const openingBalance = Number(data.opening_balance || 0)
   const earnings = Number(data.earnings || 0)
   const adjustments = Number(data.adjustments || 0)
@@ -360,7 +319,6 @@ export async function createOwnerStatementAction(data: any) {
   const { data: statement, error } = await supabase
     .from('owner_statements')
     .insert({
-      statement_number: stmNum,
       vehicle_owner_id: data.vehicle_owner_id,
       statement_date: data.statement_date || new Date().toISOString().slice(0, 10),
       period_start: data.period_start,

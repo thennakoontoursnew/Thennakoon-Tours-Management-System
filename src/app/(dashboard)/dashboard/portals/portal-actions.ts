@@ -3,23 +3,12 @@
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 
-async function getNextSelfBookingNumber(supabase: any) {
-  try {
-    const { data } = await supabase.rpc('generate_next_self_booking_number')
-    if (data) return data
-  } catch (_) {}
-  return `SBR-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`
-}
-
 export async function createSelfBookingRequestAction(data: any) {
   const supabase = await createClient()
-
-  const sbrNum = await getNextSelfBookingNumber(supabase)
 
   const { data: request, error } = await supabase
     .from('customer_self_bookings')
     .insert({
-      request_number: sbrNum,
       customer_id: data.customer_id || null,
       customer_name: data.customer_name,
       customer_mobile: data.customer_mobile,
@@ -56,16 +45,9 @@ export async function approveSelfBookingRequestAction(requestId: string) {
   const { data: request } = await supabase.from('customer_self_bookings').select('*').eq('id', requestId).single()
   if (!request) return { error: 'Self booking request not found' }
 
-  let bookingNum = `BK-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`
-  try {
-    const { data } = await supabase.rpc('generate_next_booking_number')
-    if (data) bookingNum = data
-  } catch (_) {}
-
   const { data: booking, error: bErr } = await supabase
     .from('bookings')
     .insert({
-      booking_number: bookingNum,
       customer_id: request.customer_id || null,
       rental_start_at: `${request.rental_start_date}T09:00:00.000Z`,
       rental_end_at: `${request.rental_end_date}T18:00:00.000Z`,

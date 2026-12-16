@@ -9,7 +9,6 @@ import {
   updatePayoutStatusAction,
 } from '@/app/(dashboard)/dashboard/fleet/owners/owner-actions'
 import { revalidatePath } from 'next/cache'
-import type { SupabaseClient } from '@supabase/supabase-js'
 
 const OWNER_ROLES = ['owner', 'admin', 'manager', 'operations_staff', 'finance_staff']
 
@@ -17,18 +16,6 @@ const cleanOpt = (v: unknown): string | null => {
   if (typeof v !== 'string') return null
   const trimmed = v.trim()
   return trimmed.length > 0 ? trimmed : null
-}
-
-async function getNextOwnerNumber(supabase: SupabaseClient): Promise<string> {
-  try {
-    const { data } = await supabase.rpc('generate_next_owner_number_v2')
-    if (data) return String(data)
-  } catch {}
-  try {
-    const { data } = await supabase.rpc('generate_next_owner_number')
-    if (data) return String(data)
-  } catch {}
-  return `OWN-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`
 }
 
 function buildOwnerPayload(data: Record<string, unknown>, existing?: Record<string, unknown> | null) {
@@ -110,9 +97,7 @@ export async function POST(request: Request) {
     }
 
     const { supabase } = auth
-    const ownerNumber = await getNextOwnerNumber(supabase)
     const ownerPayload: Record<string, unknown> = {
-      owner_number: ownerNumber,
       ...buildOwnerPayload(parsedOwner.data as unknown as Record<string, unknown>),
       is_active: true,
     }

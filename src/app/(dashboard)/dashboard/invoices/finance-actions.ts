@@ -154,7 +154,6 @@ export async function createExpenseAction(expenseData: Record<string, any>) {
       return { success: false, error: 'Description and valid numeric amount are required.' }
     }
 
-    const expenseNum = `EXP-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`
     const resolvedDate = expenseData.expense_date || new Date().toISOString().slice(0, 10)
     const resolvedBillingMonth = expenseData.billing_month || String(resolvedDate).slice(0, 7)
     const rawRespParty = String(expenseData.responsible_party || 'company').trim().toLowerCase()
@@ -168,10 +167,11 @@ export async function createExpenseAction(expenseData: Record<string, any>) {
       ? expenseData.settled_deduction_expense_ids.map(String).filter(Boolean)
       : []
 
+    const customVoucher = typeof expenseData.voucher_number === 'string' && expenseData.voucher_number.trim() ? expenseData.voucher_number.trim() : null
+
     const { data: expense, error } = await supabase
       .from('expenses')
       .insert({
-        expense_number: expenseNum,
         expense_date: resolvedDate,
         billing_month: resolvedBillingMonth,
         category: String(expenseData.category || '').trim() || 'other',
@@ -185,7 +185,7 @@ export async function createExpenseAction(expenseData: Record<string, any>) {
         driver_id: expenseData.driver_id || null,
         booking_id: expenseData.booking_id || null,
         receipt_url: expenseData.receipt_url || null,
-        voucher_number: expenseData.voucher_number || expenseNum,
+        voucher_number: customVoucher,
         bill_name: expenseData.bill_name || null,
         customer_name: expenseData.customer_name || null,
         customer_phone: expenseData.customer_phone || null,
@@ -226,12 +226,13 @@ export async function createExpenseAction(expenseData: Record<string, any>) {
         .in('id', settledIds)
     }
 
+    const assignedExpenseNum = String(expense.expense_number || expense.voucher_number || expense.id)
     await supabase.rpc('log_audit_action_internal', {
       p_action: 'EXPENSE_CREATED',
       p_entity_type: 'expense',
       p_entity_id: expense.id,
-      p_description: `Recorded expense ${expenseNum} (LKR ${numericAmount.toLocaleString()}) - ${expenseData.category}`,
-      p_metadata: { expense_number: expenseNum, amount: numericAmount, category: expenseData.category },
+      p_description: `Recorded expense ${assignedExpenseNum} (LKR ${numericAmount.toLocaleString()}) - ${expenseData.category}`,
+      p_metadata: { expense_number: assignedExpenseNum, amount: numericAmount, category: expenseData.category },
     })
 
     revalidatePath('/dashboard/expenses')

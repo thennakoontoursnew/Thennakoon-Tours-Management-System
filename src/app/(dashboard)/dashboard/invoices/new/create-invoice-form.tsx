@@ -826,8 +826,12 @@ export function CreateInvoiceForm({
         dropoff_location: dropoffLocation,
       }
 
+      const trimmedInvNo = invoiceNumber.trim().toUpperCase()
+      const shouldSendCustomInvoiceNumber =
+        isEditing || (Boolean(trimmedInvNo) && trimmedInvNo !== defaultInvoiceNumber.trim().toUpperCase())
+
       const payload = {
-        invoice_number: invoiceNumber.trim() || undefined,
+        invoice_number: shouldSendCustomInvoiceNumber ? trimmedInvNo : undefined,
         customer_id: customerId,
         booking_id: bookingId || undefined,
         quotation_id: quotationId || undefined,
@@ -1033,7 +1037,7 @@ export function CreateInvoiceForm({
               value={invoiceNumber}
               disabled={!isEditingInvoiceNumber}
               onChange={(e) => setInvoiceNumber(e.target.value.toUpperCase())}
-              placeholder="TT-IN-10001"
+              placeholder={defaultInvoiceNumber}
               className="w-full p-2.5 bg-slate-50 dark:bg-slate-850 border border-slate-200 dark:border-slate-700 rounded-xl font-mono font-bold text-slate-900 dark:text-white focus:ring-2 focus:ring-amber-400 focus:outline-none disabled:opacity-75 disabled:bg-slate-100 dark:disabled:bg-slate-800"
               required
             />

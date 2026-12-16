@@ -6,6 +6,7 @@ import { formatZodIssueError, invoiceSchema, sanitizePayload } from '@/lib/valid
 import { z } from 'zod'
 import { calculateCommercialInvoiceFinancials } from '@/lib/utils/relation-utils'
 import { normalizeReturnChargeType } from '@/lib/bookings/return-settlement-utils'
+import { normalizeNumberPrefix } from '@/lib/utils/document-numbering'
 
 type InvoiceInput = z.infer<typeof invoiceSchema> & {
   invoice_number?: string | null
@@ -42,11 +43,14 @@ export async function createInvoice(values: InvoiceInput) {
         return { success: false, error: 'Permission denied. Only Owner, Admin, Finance, or Manager can specify custom invoice numbers.' }
       }
 
-      if (!rawCustomNo.startsWith('TT-IN-')) {
-        return { success: false, error: 'Invoice number must start with TT-IN-.' }
+      const { data: csRow } = await supabase.from('company_settings').select('invoice_prefix').limit(1).maybeSingle()
+      const configuredPrefix = normalizeNumberPrefix(csRow?.invoice_prefix, 'INV')
+      const allowedPrefixes = Array.from(new Set([`${configuredPrefix}-`, 'INV-', 'TT-IN-']))
+      if (!allowedPrefixes.some((p) => rawCustomNo.startsWith(p))) {
+        return { success: false, error: `Invoice number must start with ${configuredPrefix}-.` }
       }
 
-      if (!/^TT-IN-[A-Z0-9-]+$/.test(rawCustomNo)) {
+      if (!/^[A-Z0-9-]+$/.test(rawCustomNo)) {
         return { success: false, error: 'Invalid invoice number format. Allowed characters: A–Z, 0–9, hyphens.' }
       }
 
@@ -154,7 +158,10 @@ export async function createInvoice(values: InvoiceInput) {
 
     // Synchronize number_counters if manual high invoice number was specified
     if (customInvoiceNo) {
-      await supabase.rpc('sync_invoice_counter', { p_invoice_number: customInvoiceNo })
+      await supabase.rpc('sync_document_number_counter', {
+        p_entity_key: 'invoice',
+        p_assigned_number: customInvoiceNo,
+      })
 
       // Audit Log for manual override
       await supabase.rpc('log_audit_action_internal', {
@@ -223,10 +230,13 @@ export async function updateInvoiceAction(invoiceId: string, values: InvoiceInpu
     const rawCustomNo = (values.invoice_number || '').trim().toUpperCase()
 
     if (rawCustomNo && rawCustomNo !== existingInv.invoice_number) {
-      if (!rawCustomNo.startsWith('TT-IN-')) {
-        return { success: false, error: 'Invoice number must start with TT-IN-.' }
+      const { data: csRow } = await supabase.from('company_settings').select('invoice_prefix').limit(1).maybeSingle()
+      const configuredPrefix = normalizeNumberPrefix(csRow?.invoice_prefix, 'INV')
+      const allowedPrefixes = Array.from(new Set([`${configuredPrefix}-`, 'INV-', 'TT-IN-']))
+      if (!allowedPrefixes.some((p) => rawCustomNo.startsWith(p))) {
+        return { success: false, error: `Invoice number must start with ${configuredPrefix}-.` }
       }
-      if (!/^TT-IN-[A-Z0-9-]+$/.test(rawCustomNo)) {
+      if (!/^[A-Z0-9-]+$/.test(rawCustomNo)) {
         return { success: false, error: 'Invalid invoice number format. Allowed characters: A–Z, 0–9, hyphens.' }
       }
 
@@ -243,7 +253,10 @@ export async function updateInvoiceAction(invoiceId: string, values: InvoiceInpu
 
       targetInvoiceNo = rawCustomNo
 
-      await supabase.rpc('sync_invoice_counter', { p_invoice_number: targetInvoiceNo })
+      await supabase.rpc('sync_document_number_counter', {
+        p_entity_key: 'invoice',
+        p_assigned_number: targetInvoiceNo,
+      })
       await supabase.rpc('log_audit_action_internal', {
         p_action: 'INVOICE_NUMBER_OVERRIDE',
         p_entity_type: 'invoice',

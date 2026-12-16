@@ -11,6 +11,12 @@ import {
 import { UploadProgressPanel } from '@/components/shared/upload-progress-panel'
 import { Loader2, Save, CheckCircle, Hash, Upload, AlertCircle, Stamp } from 'lucide-react'
 import { COMPANY_CONFIG } from '@/lib/company-config'
+import {
+  buildFallbackNumberPreviews,
+  getColomboYear,
+  normalizeNumberPrefix,
+  type DocumentNumberPreviews,
+} from '@/lib/utils/document-numbering'
 
 interface CompanySettings {
   company_name: string
@@ -24,8 +30,10 @@ interface CompanySettings {
   currency: string | null
   timezone: string | null
   quotation_prefix: string | null
+  booking_prefix?: string | null
   invoice_prefix: string | null
   receipt_prefix: string | null
+  agreement_prefix?: string | null
   default_invoice_terms: string | null
   default_special_notes: string | null
   signature_url: string | null
@@ -50,6 +58,7 @@ interface NumberCounter {
 interface CompanySettingsFormProps {
   initialValues: CompanySettings | null
   invoiceCounter?: NumberCounter | null
+  numberPreviews?: DocumentNumberPreviews | null
 }
 
 function FormField({
@@ -88,7 +97,11 @@ function FormField({
   )
 }
 
-export function CompanySettingsForm({ initialValues, invoiceCounter }: CompanySettingsFormProps) {
+export function CompanySettingsForm({
+  initialValues,
+  invoiceCounter,
+  numberPreviews,
+}: CompanySettingsFormProps) {
   const router = useRouter()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -194,9 +207,20 @@ export function CompanySettingsForm({ initialValues, invoiceCounter }: CompanySe
     }
   }
 
-  const invPrefix = invoiceCounter?.prefix || initialValues?.invoice_prefix || 'TT-IN-'
-  const invLastVal = invoiceCounter?.last_value ?? 10000
-  const invNextNo = `${invPrefix}${String(invLastVal + 1).padStart(5, '0')}`
+  const colomboYear = numberPreviews?.colomboYear || getColomboYear()
+  const fallbackPreviews = buildFallbackNumberPreviews(colomboYear, {
+    quotation: initialValues?.quotation_prefix,
+    booking: initialValues?.booking_prefix,
+    invoice: initialValues?.invoice_prefix || invoiceCounter?.prefix,
+    receipt: initialValues?.receipt_prefix,
+    agreement: initialValues?.agreement_prefix,
+  })
+  const effectivePreviews: DocumentNumberPreviews = numberPreviews || fallbackPreviews
+  const invPrefix = normalizeNumberPrefix(
+    initialValues?.invoice_prefix || invoiceCounter?.prefix,
+    'INV'
+  )
+  const invNextNo = effectivePreviews.invoiceNumber
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
@@ -222,8 +246,10 @@ export function CompanySettingsForm({ initialValues, invoiceCounter }: CompanySe
       currency: getString('currency'),
       timezone: getString('timezone'),
       quotation_prefix: getString('quotation_prefix'),
+      booking_prefix: getString('booking_prefix'),
       invoice_prefix: getString('invoice_prefix'),
       receipt_prefix: getString('receipt_prefix'),
+      agreement_prefix: getString('agreement_prefix'),
       default_invoice_terms: getString('default_invoice_terms'),
       default_special_notes: getString('default_special_notes'),
       signature_url: signatureUrl || null,
@@ -342,7 +368,9 @@ export function CompanySettingsForm({ initialValues, invoiceCounter }: CompanySe
             <div className="w-2 h-5 bg-amber-400 rounded-full"></div>
             <div>
               <h2 className="font-bold text-slate-900 dark:text-white text-sm">Invoice Numbering Settings</h2>
-              <p className="text-[11px] text-slate-500">Configure prefix, starting number, and manual edit permissions.</p>
+              <p className="text-[11px] text-slate-500">
+                Continuous +1 sequence ({invPrefix}-{colomboYear}-000001). Year rollover updates only {colomboYear} → {colomboYear + 1} without resetting numbers.
+              </p>
             </div>
           </div>
           <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-600 border border-amber-500/20 flex items-center gap-1">
@@ -355,12 +383,12 @@ export function CompanySettingsForm({ initialValues, invoiceCounter }: CompanySe
             label="Invoice Prefix"
             name="invoice_prefix"
             defaultValue={invPrefix}
-            placeholder="TT-IN-"
+            placeholder="INV"
           />
           <FormField
-            label="Starting Number"
+            label="Sequence Start"
             name="starting_number"
-            defaultValue="10001"
+            defaultValue="000001"
             readOnly
           />
           <FormField
@@ -722,25 +750,88 @@ export function CompanySettingsForm({ initialValues, invoiceCounter }: CompanySe
         </div>
       </div>
 
-      {/* Document Prefixes */}
+      {/* Document Prefixes & Live System Numbering Preview */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/60 dark:border-slate-800 overflow-hidden shadow-sm">
-        <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center gap-3">
-          <div className="w-2 h-5 bg-amber-400 rounded-full"></div>
-          <h2 className="font-bold text-slate-900 dark:text-white text-sm">Other Document Prefixes</h2>
+        <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-3">
+            <div className="w-2 h-5 bg-amber-400 rounded-full"></div>
+            <div>
+              <h2 className="font-bold text-slate-900 dark:text-white text-sm">Document Prefixes &amp; System Numbering Preview</h2>
+              <p className="text-[11px] text-slate-500">
+                Strict +1 continuous numbering (Sri Lanka Year {colomboYear}) with zero gaps and year-only rollover.
+              </p>
+            </div>
+          </div>
+          <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
+            Asia/Colombo Year: {colomboYear} → {colomboYear + 1} Continuous
+          </span>
         </div>
-        <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-5">
-          <FormField
-            label="Quotation Prefix"
-            name="quotation_prefix"
-            defaultValue={initialValues?.quotation_prefix || 'QT'}
-            placeholder="QT"
-          />
-          <FormField
-            label="Receipt Prefix"
-            name="receipt_prefix"
-            defaultValue={initialValues?.receipt_prefix || 'RCPT'}
-            placeholder="RCPT"
-          />
+        <div className="p-6 space-y-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+            <FormField
+              label="Quotation Prefix"
+              name="quotation_prefix"
+              defaultValue={normalizeNumberPrefix(initialValues?.quotation_prefix, 'QT')}
+              placeholder="QT"
+            />
+            <FormField
+              label="Booking Prefix"
+              name="booking_prefix"
+              defaultValue={normalizeNumberPrefix(initialValues?.booking_prefix, 'BK')}
+              placeholder="BK"
+            />
+            <FormField
+              label="Receipt Prefix"
+              name="receipt_prefix"
+              defaultValue={normalizeNumberPrefix(initialValues?.receipt_prefix, 'RCPT')}
+              placeholder="RCPT"
+            />
+            <FormField
+              label="Agreement Prefix"
+              name="agreement_prefix"
+              defaultValue={normalizeNumberPrefix(initialValues?.agreement_prefix, 'AGR')}
+              placeholder="AGR"
+            />
+          </div>
+
+          <div className="pt-4 border-t border-slate-100 dark:border-slate-800">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-3">
+              Live Next Sequential Numbers (Year {colomboYear} • Zero Skips)
+            </p>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+              {[
+                { label: 'Next Quotation #', val: effectivePreviews.quotationNumber },
+                { label: 'Next Booking #', val: effectivePreviews.bookingNumber },
+                { label: 'Next Invoice #', val: effectivePreviews.invoiceNumber },
+                { label: 'Next Receipt #', val: effectivePreviews.receiptNumber },
+                { label: 'Next Agreement #', val: effectivePreviews.agreementNumber },
+                { label: 'Owner Agreement #', val: effectivePreviews.ownerAgreementNumber },
+                { label: 'Expense Voucher #', val: effectivePreviews.expenseNumber },
+                { label: 'Next Lead #', val: effectivePreviews.leadNumber },
+                { label: 'Maintenance #', val: effectivePreviews.maintenanceNumber },
+                { label: 'Inspection #', val: effectivePreviews.inspectionNumber },
+                { label: 'Customer Code', val: effectivePreviews.customerCode },
+                { label: 'Vehicle Code', val: effectivePreviews.vehicleCode },
+                { label: 'Driver Code', val: effectivePreviews.driverCode },
+                { label: 'Owner Code', val: effectivePreviews.ownerCode },
+              ].map((item) => (
+                <div
+                  key={item.label}
+                  className="rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800 px-3 py-2"
+                >
+                  <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 truncate">
+                    {item.label}
+                  </div>
+                  <div className="text-xs font-mono font-bold text-slate-900 dark:text-white mt-0.5 truncate">
+                    {item.val}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <p className="mt-3 text-[11px] text-slate-500">
+              Year-Only Rollover Policy: When the Sri Lanka calendar year changes from {colomboYear} to {colomboYear + 1}, only the year segment updates while sequential counters continue +1 (e.g. {invPrefix}-{colomboYear}-000084 → {invPrefix}-{colomboYear + 1}-000085).
+            </p>
+          </div>
         </div>
       </div>
 

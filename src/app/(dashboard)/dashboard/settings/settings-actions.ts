@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
+import { normalizeNumberPrefix } from '@/lib/utils/document-numbering'
 import { isPrimarySystemOwner } from '@/lib/auth/owner-guard'
 import {
   getPcloudConfigStatus,
@@ -53,13 +54,19 @@ const companySettingsFormSchema = z.object({
     .transform((val) => (typeof val === 'string' && val.trim() ? val.trim() : 'Asia/Colombo')),
   quotation_prefix: z
     .union([z.string(), z.null(), z.undefined()])
-    .transform((val) => (typeof val === 'string' && val.trim() ? val.trim() : 'QT')),
+    .transform((val) => normalizeNumberPrefix(val, 'QT')),
+  booking_prefix: z
+    .union([z.string(), z.null(), z.undefined()])
+    .transform((val) => normalizeNumberPrefix(val, 'BK')),
   invoice_prefix: z
     .union([z.string(), z.null(), z.undefined()])
-    .transform((val) => (typeof val === 'string' && val.trim() ? val.trim() : 'TT-IN-')),
+    .transform((val) => normalizeNumberPrefix(val, 'INV')),
   receipt_prefix: z
     .union([z.string(), z.null(), z.undefined()])
-    .transform((val) => (typeof val === 'string' && val.trim() ? val.trim() : 'RCPT')),
+    .transform((val) => normalizeNumberPrefix(val, 'RCPT')),
+  agreement_prefix: z
+    .union([z.string(), z.null(), z.undefined()])
+    .transform((val) => normalizeNumberPrefix(val, 'AGR')),
   default_invoice_terms: optionalTrimmedText,
   default_special_notes: optionalTrimmedText,
   signature_url: optionalTrimmedText,
@@ -154,8 +161,10 @@ export async function saveCompanySettings(
       currency: readInputField(input, 'currency'),
       timezone: readInputField(input, 'timezone'),
       quotation_prefix: readInputField(input, 'quotation_prefix'),
+      booking_prefix: readInputField(input, 'booking_prefix'),
       invoice_prefix: readInputField(input, 'invoice_prefix'),
       receipt_prefix: readInputField(input, 'receipt_prefix'),
+      agreement_prefix: readInputField(input, 'agreement_prefix'),
       default_invoice_terms: readInputField(input, 'default_invoice_terms'),
       default_special_notes: readInputField(input, 'default_special_notes'),
       signature_url: readInputField(input, 'signature_url'),
@@ -282,9 +291,22 @@ export async function saveCompanySettings(
       return { success: false, error: error.message }
     }
 
+    // Re-sync live number_counters prefixes with updated company_settings prefixes
+    try {
+      const syncClient = process.env.SUPABASE_SERVICE_ROLE_KEY ? createAdminClient() : supabase
+      await syncClient.rpc('resync_all_document_counters')
+    } catch (syncErr) {
+      console.warn('[saveCompanySettings] Non-fatal counter resync warning:', syncErr)
+    }
+
     try {
       revalidatePath('/dashboard/settings')
       revalidatePath('/dashboard')
+      revalidatePath('/dashboard/quotations')
+      revalidatePath('/dashboard/bookings')
+      revalidatePath('/dashboard/invoices')
+      revalidatePath('/dashboard/receipts')
+      revalidatePath('/dashboard/agreements')
     } catch (revalErr) {
       console.warn('[saveCompanySettings] Non-fatal revalidatePath error:', revalErr)
     }

@@ -58,7 +58,7 @@ export function InvoiceNumberInput({
             value={value || autoNumber}
             onChange={(e) => onChange(e.target.value.toUpperCase().trim())}
             readOnly={!isEditing || disabled}
-            placeholder="TT-IN-10001"
+            placeholder={autoNumber || 'INV-2026-000001'}
             className={`w-full px-3.5 py-2.5 rounded-xl border text-xs font-mono font-bold transition-all ${
               isEditing
                 ? 'bg-white dark:bg-slate-900 border-amber-400 focus:outline-none ring-2 ring-amber-400/20 text-slate-900 dark:text-white'
@@ -90,7 +90,7 @@ export function InvoiceNumberInput({
 
       {isEditing && (
         <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
-          You may change this number before saving. Duplicate invoice numbers are not allowed. Must start with <strong className="font-mono text-amber-500">TT-IN-</strong>.
+          You may change this number before saving. Duplicate invoice numbers are not allowed. Must start with <strong className="font-mono text-amber-500">{autoNumber.startsWith('TT-IN-') ? 'TT-IN-' : `${(autoNumber.split('-')[0] || 'INV').replace(/-+$/, '')}-`}</strong>.
         </p>
       )}
     </div>

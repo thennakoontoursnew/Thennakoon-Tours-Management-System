@@ -211,7 +211,6 @@ export async function createAgreementFromBooking(bookingId: string) {
     const payload: Record<string, unknown> = {
       booking_id: b.id,
       customer_id: b.customer_id,
-      agreement_number: initialForm.agreement_number,
       agreement_date: initialForm.agreement_date,
       rental_start_at: b.rental_start_at,
       rental_end_at: b.rental_end_at,
@@ -308,6 +307,21 @@ export async function createAgreementFromBooking(bookingId: string) {
       .insert(payload)
       .select()
       .single()
+
+    if (!aErr && agr && initialForm.agreement_number && agr.agreement_number && agr.agreement_number !== initialForm.agreement_number) {
+      const updatedUserVars = { ...userVariables, agreement_number: agr.agreement_number }
+      const refreshedSections = resolveAgreementSections(masterUserSections, updatedUserVars)
+      const refreshedMarkdown =
+        sectionsToMarkdown(refreshedSections) || renderAgreementTemplate(masterUserTemplateBody, updatedUserVars)
+      await supabase
+        .from('rental_agreements')
+        .update({
+          terms_snapshot: `Standard User Agreement V1 terms applied for ${agr.agreement_number}`,
+          rendered_sections_snapshot: refreshedSections,
+          rendered_content_snapshot: refreshedMarkdown,
+        })
+        .eq('id', agr.id)
+    }
 
     if (aErr) {
       if (aErr.code === '23505' || aErr.message.includes('unique_active_agreement_per_booking')) {
@@ -508,14 +522,7 @@ export async function createOwnerAgreementAction(data: {
       }
     }
 
-    // Generate atomic Owner Agreement Number
-    let oagNumber = `OAG-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`
-    try {
-      const { data: generated } = await supabase.rpc('generate_next_owner_agreement_number')
-      if (generated) oagNumber = generated
-    } catch { /* ignore */ }
-
-    // Fetch active owner_agreement master template from document_templates
+    // Fetch active owner_agreement master template from document_templates (agreement_number assigned atomically on INSERT)
     let masterOwnerTemplateBody = DEFAULT_OWNER_AGREEMENT_TEMPLATE_BODY
     let masterOwnerSections: AgreementSection[] = DEFAULT_OWNER_AGREEMENT_SECTIONS
     try {
@@ -671,11 +678,10 @@ export async function createOwnerAgreementAction(data: {
     const resolvedOwnerSections = resolveAgreementSections(masterOwnerSections, ownerTemplateVariables)
     const renderedOwnerSnapshot = sectionsToMarkdown(resolvedOwnerSections) || renderAgreementTemplate(masterOwnerTemplateBody, ownerTemplateVariables)
 
-    // Insert Owner Agreement
+    // Insert Owner Agreement (DB DEFAULT assigns OWN-AGR-YYYY-NNNNNN atomically)
     const { data: agreement, error: aErr } = await supabase
       .from('owner_agreements')
       .insert({
-        agreement_number: oagNumber,
         vehicle_owner_id: data.vehicle_owner_id,
         agreement_start_date: data.agreement_start_date,
         agreement_end_date: data.agreement_end_date?.trim() || null,

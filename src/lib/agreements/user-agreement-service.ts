@@ -1,5 +1,6 @@
 import { getColomboTodayString } from '@/lib/utils/colombo-date-utils'
 import { calculateRentalDuration } from '@/lib/utils/rental-duration'
+import { buildFallbackNumberPreviews, previewNextDocumentNumber } from '@/lib/utils/document-numbering'
 import {
   DEFAULT_LESSOR_BRANCH_ADDRESS,
   formatPickupWindow,
@@ -196,12 +197,12 @@ export async function getInitialUserAgreementFormData(
     ? currentStaff.role.replace(/_/g, ' ').replace(/\b\w/g, (l: string) => l.toUpperCase())
     : 'Authorized Officer'
 
-  // 5. Generate Next Agreement Number
-  let agreementNumber = `AGR-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`
-  try {
-    const { data: genNum } = await supabase.rpc('generate_next_agreement_number')
-    if (genNum) agreementNumber = genNum
-  } catch (_) {}
+  // 5. Non-consuming preview of the next agreement number (real sequence allocated atomically inside INSERT)
+  const agreementNumber = await previewNextDocumentNumber(
+    supabase,
+    'rental_agreement',
+    buildFallbackNumberPreviews().agreementNumber
+  )
 
   // Calculate rental period (24h = 1 day, 30d = 1 month)
   const duration =

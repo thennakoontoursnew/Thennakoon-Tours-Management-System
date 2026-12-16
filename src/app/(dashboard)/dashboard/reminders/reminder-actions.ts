@@ -43,34 +43,35 @@ export async function createManualReminderAction(reminderData: {
       return { success: false, error: 'Priority: expected one of low, normal, high, or critical.' }
     }
 
-    const remNum = `REM-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`
+    const { data: newReminder, error } = await supabase
+      .from('reminders')
+      .insert({
+        reminder_type: reminderData.reminder_type?.trim() || 'general',
+        entity_type: reminderData.entity_type?.trim() || 'general',
+        entity_id: reminderData.entity_id?.trim() || null,
+        title,
+        message: reminderData.message?.trim() || title,
+        priority: rawPriority,
+        due_at: reminderData.due_at?.trim() || new Date().toISOString(),
+        status: 'pending',
+        assigned_to: reminderData.assigned_to?.trim() || user.id,
+        source: 'manual',
+        metadata: reminderData.metadata || {},
+        created_by: user.id,
+      })
+      .select('id, reminder_number')
+      .single()
 
-    const { error } = await supabase.from('reminders').insert({
-      reminder_number: remNum,
-      reminder_type: reminderData.reminder_type?.trim() || 'general',
-      entity_type: reminderData.entity_type?.trim() || 'general',
-      entity_id: reminderData.entity_id?.trim() || null,
-      title,
-      message: reminderData.message?.trim() || title,
-      priority: rawPriority,
-      due_at: reminderData.due_at?.trim() || new Date().toISOString(),
-      status: 'pending',
-      assigned_to: reminderData.assigned_to?.trim() || user.id,
-      source: 'manual',
-      metadata: reminderData.metadata || {},
-      created_by: user.id,
-    })
-
-    if (error) {
-      return { success: false, error: `Failed to create reminder: ${error.message}` }
+    if (error || !newReminder) {
+      return { success: false, error: `Failed to create reminder: ${error?.message || 'Unknown error'}` }
     }
 
     await supabase.rpc('log_audit_action_internal', {
       p_action: 'REMINDER_CREATED',
       p_entity_type: 'reminder',
-      p_entity_id: null,
-      p_description: `Created reminder ${remNum}: ${title}`,
-      p_metadata: { reminder_number: remNum, reminder_type: reminderData.reminder_type || 'general' },
+      p_entity_id: newReminder.id,
+      p_description: `Created reminder ${newReminder.reminder_number}: ${title}`,
+      p_metadata: { reminder_number: newReminder.reminder_number, reminder_type: reminderData.reminder_type || 'general' },
     })
 
     revalidatePath('/dashboard/reminders')

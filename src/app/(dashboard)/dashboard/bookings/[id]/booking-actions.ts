@@ -125,7 +125,6 @@ export async function addBookingExtraChargeAction(
 
       if (bv?.vehicle_id) {
         await supabase.from('vehicle_damage_records').insert({
-          damage_number: `DMG-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`,
           vehicle_id: bv.vehicle_id,
           booking_id: bookingId,
           damage_type: 'booking_return_damage',

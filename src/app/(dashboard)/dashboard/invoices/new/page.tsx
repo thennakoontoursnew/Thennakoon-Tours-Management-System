@@ -1,5 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
 import { CreateInvoiceForm } from './create-invoice-form'
+import { buildFallbackNumberPreviews, previewNextDocumentNumber } from '@/lib/utils/document-numbering'
 
 interface PageProps {
   searchParams: Promise<{
@@ -117,16 +118,12 @@ export default async function NewInvoicePage({ searchParams }: PageProps) {
     }
   }
 
-  // Generate Next Invoice Number
-  let defaultInvoiceNo = 'TT-IN-10001'
-  try {
-    const { data: counterData } = await supabase.rpc('generate_next_invoice_number')
-    if (counterData) {
-      defaultInvoiceNo = counterData
-    }
-  } catch (err) {
-    console.warn('Fallback invoice numbering:', err)
-  }
+  // Non-consuming preview of the next invoice number (allocated atomically inside INSERT)
+  const defaultInvoiceNo = await previewNextDocumentNumber(
+    supabase,
+    'invoice',
+    buildFallbackNumberPreviews().invoiceNumber
+  )
 
   // Fetch Company Settings
   const { data: companySettings } = await supabase

@@ -25,10 +25,7 @@ export async function createContentItemAction(contentData: {
     data: { user },
   } = await supabase.auth.getUser()
 
-  const cntNum = `CNT-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`
-
   const { error } = await supabase.from('marketing_content').insert({
-    content_number: cntNum,
     title: contentData.title.trim(),
     description: contentData.description?.trim() || null,
     content_type: contentData.content_type || 'Facebook Post',
@@ -149,10 +146,7 @@ export async function createCampaignAction(campaignData: {
     data: { user },
   } = await supabase.auth.getUser()
 
-  const cmpNum = `CMP-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`
-
   const { error } = await supabase.from('marketing_campaigns').insert({
-    campaign_number: cmpNum,
     name: campaignData.name,
     description: campaignData.description || null,
     objective: campaignData.objective || 'Lead Generation',
@@ -190,10 +184,7 @@ export async function createOfferAction(offerData: {
     data: { user },
   } = await supabase.auth.getUser()
 
-  const offNum = `OFF-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`
-
   const { error } = await supabase.from('marketing_offers').insert({
-    offer_number: offNum,
     name: offerData.name.trim(),
     description: offerData.description?.trim() || null,
     offer_type: offerData.offer_type || 'Rental Offer',

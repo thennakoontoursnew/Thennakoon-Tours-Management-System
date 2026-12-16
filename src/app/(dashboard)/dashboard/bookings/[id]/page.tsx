@@ -24,6 +24,7 @@ import { ExtraChargesSection } from '@/components/bookings/extra-charges-section
 import { BookingNotesSection } from '@/components/bookings/booking-notes-section'
 import { BookingStatus } from '@/lib/bookings/booking-workflow'
 import { calculateSecurityDepositSettlement } from '@/lib/bookings/return-settlement-utils'
+import { buildFallbackNumberPreviews, previewNextDocumentNumber } from '@/lib/utils/document-numbering'
 
 interface PageProps {
   params: Promise<{ id: string }>
@@ -217,6 +218,12 @@ export default async function BookingDetailPage({ params }: PageProps) {
     user_name: createdByName,
   }))
 
+  const nextInvoicePreview = await previewNextDocumentNumber(
+    supabase,
+    'invoice',
+    buildFallbackNumberPreviews().invoiceNumber
+  )
+
   const firstVeh = bookingVehicles.length > 0 ? vehicleMap.get(bookingVehicles[0].vehicle_id) : null
   const firstVehName = firstVeh ? `${firstVeh.vehicle_name} (${firstVeh.registration_number})` : 'Vehicle'
 
@@ -292,6 +299,7 @@ export default async function BookingDetailPage({ params }: PageProps) {
             vehicleId={firstVeh?.id ? String(firstVeh.id) : null}
             ownerName={firstVeh?.owner?.full_name || null}
             ownerPhone={firstVeh?.owner?.mobile || null}
+            nextInvoicePreview={nextInvoicePreview}
           />
         </div>
       </div>

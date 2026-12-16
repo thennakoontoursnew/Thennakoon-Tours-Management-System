@@ -182,13 +182,11 @@ export async function createFuelLogAction(data: FuelLogPayload) {
 
   if (error) return { error: error.message }
 
-  // 2. Sync to Finance Expenses using valid expenses columns
+  // 2. Sync to Finance Expenses using valid expenses columns (DB DEFAULT assigns EXP-YYYY-NNNNNN)
   try {
-    const expNum = `EXP-FUEL-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`
     const { data: expense } = await supabase
       .from('expenses')
       .insert({
-        expense_number: expNum,
         category: 'fuel',
         amount: totalCost,
         expense_date: data.log_date,

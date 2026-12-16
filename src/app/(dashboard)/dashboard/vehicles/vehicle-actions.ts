@@ -8,6 +8,7 @@ import { getErrorMessage } from '@/lib/validations/zod-helpers'
 import { schedulePcloudMirror } from '@/lib/storage/pcloud-sync'
 import { isOwnerRole } from '@/lib/auth/owner-guard'
 import { executeLockedEntityUpdate } from '@/lib/audit/edit-lock-server'
+import { resyncDocumentCounterSafe } from '@/lib/utils/document-numbering'
 import { z } from 'zod'
 
 type VehicleInput = z.infer<typeof vehicleSchema>
@@ -25,18 +26,6 @@ export interface VehicleWithOwnerInput {
   change_reason?: string | null
 }
 
-async function getNextOwnerNumber(supabase: Awaited<ReturnType<typeof createClient>>): Promise<string> {
-  try {
-    const { data } = await supabase.rpc('generate_next_owner_number_v2')
-    if (data) return data
-  } catch { /* ignore */ }
-  try {
-    const { data } = await supabase.rpc('generate_next_owner_number')
-    if (data) return data
-  } catch { /* ignore */ }
-  return `OWN-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`
-}
-
 async function createInlineOwnerRecord(
   supabase: Awaited<ReturnType<typeof createClient>>,
   userId: string,
@@ -52,7 +41,6 @@ async function createInlineOwnerRecord(
   }
 
   const d = parsedOwner.data
-  const ownerNum = await getNextOwnerNumber(supabase)
   const fallbackDaily =
     vehicleRates.owner_daily_rate_self && Number(vehicleRates.owner_daily_rate_self) > 0
       ? Number(vehicleRates.owner_daily_rate_self)
@@ -63,7 +51,6 @@ async function createInlineOwnerRecord(
   const { data: owner, error } = await supabase
     .from('vehicle_owners')
     .insert({
-      owner_number: ownerNum,
       full_name: d.full_name.trim(),
       owner_type: d.owner_type || 'individual',
       company_name: d.company_name?.trim() || null,
@@ -384,6 +371,7 @@ export async function createVehicleWithOptionalOwner(input: VehicleWithOwnerInpu
       if (createdOwnerId) {
         try {
           await supabase.from('vehicle_owners').delete().eq('id', createdOwnerId)
+          await resyncDocumentCounterSafe(supabase, 'vehicle_owner')
         } catch { /* ignore */ }
       }
       const msg = insertError?.message.toLowerCase() || ''
@@ -479,6 +467,7 @@ export async function updateVehicleWithOptionalOwner(id: string, input: VehicleW
       if (createdOwnerId) {
         try {
           await supabase.from('vehicle_owners').delete().eq('id', createdOwnerId)
+          await resyncDocumentCounterSafe(supabase, 'vehicle_owner')
         } catch { /* ignore */ }
       }
       const msg = (lockRes.error || '').toLowerCase()

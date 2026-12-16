@@ -159,27 +159,11 @@ export async function createLeadAction(leadData: Record<string, unknown>): Promi
       created_by: user.id,
     }
 
-    let { data: newLead, error } = await supabase
+    const { data: newLead, error } = await supabase
       .from('crm_leads')
       .insert(insertPayload)
       .select()
       .single()
-
-    // Fallback with unique timestamped lead_number if DB sequence collides with pre-seeded rows
-    if (error && error.code === '23505') {
-      const year = new Date().getFullYear()
-      const suffix = String(Date.now()).slice(-6)
-      const retry = await supabase
-        .from('crm_leads')
-        .insert({
-          ...insertPayload,
-          lead_number: `LD-${year}-${suffix}`,
-        })
-        .select()
-        .single()
-      newLead = retry.data
-      error = retry.error
-    }
 
     if (error || !newLead) {
       return {

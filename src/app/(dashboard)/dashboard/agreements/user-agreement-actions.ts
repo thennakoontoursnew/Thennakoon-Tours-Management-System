@@ -300,7 +300,6 @@ export async function createOrUpdateUserAgreementDraft(formData: UserAgreementFo
       if (uErr) return { success: false, error: uErr.message }
       resultRecord = updated
     } else {
-      payload.agreement_number = formData.agreement_number
       payload.status = 'draft'
 
       const { data: inserted, error: iErr } = await supabase
@@ -311,6 +310,39 @@ export async function createOrUpdateUserAgreementDraft(formData: UserAgreementFo
 
       if (iErr) return { success: false, error: iErr.message }
       resultRecord = inserted
+
+      // Reconcile rendered snapshots if DB allocated a sequential number different from form preview
+      if (inserted && formData.agreement_number && inserted.agreement_number !== formData.agreement_number) {
+        const previewNo = formData.agreement_number
+        const realNo = inserted.agreement_number
+        const updatedTerms = `Standard User Agreement V1 terms applied for ${realNo}`
+        const updatedMarkdown =
+          typeof inserted.rendered_content_snapshot === 'string'
+            ? inserted.rendered_content_snapshot.split(previewNo).join(realNo)
+            : inserted.rendered_content_snapshot
+        const updatedSections = Array.isArray(inserted.rendered_sections_snapshot)
+          ? inserted.rendered_sections_snapshot.map((sec: Record<string, unknown>) => ({
+              ...sec,
+              body: typeof sec.body === 'string' ? sec.body.split(previewNo).join(realNo) : sec.body,
+            }))
+          : inserted.rendered_sections_snapshot
+
+        await supabase
+          .from('rental_agreements')
+          .update({
+            terms_snapshot: updatedTerms,
+            rendered_content_snapshot: updatedMarkdown,
+            rendered_sections_snapshot: updatedSections,
+          })
+          .eq('id', inserted.id)
+
+        resultRecord = {
+          ...inserted,
+          terms_snapshot: updatedTerms,
+          rendered_content_snapshot: updatedMarkdown,
+          rendered_sections_snapshot: updatedSections,
+        }
+      }
     }
 
     await supabase.rpc('log_audit_action_internal', {

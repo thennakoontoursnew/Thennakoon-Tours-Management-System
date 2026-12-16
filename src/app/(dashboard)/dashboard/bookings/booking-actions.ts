@@ -3,6 +3,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { bookingSchema, formatZodIssueError, sanitizePayload } from '@/lib/validations/sales-documents'
+import { resyncDocumentCounterSafe } from '@/lib/utils/document-numbering'
 import { getErrorMessage } from '@/lib/validations/zod-helpers'
 import { z } from 'zod'
 
@@ -92,6 +93,7 @@ export async function createBooking(values: BookingInput) {
     const { error: vError } = await supabase.from('booking_vehicles').insert(vRows)
     if (vError) {
       await supabase.from('bookings').delete().eq('id', booking.id)
+      await resyncDocumentCounterSafe(supabase, 'booking')
       return { success: false, error: `Failed to insert booking vehicles: ${vError.message}` }
     }
 

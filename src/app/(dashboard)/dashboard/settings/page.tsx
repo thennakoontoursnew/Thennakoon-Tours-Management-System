@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { RotateCcw } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
 import { isPrimarySystemOwner } from '@/lib/auth/owner-guard'
+import { fetchDocumentNumberPreviews } from '@/lib/utils/document-numbering'
 import { CompanySettingsForm } from './company-settings-form'
 import { LetterheadManagementCard } from './letterhead-management-card'
 import { PcloudBackupCard } from './pcloud-backup-card'
@@ -39,12 +40,15 @@ export default async function CompanySettingsPage() {
     .limit(1)
     .maybeSingle()
 
-  // Fetch invoice number counter configuration
-  const { data: invoiceCounter } = await supabase
-    .from('number_counters')
-    .select('*')
-    .eq('document_type', 'invoice')
-    .maybeSingle()
+  // Fetch invoice number counter configuration & live sequential previews
+  const [{ data: invoiceCounter }, numberPreviews] = await Promise.all([
+    supabase
+      .from('number_counters')
+      .select('*')
+      .eq('document_type', 'invoice')
+      .maybeSingle(),
+    fetchDocumentNumberPreviews(supabase),
+  ])
 
   const pcloudStatus = getPcloudConfigStatus(rawSettings)
   const settings = rawSettings ? { ...rawSettings } : null
@@ -91,7 +95,11 @@ export default async function CompanySettingsPage() {
       <PcloudBackupCard initialStatus={pcloudStatus} />
 
       {/* Company & Numbering Settings Form */}
-      <CompanySettingsForm initialValues={settings} invoiceCounter={invoiceCounter} />
+      <CompanySettingsForm
+        initialValues={settings}
+        invoiceCounter={invoiceCounter}
+        numberPreviews={numberPreviews}
+      />
     </div>
   )
 }
