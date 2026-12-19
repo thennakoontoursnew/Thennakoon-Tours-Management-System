@@ -130,8 +130,19 @@ export function LeadsClientWrapper({ leads }: LeadsClientWrapperProps) {
                           )}
                         </div>
                       </td>
-                      <td className="py-3.5 px-4 capitalize font-medium whitespace-nowrap">
-                        {l.source ? String(l.source).replace('_', ' ') : 'N/A'}
+                      <td className="py-3.5 px-4 font-medium">
+                        {l.source === 'ikman_lk' ? (
+                          'ikman.lk'
+                        ) : l.source === 'other' && l.source_detail ? (
+                          <div className="space-y-0.5">
+                            <span className="block text-slate-900 dark:text-white font-semibold">{l.source_detail}</span>
+                            <span className="block text-[10px] text-slate-400">Other</span>
+                          </div>
+                        ) : l.source ? (
+                          <span className="capitalize whitespace-nowrap">{String(l.source).replace(/_/g, ' ')}</span>
+                        ) : (
+                          'N/A'
+                        )}
                       </td>
                       <td className="py-3.5 px-4 font-medium text-slate-800 dark:text-slate-200">
                         {l.interested_vehicle_name || 'General Inquiry'}

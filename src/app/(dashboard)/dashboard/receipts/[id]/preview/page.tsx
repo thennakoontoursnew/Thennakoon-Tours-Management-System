@@ -11,6 +11,7 @@ import {
 } from '@/lib/storage/pcloud-client-archive'
 import { updateReceiptTerms } from '../../receipt-actions'
 import { ArrowLeft, Download, Loader2, AlertTriangle, FileCheck, ExternalLink, Save } from 'lucide-react'
+import { toast } from '@/components/ui/app-toast'
 
 const DEFAULT_TERMS = `1. The Advance payment made is non-refundable, even if the vehicle is not collected.\n2. The full balance payment must be settled on the date of vehicle collection.`
 
@@ -246,7 +247,11 @@ export default function ReceiptPreviewPage({ params }: PageProps) {
               referenceCode: typeof receipt.receipt_number === 'string' ? receipt.receipt_number : filename,
             })
           )
-          .catch(() => {})
+          .catch((err: unknown) => {
+            toast.error(
+              err instanceof Error ? err.message : 'Failed to prepare receipt PDF for pCloud archive.'
+            )
+          })
       } else {
         const pdfDoc = await generateReceiptPDF(receipt, companySettings)
         pdfDoc.save(filename)
@@ -258,8 +263,9 @@ export default function ReceiptPreviewPage({ params }: PageProps) {
           referenceCode: typeof receipt.receipt_number === 'string' ? receipt.receipt_number : filename,
         })
       }
-    } catch (err) {
+    } catch (err: unknown) {
       console.error('Download receipt error:', err)
+      toast.error(err instanceof Error ? err.message : 'Failed to generate receipt PDF.')
     }
   }
 

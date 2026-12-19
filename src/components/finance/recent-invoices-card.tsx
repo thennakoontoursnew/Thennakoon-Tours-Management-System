@@ -26,7 +26,9 @@ export function RecentInvoicesCard({ invoices }: RecentInvoicesCardProps) {
     paymentTarget,
     setPaymentTarget,
     downloadingId,
+    duplicatingId,
     handleDownloadPdf,
+    handleDuplicateInvoice,
   } = useInvoiceQuickActionState()
 
   return (
@@ -106,9 +108,11 @@ export function RecentInvoicesCard({ invoices }: RecentInvoicesCardProps) {
                     <InvoiceRowQuickActions
                       invoice={inv}
                       downloading={downloadingId === inv.id}
+                      duplicating={duplicatingId === inv.id}
                       onRecordPayment={(target) => setPaymentTarget(target)}
                       onPreview={(id) => setPreviewInvoiceId(id)}
                       onDownloadPdf={handleDownloadPdf}
+                      onDuplicate={handleDuplicateInvoice}
                     />
                   </div>
                 </div>

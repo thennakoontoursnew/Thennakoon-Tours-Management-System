@@ -14,12 +14,19 @@ import {
 } from '@/lib/documents/inline-upload-client'
 import { UploadProgressPanel } from '@/components/shared/upload-progress-panel'
 import type { BatchUploadProgressState } from '@/lib/api/upload-with-progress'
+import {
+  getFieldValidationClass,
+  scrollAndFocusField,
+  validateRequiredRules,
+} from '@/lib/validations/form-field-validation'
+import { FieldErrorMessage, RequiredMark } from '@/components/shared/required-mark'
 import { toast } from '@/components/ui/app-toast'
 
 export default function NewDriverPage() {
   const router = useRouter()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [queuedDocs, setQueuedDocs] = useState<QueuedEntityDocument[]>([])
   const [docUploadProgress, setDocUploadProgress] = useState<BatchUploadProgressState | null>(null)
   const uploadAbortRef = useRef<AbortController | null>(null)
@@ -46,13 +53,54 @@ export default function NewDriverPage() {
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
     const { name, value } = e.target
     setFormData((prev) => ({ ...prev, [name]: value }))
+    if (fieldErrors[name]) setFieldErrors((p) => ({ ...p, [name]: '' }))
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (loading) return
-    setLoading(true)
     setError(null)
+
+    const valRes = validateRequiredRules([
+      {
+        key: 'full_name',
+        label: 'Full Name',
+        valid: Boolean(formData.full_name.trim().length >= 2),
+        message: formData.full_name.trim() ? 'Must be at least 2 characters' : 'This field is required',
+        elementId: 'drv-full-name',
+      },
+      {
+        key: 'nic',
+        label: 'NIC Number',
+        valid: Boolean(formData.nic.trim().length >= 5),
+        message: formData.nic.trim() ? 'Enter a valid NIC number' : 'This field is required',
+        elementId: 'drv-nic',
+      },
+      {
+        key: 'mobile',
+        label: 'Mobile Phone',
+        valid: Boolean(formData.mobile.trim().length >= 8),
+        message: formData.mobile.trim() ? 'Enter a valid mobile number' : 'This field is required',
+        elementId: 'drv-mobile',
+      },
+      {
+        key: 'license_number',
+        label: 'License Number',
+        valid: Boolean(formData.license_number.trim().length >= 2),
+        message: formData.license_number.trim() ? 'Enter a valid license number' : 'This field is required',
+        elementId: 'drv-license-no',
+      },
+    ])
+
+    if (!valRes.valid) {
+      setFieldErrors(valRes.errors)
+      setError(valRes.summary)
+      toast.error(valRes.summary)
+      scrollAndFocusField(valRes.firstElementId)
+      return
+    }
+    setFieldErrors({})
+    setLoading(true)
 
     try {
       const res = await apiRequestJson<{ driverId?: string }>('/api/drivers', 'POST', formData)
@@ -132,7 +180,7 @@ export default function NewDriverPage() {
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-6">
+      <form noValidate onSubmit={handleSubmit} className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-6">
         {/* Section 1: Personal & Identity */}
         <div className="space-y-4">
           <h3 className="text-xs font-bold uppercase tracking-wider text-amber-500 border-b border-slate-100 dark:border-slate-800 pb-2">
@@ -140,28 +188,42 @@ export default function NewDriverPage() {
           </h3>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Full Name *</label>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                Full Name <RequiredMark />
+              </label>
               <input
+                id="drv-full-name"
                 type="text"
                 name="full_name"
                 required
                 value={formData.full_name}
                 onChange={handleChange}
                 placeholder="e.g. Sunil Shantha"
-                className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border border-slate-200 dark:border-slate-700 focus:outline-none"
+                className={getFieldValidationClass(
+                  'w-full p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border focus:outline-none',
+                  Boolean(fieldErrors.full_name)
+                )}
               />
+              <FieldErrorMessage message={fieldErrors.full_name} />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">NIC Number *</label>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                NIC Number <RequiredMark />
+              </label>
               <input
+                id="drv-nic"
                 type="text"
                 name="nic"
                 required
                 value={formData.nic}
                 onChange={handleChange}
                 placeholder="e.g. 198512345678"
-                className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border border-slate-200 dark:border-slate-700 focus:outline-none"
+                className={getFieldValidationClass(
+                  'w-full p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border focus:outline-none',
+                  Boolean(fieldErrors.nic)
+                )}
               />
+              <FieldErrorMessage message={fieldErrors.nic} />
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Date Joined</label>
@@ -183,16 +245,23 @@ export default function NewDriverPage() {
           </h3>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Mobile Phone *</label>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                Mobile Phone <RequiredMark />
+              </label>
               <input
+                id="drv-mobile"
                 type="text"
                 name="mobile"
                 required
                 value={formData.mobile}
                 onChange={handleChange}
                 placeholder="+94 77 987 6543"
-                className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border border-slate-200 dark:border-slate-700 focus:outline-none"
+                className={getFieldValidationClass(
+                  'w-full p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border focus:outline-none',
+                  Boolean(fieldErrors.mobile)
+                )}
               />
+              <FieldErrorMessage message={fieldErrors.mobile} />
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Emergency Contact Name</label>
@@ -226,16 +295,23 @@ export default function NewDriverPage() {
           </h3>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">License Number *</label>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                License Number <RequiredMark />
+              </label>
               <input
+                id="drv-license-no"
                 type="text"
                 name="license_number"
                 required
                 value={formData.license_number}
                 onChange={handleChange}
                 placeholder="e.g. B9876543"
-                className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border border-slate-200 dark:border-slate-700 focus:outline-none uppercase font-mono font-bold"
+                className={getFieldValidationClass(
+                  'w-full p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border focus:outline-none uppercase font-mono font-bold',
+                  Boolean(fieldErrors.license_number)
+                )}
               />
+              <FieldErrorMessage message={fieldErrors.license_number} />
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">License Expiry</label>

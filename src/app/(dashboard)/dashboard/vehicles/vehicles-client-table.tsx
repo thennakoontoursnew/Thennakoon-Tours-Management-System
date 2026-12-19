@@ -475,10 +475,12 @@ export function VehiclesClientTable({ vehicles, categories, searchParams }: Vehi
           setInspectionVehicleId(undefined)
         }}
         onSubmit={async (inspectionData) => {
-          if (inspectionData.mode === 'onboarding') {
-            await recordVehicleOnboardingInspectionAction(inspectionData)
-          } else {
-            await createVehicleInspectionAction(inspectionData)
+          const res =
+            inspectionData.mode === 'onboarding'
+              ? await recordVehicleOnboardingInspectionAction(inspectionData)
+              : await createVehicleInspectionAction(inspectionData)
+          if (res && 'success' in res && !res.success) {
+            throw new Error(('error' in res && res.error) || 'Failed to record inspection.')
           }
           router.refresh()
         }}
@@ -493,7 +495,10 @@ export function VehiclesClientTable({ vehicles, categories, searchParams }: Vehi
           setSelectedVehicleForMgmt(null)
         }}
         onSave={async (decisionInput) => {
-          await resolveOnboardingManagementDecisionAction(decisionInput)
+          const res = await resolveOnboardingManagementDecisionAction(decisionInput)
+          if (res && 'success' in res && !res.success) {
+            throw new Error(('error' in res && res.error) || 'Failed to save management decision.')
+          }
           router.refresh()
         }}
       />

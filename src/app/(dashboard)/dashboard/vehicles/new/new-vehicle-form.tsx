@@ -28,6 +28,12 @@ import {
 } from '@/lib/fleet/vehicle-media-client'
 import { UploadProgressPanel } from '@/components/shared/upload-progress-panel'
 import type { BatchUploadProgressState } from '@/lib/api/upload-with-progress'
+import {
+  getFieldValidationClass,
+  scrollAndFocusField,
+  validateRequiredRules,
+} from '@/lib/validations/form-field-validation'
+import { FieldErrorMessage, RequiredMark } from '@/components/shared/required-mark'
 import { toast } from '@/components/ui/app-toast'
 
 interface VehicleOwnerOption {
@@ -50,6 +56,7 @@ export default function NewVehicleForm({ categories, owners }: Props) {
   const router = useRouter()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
 
   const [ownershipMode, setOwnershipMode] = useState<OwnershipMode>('company')
   const [existingOwnerId, setExistingOwnerId] = useState<string>('')
@@ -144,6 +151,48 @@ export default function NewVehicleForm({ categories, owners }: Props) {
     e.preventDefault()
     if (loading) return
     setError(null)
+
+    const valRes = validateRequiredRules([
+      {
+        key: 'vehicle_name',
+        label: 'Vehicle Name',
+        valid: Boolean(formData.vehicle_name?.trim()),
+        elementId: 'veh-vehicle-name',
+      },
+      {
+        key: 'brand',
+        label: 'Brand',
+        valid: Boolean(formData.brand?.trim()),
+        elementId: 'veh-brand',
+      },
+      {
+        key: 'model',
+        label: 'Model',
+        valid: Boolean(formData.model?.trim()),
+        elementId: 'veh-model',
+      },
+      {
+        key: 'category_id',
+        label: 'Category',
+        valid: Boolean(formData.category_id?.trim()),
+        elementId: 'veh-category-id',
+      },
+      {
+        key: 'registration_number',
+        label: 'Registration Number',
+        valid: Boolean(formData.registration_number?.trim()),
+        elementId: 'veh-reg-no',
+      },
+    ])
+
+    if (!valRes.valid) {
+      setFieldErrors(valRes.errors)
+      setError(valRes.summary)
+      toast.error(valRes.summary)
+      scrollAndFocusField(valRes.firstElementId)
+      return
+    }
+    setFieldErrors({})
 
     if (ownershipMode === 'existing' && !existingOwnerId) {
       const msg = 'Please select an existing Vehicle Owner or choose Company Owned.'
@@ -301,7 +350,7 @@ export default function NewVehicleForm({ categories, owners }: Props) {
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-8 shadow-xs">
+      <form noValidate onSubmit={handleSubmit} className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-8 shadow-xs">
         {/* Section 1: Basic Identity */}
         <div className="space-y-4">
           <h3 className="text-xs font-bold uppercase tracking-wider text-amber-500 border-b border-slate-100 dark:border-slate-800 pb-2">
@@ -309,69 +358,119 @@ export default function NewVehicleForm({ categories, owners }: Props) {
           </h3>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Vehicle Name *</label>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                Vehicle Name <RequiredMark />
+              </label>
               <input
+                id="veh-vehicle-name"
                 type="text"
                 name="vehicle_name"
                 required
                 value={formData.vehicle_name}
-                onChange={handleChange}
+                onChange={(e) => {
+                  handleChange(e)
+                  if (fieldErrors.vehicle_name) setFieldErrors((p) => ({ ...p, vehicle_name: '' }))
+                }}
                 placeholder="e.g. Toyota Prius Alpha"
-                className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border border-slate-200 dark:border-slate-700 focus:outline-none"
+                className={getFieldValidationClass(
+                  'w-full p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border focus:outline-none',
+                  Boolean(fieldErrors.vehicle_name)
+                )}
               />
+              <FieldErrorMessage message={fieldErrors.vehicle_name} />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Brand *</label>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                Brand <RequiredMark />
+              </label>
               <input
+                id="veh-brand"
                 type="text"
                 name="brand"
                 required
                 value={formData.brand}
-                onChange={handleChange}
+                onChange={(e) => {
+                  handleChange(e)
+                  if (fieldErrors.brand) setFieldErrors((p) => ({ ...p, brand: '' }))
+                }}
                 placeholder="e.g. Toyota"
-                className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border border-slate-200 dark:border-slate-700 focus:outline-none"
+                className={getFieldValidationClass(
+                  'w-full p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border focus:outline-none',
+                  Boolean(fieldErrors.brand)
+                )}
               />
+              <FieldErrorMessage message={fieldErrors.brand} />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Model *</label>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                Model <RequiredMark />
+              </label>
               <input
+                id="veh-model"
                 type="text"
                 name="model"
                 required
                 value={formData.model}
-                onChange={handleChange}
+                onChange={(e) => {
+                  handleChange(e)
+                  if (fieldErrors.model) setFieldErrors((p) => ({ ...p, model: '' }))
+                }}
                 placeholder="e.g. Prius Alpha"
-                className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border border-slate-200 dark:border-slate-700 focus:outline-none"
+                className={getFieldValidationClass(
+                  'w-full p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border focus:outline-none',
+                  Boolean(fieldErrors.model)
+                )}
               />
+              <FieldErrorMessage message={fieldErrors.model} />
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Category *</label>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                Category <RequiredMark />
+              </label>
               <select
+                id="veh-category-id"
                 name="category_id"
                 required
                 value={formData.category_id}
-                onChange={handleChange}
-                className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border border-slate-200 dark:border-slate-700 focus:outline-none"
+                onChange={(e) => {
+                  handleChange(e)
+                  if (fieldErrors.category_id) setFieldErrors((p) => ({ ...p, category_id: '' }))
+                }}
+                className={getFieldValidationClass(
+                  'w-full p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border focus:outline-none',
+                  Boolean(fieldErrors.category_id)
+                )}
               >
                 {categories.map((c) => (
                   <option key={c.id} value={c.id}>{c.name}</option>
                 ))}
               </select>
+              <FieldErrorMessage message={fieldErrors.category_id} />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Registration Number *</label>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                Registration Number <RequiredMark />
+              </label>
               <input
+                id="veh-reg-no"
                 type="text"
                 name="registration_number"
                 required
                 value={formData.registration_number}
-                onChange={handleChange}
+                onChange={(e) => {
+                  handleChange(e)
+                  if (fieldErrors.registration_number) setFieldErrors((p) => ({ ...p, registration_number: '' }))
+                }}
                 placeholder="e.g. CAD-1234"
-                className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border border-slate-200 dark:border-slate-700 focus:outline-none uppercase font-mono font-bold"
+                className={getFieldValidationClass(
+                  'w-full p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border focus:outline-none uppercase font-mono font-bold',
+                  Boolean(fieldErrors.registration_number)
+                )}
               />
+              <FieldErrorMessage message={fieldErrors.registration_number} />
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Manufacture Year</label>

@@ -13,6 +13,7 @@ import {
   ShieldAlert,
   CheckCircle,
   Lock,
+  ArrowLeft,
   ArrowRight,
   AlertTriangle,
   Plus,
@@ -39,6 +40,13 @@ import {
   archiveJsPdfInBackground,
   buildPcloudPdfFilename,
 } from '@/lib/storage/pcloud-client-archive'
+import {
+  getFieldValidationClass,
+  scrollAndFocusField,
+  validateRequiredRules,
+  type RequiredFieldRule,
+} from '@/lib/validations/form-field-validation'
+import { FieldErrorMessage, RequiredMark } from '@/components/shared/required-mark'
 import { toast } from '@/components/ui/app-toast'
 
 interface AgreementVehicleOption extends SearchableVehicleOption {
@@ -73,7 +81,122 @@ export function UserAgreementWizard({
   const [activeSection, setActiveSection] = useState<string>('A')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const pdfPreview = usePdfPreview()
+
+  const SECTION_ORDER = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K'] as const
+
+  const getRulesForWizardSection = (sectionId: string): RequiredFieldRule[] => {
+    if (sectionId === 'A') {
+      return [
+        {
+          key: 'agreement_date',
+          label: 'Agreement Date',
+          valid: Boolean(form.agreement_date?.trim()),
+          elementId: 'wizard-agreement-date',
+        },
+      ]
+    }
+    if (sectionId === 'B') {
+      return [
+        {
+          key: 'lessee_full_name',
+          label: 'Lessee Full Name & Surname',
+          valid: Boolean(form.lessee.full_name?.trim()),
+          elementId: 'wizard-lessee-full-name',
+        },
+        {
+          key: 'lessee_identifier',
+          label: 'NIC / Passport Number',
+          valid: Boolean(form.lessee.identifier_no?.trim()),
+          elementId: 'wizard-lessee-identifier',
+        },
+        {
+          key: 'lessee_mobile',
+          label: 'Mobile Phone',
+          valid: Boolean(form.lessee.mobile?.trim()),
+          elementId: 'wizard-lessee-mobile',
+        },
+        {
+          key: 'lessee_address',
+          label: 'Registered Postal Address',
+          valid: Boolean(form.lessee.address?.trim()),
+          elementId: 'wizard-lessee-address',
+        },
+      ]
+    }
+    if (sectionId === 'C') {
+      return [
+        {
+          key: 'vehicle_reg',
+          label: 'Vehicle Registration Number',
+          valid: Boolean(form.vehicle.registration_number?.trim()),
+          elementId: 'wizard-vehicle-reg',
+        },
+      ]
+    }
+    if (sectionId === 'D' || sectionId === 'E') {
+      return [
+        {
+          key: 'rental_start_at',
+          label: 'Rental Start Date & Time',
+          valid: Boolean(form.rental_start_at?.trim()),
+          elementId: 'wizard-rental-start',
+        },
+        {
+          key: 'rental_end_at',
+          label: 'Rental Return Date & Time',
+          valid: Boolean(form.rental_end_at?.trim()) && form.rental_end_at > form.rental_start_at,
+          message: !form.rental_end_at?.trim()
+            ? 'This field is required'
+            : 'Return date & time must be after rental start',
+          elementId: 'wizard-rental-end',
+        },
+        {
+          key: 'daily_rental_rate',
+          label: 'Daily Rental Tariff (LKR)',
+          valid:
+            Number.isFinite(Number(form.rental.daily_rental_rate)) &&
+            Number(form.rental.daily_rental_rate) >= 0,
+          message: 'Enter a valid rental tariff',
+          elementId: 'wizard-daily-rate',
+        },
+      ]
+    }
+    return []
+  }
+
+  const validateSectionsUpTo = (inclusiveSectionId: string): boolean => {
+    const targetIdx = SECTION_ORDER.indexOf(inclusiveSectionId as (typeof SECTION_ORDER)[number])
+    for (let i = 0; i <= targetIdx; i++) {
+      const secId = SECTION_ORDER[i]
+      const res = validateRequiredRules(getRulesForWizardSection(secId))
+      if (!res.valid) {
+        setFieldErrors(res.errors)
+        setError(res.summary)
+        toast.error(res.summary)
+        setActiveSection(secId)
+        scrollAndFocusField(res.firstElementId)
+        return false
+      }
+    }
+    setFieldErrors({})
+    setError('')
+    return true
+  }
+
+  const handleNavigateSection = (nextSectionId: string) => {
+    const currentIdx = SECTION_ORDER.indexOf(activeSection as (typeof SECTION_ORDER)[number])
+    const nextIdx = SECTION_ORDER.indexOf(nextSectionId as (typeof SECTION_ORDER)[number])
+    if (nextIdx > currentIdx) {
+      const checkIdx = Math.max(0, nextIdx - 1)
+      if (!validateSectionsUpTo(SECTION_ORDER[checkIdx])) {
+        return
+      }
+    }
+    setError('')
+    setActiveSection(nextSectionId)
+  }
 
   const rentalDuration = calculateRentalDuration(form.rental_start_at, form.rental_end_at)
   const validation = validateUserAgreementData(form)
@@ -205,6 +328,7 @@ export function UserAgreementWizard({
 
   const handleGenerate = async () => {
     if (saving) return
+    if (!validateSectionsUpTo('K')) return
     setSaving(true)
     setError('')
     try {
@@ -333,7 +457,8 @@ export function UserAgreementWizard({
         {sections.map((s) => (
           <button
             key={s.id}
-            onClick={() => setActiveSection(s.id)}
+            type="button"
+            onClick={() => handleNavigateSection(s.id)}
             className={`px-3 py-2 rounded-xl text-xs font-bold shrink-0 transition-all cursor-pointer flex items-center gap-1.5 ${
               activeSection === s.id
                 ? 'bg-amber-400 text-slate-950 shadow-xs'
@@ -366,13 +491,23 @@ export function UserAgreementWizard({
               />
             </div>
             <div>
-              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Agreement Date</label>
+              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                Agreement Date <RequiredMark />
+              </label>
               <input
+                id="wizard-agreement-date"
                 type="date"
                 value={form.agreement_date}
-                onChange={(e) => setForm({ ...form, agreement_date: e.target.value })}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
+                onChange={(e) => {
+                  setForm({ ...form, agreement_date: e.target.value })
+                  if (fieldErrors.agreement_date) setFieldErrors((p) => ({ ...p, agreement_date: '' }))
+                }}
+                className={getFieldValidationClass(
+                  'w-full px-3 py-2 rounded-xl border bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white',
+                  Boolean(fieldErrors.agreement_date)
+                )}
               />
+              <FieldErrorMessage message={fieldErrors.agreement_date} />
             </div>
             <div>
               <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Legal Template Version</label>
@@ -411,12 +546,22 @@ export function UserAgreementWizard({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
             <div>
-              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Full Name & Surname *</label>
+              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                Full Name & Surname <RequiredMark />
+              </label>
               <input
+                id="wizard-lessee-full-name"
                 value={form.lessee.full_name}
-                onChange={(e) => setForm({ ...form, lessee: { ...form.lessee, full_name: e.target.value } })}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white font-bold"
+                onChange={(e) => {
+                  setForm({ ...form, lessee: { ...form.lessee, full_name: e.target.value } })
+                  if (fieldErrors.lessee_full_name) setFieldErrors((p) => ({ ...p, lessee_full_name: '' }))
+                }}
+                className={getFieldValidationClass(
+                  'w-full px-3 py-2 rounded-xl border bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white font-bold',
+                  Boolean(fieldErrors.lessee_full_name)
+                )}
               />
+              <FieldErrorMessage message={fieldErrors.lessee_full_name} />
             </div>
             <div>
               <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Company Name (If corporate)</label>
@@ -427,20 +572,40 @@ export function UserAgreementWizard({
               />
             </div>
             <div>
-              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">NIC / Passport Number *</label>
+              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                NIC / Passport Number <RequiredMark />
+              </label>
               <input
+                id="wizard-lessee-identifier"
                 value={form.lessee.identifier_no}
-                onChange={(e) => setForm({ ...form, lessee: { ...form.lessee, identifier_no: e.target.value } })}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white font-mono"
+                onChange={(e) => {
+                  setForm({ ...form, lessee: { ...form.lessee, identifier_no: e.target.value } })
+                  if (fieldErrors.lessee_identifier) setFieldErrors((p) => ({ ...p, lessee_identifier: '' }))
+                }}
+                className={getFieldValidationClass(
+                  'w-full px-3 py-2 rounded-xl border bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white font-mono',
+                  Boolean(fieldErrors.lessee_identifier)
+                )}
               />
+              <FieldErrorMessage message={fieldErrors.lessee_identifier} />
             </div>
             <div>
-              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Mobile Phone *</label>
+              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                Mobile Phone <RequiredMark />
+              </label>
               <input
+                id="wizard-lessee-mobile"
                 value={form.lessee.mobile}
-                onChange={(e) => setForm({ ...form, lessee: { ...form.lessee, mobile: e.target.value } })}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
+                onChange={(e) => {
+                  setForm({ ...form, lessee: { ...form.lessee, mobile: e.target.value } })
+                  if (fieldErrors.lessee_mobile) setFieldErrors((p) => ({ ...p, lessee_mobile: '' }))
+                }}
+                className={getFieldValidationClass(
+                  'w-full px-3 py-2 rounded-xl border bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white',
+                  Boolean(fieldErrors.lessee_mobile)
+                )}
               />
+              <FieldErrorMessage message={fieldErrors.lessee_mobile} />
             </div>
             <div>
               <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Driving License (D/L) Number</label>
@@ -471,12 +636,22 @@ export function UserAgreementWizard({
               />
             </div>
             <div className="sm:col-span-2">
-              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Registered Postal Address *</label>
+              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                Registered Postal Address <RequiredMark />
+              </label>
               <input
+                id="wizard-lessee-address"
                 value={form.lessee.address}
-                onChange={(e) => setForm({ ...form, lessee: { ...form.lessee, address: e.target.value } })}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
+                onChange={(e) => {
+                  setForm({ ...form, lessee: { ...form.lessee, address: e.target.value } })
+                  if (fieldErrors.lessee_address) setFieldErrors((p) => ({ ...p, lessee_address: '' }))
+                }}
+                className={getFieldValidationClass(
+                  'w-full px-3 py-2 rounded-xl border bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white',
+                  Boolean(fieldErrors.lessee_address)
+                )}
               />
+              <FieldErrorMessage message={fieldErrors.lessee_address} />
             </div>
             <div className="sm:col-span-2 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-850 border border-slate-200 dark:border-slate-700/70 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -568,12 +743,22 @@ export function UserAgreementWizard({
               />
             </div>
             <div>
-              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Registration Number *</label>
+              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                Registration Number <RequiredMark />
+              </label>
               <input
+                id="wizard-vehicle-reg"
                 value={form.vehicle.registration_number}
-                onChange={(e) => setForm({ ...form, vehicle: { ...form.vehicle, registration_number: e.target.value } })}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white font-mono font-bold text-amber-500"
+                onChange={(e) => {
+                  setForm({ ...form, vehicle: { ...form.vehicle, registration_number: e.target.value } })
+                  if (fieldErrors.vehicle_reg) setFieldErrors((p) => ({ ...p, vehicle_reg: '' }))
+                }}
+                className={getFieldValidationClass(
+                  'w-full px-3 py-2 rounded-xl border bg-slate-50 dark:bg-slate-800 font-mono font-bold text-amber-500',
+                  Boolean(fieldErrors.vehicle_reg)
+                )}
               />
+              <FieldErrorMessage message={fieldErrors.vehicle_reg} />
             </div>
             <div>
               <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Pickup Odometer (KM)</label>
@@ -628,22 +813,42 @@ export function UserAgreementWizard({
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs p-3.5 rounded-xl bg-slate-50 dark:bg-slate-850 border border-slate-200/70 dark:border-slate-700/70">
             <div>
-              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Rental Start Date & Time *</label>
+              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                Rental Start Date & Time <RequiredMark />
+              </label>
               <input
+                id="wizard-rental-start"
                 type="datetime-local"
                 value={(form.rental_start_at || '').slice(0, 16)}
-                onChange={(e) => handleRentalScheduleChange('rental_start_at', e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-semibold"
+                onChange={(e) => {
+                  handleRentalScheduleChange('rental_start_at', e.target.value)
+                  if (fieldErrors.rental_start_at) setFieldErrors((p) => ({ ...p, rental_start_at: '' }))
+                }}
+                className={getFieldValidationClass(
+                  'w-full px-3 py-2 rounded-xl border bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-semibold',
+                  Boolean(fieldErrors.rental_start_at)
+                )}
               />
+              <FieldErrorMessage message={fieldErrors.rental_start_at} />
             </div>
             <div>
-              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Rental Return Date & Time *</label>
+              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                Rental Return Date & Time <RequiredMark />
+              </label>
               <input
+                id="wizard-rental-end"
                 type="datetime-local"
                 value={(form.rental_end_at || '').slice(0, 16)}
-                onChange={(e) => handleRentalScheduleChange('rental_end_at', e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-semibold"
+                onChange={(e) => {
+                  handleRentalScheduleChange('rental_end_at', e.target.value)
+                  if (fieldErrors.rental_end_at) setFieldErrors((p) => ({ ...p, rental_end_at: '' }))
+                }}
+                className={getFieldValidationClass(
+                  'w-full px-3 py-2 rounded-xl border bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-semibold',
+                  Boolean(fieldErrors.rental_end_at)
+                )}
               />
+              <FieldErrorMessage message={fieldErrors.rental_end_at} />
             </div>
             <div className="flex flex-col justify-center">
               <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Contract Rental Value (Auto)</span>
@@ -663,13 +868,23 @@ export function UserAgreementWizard({
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
             <div>
-              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Daily Rental Tariff (LKR) *</label>
+              <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                Daily Rental Tariff (LKR) <RequiredMark />
+              </label>
               <input
+                id="wizard-daily-rate"
                 type="number"
                 value={form.rental.daily_rental_rate}
-                onChange={(e) => setForm({ ...form, rental: { ...form.rental, daily_rental_rate: Number(e.target.value) } })}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white font-mono font-bold"
+                onChange={(e) => {
+                  setForm({ ...form, rental: { ...form.rental, daily_rental_rate: Number(e.target.value) } })
+                  if (fieldErrors.daily_rental_rate) setFieldErrors((p) => ({ ...p, daily_rental_rate: '' }))
+                }}
+                className={getFieldValidationClass(
+                  'w-full px-3 py-2 rounded-xl border bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white font-mono font-bold',
+                  Boolean(fieldErrors.daily_rental_rate)
+                )}
               />
+              <FieldErrorMessage message={fieldErrors.daily_rental_rate} />
             </div>
             <div>
               <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Security Deposit (LKR) *</label>
@@ -1367,6 +1582,42 @@ export function UserAgreementWizard({
           </div>
         </div>
       )}
+
+      {/* Wizard Step Prev / Next Bar */}
+      <div className="flex items-center justify-between bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 px-5 py-3.5 shadow-xs">
+        <button
+          type="button"
+          onClick={() => {
+            const idx = SECTION_ORDER.indexOf(activeSection as (typeof SECTION_ORDER)[number])
+            if (idx > 0) handleNavigateSection(SECTION_ORDER[idx - 1])
+          }}
+          disabled={activeSection === SECTION_ORDER[0]}
+          className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1.5 cursor-pointer"
+        >
+          <ArrowLeft size={14} />
+          <span>Previous Step</span>
+        </button>
+
+        <span className="text-[11px] font-bold text-slate-500">
+          Step {SECTION_ORDER.indexOf(activeSection as (typeof SECTION_ORDER)[number]) + 1} of {SECTION_ORDER.length}
+        </span>
+
+        {activeSection !== 'K' ? (
+          <button
+            type="button"
+            onClick={() => {
+              const idx = SECTION_ORDER.indexOf(activeSection as (typeof SECTION_ORDER)[number])
+              if (idx < SECTION_ORDER.length - 1) handleNavigateSection(SECTION_ORDER[idx + 1])
+            }}
+            className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+          >
+            <span>Next Step</span>
+            <ArrowRight size={14} />
+          </button>
+        ) : (
+          <span className="text-[11px] font-bold text-emerald-600">Final Review</span>
+        )}
+      </div>
 
       <QuickCustomerModal
         isOpen={isCustomerModalOpen}

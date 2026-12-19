@@ -28,6 +28,7 @@ export interface SearchableCustomerOption {
 }
 
 interface SearchableCustomerComboboxProps {
+  id?: string
   customers: SearchableCustomerOption[]
   value: string
   onChange: (customerId: string, customerObj?: SearchableCustomerOption | null) => void
@@ -37,6 +38,7 @@ interface SearchableCustomerComboboxProps {
   allowClear?: boolean
   required?: boolean
   disabled?: boolean
+  hasError?: boolean
   enableServerSearch?: boolean
   className?: string
 }
@@ -83,6 +85,7 @@ function matchesCustomerTokens(c: SearchableCustomerOption, query: string): bool
 }
 
 export function SearchableCustomerCombobox({
+  id,
   customers,
   value,
   onChange,
@@ -92,6 +95,7 @@ export function SearchableCustomerCombobox({
   allowClear = true,
   required = false,
   disabled = false,
+  hasError = false,
   enableServerSearch = true,
   className = '',
 }: SearchableCustomerComboboxProps) {
@@ -236,6 +240,7 @@ export function SearchableCustomerCombobox({
       )}
 
       <div
+        id={id}
         role="combobox"
         aria-controls={listboxId}
         aria-expanded={isOpen}
@@ -244,7 +249,9 @@ export function SearchableCustomerCombobox({
         onClick={openDropdown}
         onKeyDown={handleKeyDown}
         className={`w-full px-3 py-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl text-xs border flex items-center justify-between gap-2 cursor-pointer transition-colors ${
-          isOpen
+          hasError
+            ? 'border-rose-500 ring-2 ring-rose-500/25'
+            : isOpen
             ? 'border-amber-400 ring-2 ring-amber-400/20'
             : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600'
         } ${disabled ? 'opacity-60 cursor-not-allowed' : ''}`}

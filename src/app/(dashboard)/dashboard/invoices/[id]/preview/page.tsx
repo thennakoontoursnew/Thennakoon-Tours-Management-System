@@ -125,7 +125,11 @@ export default function InvoicePreviewPage({ params }: PageProps) {
               referenceCode: bundle.invoice.invoice_number || filename,
             })
           )
-          .catch(() => {})
+          .catch((err: unknown) => {
+            toast.error(
+              err instanceof Error ? err.message : 'Failed to prepare invoice PDF for pCloud archive.'
+            )
+          })
       } else {
         const pdfDoc = await generateInvoicePDF(
           bundle.invoice,

@@ -4,6 +4,10 @@ import { useState } from 'react'
 import { FileText, Download, Eye, Calendar, Sparkles } from 'lucide-react'
 import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
+import {
+  archiveJsPdfInBackground,
+  buildPcloudPdfFilename,
+} from '@/lib/storage/pcloud-client-archive'
 
 interface GeneratedReportHistoryProps {
   reports: any[]
@@ -51,6 +55,13 @@ export function GeneratedReportHistory({ reports }: GeneratedReportHistoryProps)
     }
 
     doc.save(`${rep.report_number}.pdf`)
+    archiveJsPdfInBackground(doc, {
+      filename: buildPcloudPdfFilename('Report', rep.report_number, rep.id),
+      category: 'Reports',
+      logDownload: true,
+      entityId: rep.id ? String(rep.id) : undefined,
+      referenceCode: rep.report_number || null,
+    })
   }
 
   return (

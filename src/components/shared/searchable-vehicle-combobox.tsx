@@ -28,6 +28,7 @@ export interface SearchableVehicleOption {
 }
 
 interface SearchableVehicleComboboxProps {
+  id?: string
   vehicles: SearchableVehicleOption[]
   value: string
   onChange: (vehicleId: string) => void
@@ -40,6 +41,7 @@ interface SearchableVehicleComboboxProps {
   required?: boolean
   disabled?: boolean
   hasConflict?: boolean
+  hasError?: boolean
   className?: string
 }
 
@@ -81,6 +83,7 @@ function matchesVehicleTokens(v: SearchableVehicleOption, query: string): boolea
 }
 
 export function SearchableVehicleCombobox({
+  id,
   vehicles,
   value,
   onChange,
@@ -93,6 +96,7 @@ export function SearchableVehicleCombobox({
   required = false,
   disabled = false,
   hasConflict = false,
+  hasError = false,
   className = '',
 }: SearchableVehicleComboboxProps) {
   const [isOpen, setIsOpen] = useState(false)
@@ -220,6 +224,7 @@ export function SearchableVehicleCombobox({
       )}
 
       <div
+        id={id}
         role="combobox"
         aria-controls={listboxId}
         aria-expanded={isOpen}
@@ -228,7 +233,9 @@ export function SearchableVehicleCombobox({
         onClick={openDropdown}
         onKeyDown={handleKeyDown}
         className={`w-full px-3 py-2 bg-white dark:bg-slate-800 rounded-xl text-xs border flex items-center justify-between gap-2 cursor-pointer transition-colors ${
-          selectedIsConflict
+          hasError
+            ? 'border-rose-500 ring-2 ring-rose-500/25'
+            : selectedIsConflict
             ? 'border-amber-500 ring-1 ring-amber-500/40'
             : isOpen
             ? 'border-amber-400 ring-2 ring-amber-400/20'

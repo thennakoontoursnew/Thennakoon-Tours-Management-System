@@ -34,6 +34,13 @@ import { SearchableCustomerCombobox, type SearchableCustomerOption } from '@/com
 import { SearchableVehicleCombobox } from '@/components/shared/searchable-vehicle-combobox'
 import { SearchableBookingCombobox } from '@/components/shared/searchable-booking-combobox'
 import QuickCustomerModal from '../../quotations/new/quick-customer-modal'
+import {
+  getFieldValidationClass,
+  scrollAndFocusField,
+  validateRequiredRules,
+} from '@/lib/validations/form-field-validation'
+import { FieldErrorMessage, RequiredMark } from '@/components/shared/required-mark'
+import { toast } from '@/components/ui/app-toast'
 
 interface Customer extends SearchableCustomerOption {
   id: string
@@ -131,6 +138,7 @@ export function CreateInvoiceForm({
 
   const [loading, setLoading] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
 
   // SECTION 1: INVOICE METADATA
   const [invoiceNumber, setInvoiceNumber] = useState<string>(() => {
@@ -786,19 +794,49 @@ export function CreateInvoiceForm({
     if (loading) return
     setErrorMsg(null)
 
-    if (!customerId) {
-      setErrorMsg('Please select a customer.')
-      return
-    }
+    const valRes = validateRequiredRules([
+      {
+        key: 'invoice_date',
+        label: 'Invoice Date',
+        valid: Boolean(invoiceDate?.trim()),
+        elementId: 'inv-date-input',
+      },
+      {
+        key: 'customer_id',
+        label: 'CRM Customer',
+        valid: Boolean(customerId?.trim()),
+        message: 'Please select or add a CRM customer',
+        elementId: 'inv-customer-combobox',
+      },
+      {
+        key: 'customer_name',
+        label: 'Customer Full Name',
+        valid: Boolean(customerName?.trim()),
+        elementId: 'inv-customer-name',
+      },
+      {
+        key: 'items',
+        label: 'Line Items',
+        valid: items.length > 0 && items.every((it) => Boolean(it.description?.trim())),
+        message: 'At least one line item with a description is required',
+        elementId: 'inv-line-items-section',
+      },
+    ])
 
-    if (items.length === 0) {
-      setErrorMsg('At least one line item is required.')
+    if (!valRes.valid) {
+      setFieldErrors(valRes.errors)
+      setErrorMsg(valRes.summary)
+      toast.error(valRes.summary)
+      scrollAndFocusField(valRes.firstElementId)
       return
     }
+    setFieldErrors({})
 
     for (let i = 0; i < deductions.length; i++) {
       if (Number(deductions[i].amount) > 0 && !deductions[i].description.trim()) {
-        setErrorMsg(`Please provide a description for Deduction #${i + 1}.`)
+        const msg = `Please provide a description for Deduction #${i + 1}.`
+        setErrorMsg(msg)
+        toast.error(msg)
         return
       }
     }
@@ -1044,13 +1082,23 @@ export function CreateInvoiceForm({
           </div>
 
           <div>
-            <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Invoice Date</label>
+            <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+              Invoice Date <RequiredMark />
+            </label>
             <input
+              id="inv-date-input"
               type="date"
               value={invoiceDate}
-              onChange={(e) => handleInvoiceDateChange(e.target.value)}
-              className="w-full p-2.5 bg-slate-50 dark:bg-slate-850 border border-slate-200 dark:border-slate-700 rounded-xl font-semibold text-slate-900 dark:text-white"
+              onChange={(e) => {
+                handleInvoiceDateChange(e.target.value)
+                if (fieldErrors.invoice_date) setFieldErrors((p) => ({ ...p, invoice_date: '' }))
+              }}
+              className={getFieldValidationClass(
+                'w-full p-2.5 bg-slate-50 dark:bg-slate-850 border rounded-xl font-semibold text-slate-900 dark:text-white',
+                Boolean(fieldErrors.invoice_date)
+              )}
             />
+            <FieldErrorMessage message={fieldErrors.invoice_date} />
           </div>
 
           <div>
@@ -1163,26 +1211,46 @@ export function CreateInvoiceForm({
 
         <div className="space-y-3 text-xs">
           <div>
-            <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Select Existing CRM Customer *</label>
+            <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+              Select Existing CRM Customer <RequiredMark />
+            </label>
             <SearchableCustomerCombobox
+              id="inv-customer-combobox"
               customers={customerList}
               value={customerId}
-              onChange={(cid, custObj) => handleCustomerSelect(cid, custObj)}
+              onChange={(cid, custObj) => {
+                handleCustomerSelect(cid, custObj)
+                if (fieldErrors.customer_id || fieldErrors.customer_name) {
+                  setFieldErrors((p) => ({ ...p, customer_id: '', customer_name: '' }))
+                }
+              }}
               onQuickAddClick={() => setIsCustomerModalOpen(true)}
+              hasError={Boolean(fieldErrors.customer_id)}
               emptyOptionLabel="-- Custom / Walk-in Customer --"
             />
+            <FieldErrorMessage message={fieldErrors.customer_id} />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             <div>
-              <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Customer Full Name *</label>
+              <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                Customer Full Name <RequiredMark />
+              </label>
               <input
+                id="inv-customer-name"
                 type="text"
                 value={customerName}
-                onChange={(e) => setCustomerName(e.target.value)}
-                className="w-full p-2.5 bg-slate-50 dark:bg-slate-850 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white font-semibold"
+                onChange={(e) => {
+                  setCustomerName(e.target.value)
+                  if (fieldErrors.customer_name) setFieldErrors((p) => ({ ...p, customer_name: '' }))
+                }}
+                className={getFieldValidationClass(
+                  'w-full p-2.5 bg-slate-50 dark:bg-slate-850 border rounded-xl text-slate-900 dark:text-white font-semibold',
+                  Boolean(fieldErrors.customer_name)
+                )}
                 required
               />
+              <FieldErrorMessage message={fieldErrors.customer_name} />
             </div>
 
             <div>
@@ -1370,7 +1438,7 @@ export function CreateInvoiceForm({
       </div>
 
       {/* SECTION 04 — INVOICE LINE ITEMS */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-4 shadow-xs">
+      <div id="inv-line-items-section" className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-4 shadow-xs">
         <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
           <h2 className="text-xs font-bold text-amber-500 uppercase tracking-wider flex items-center gap-1.5">
             <FileText size={15} />

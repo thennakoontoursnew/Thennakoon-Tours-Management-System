@@ -64,6 +64,19 @@ export async function executeBookingTransitionAction(
   }
 }
 
+const VALID_BOOKING_CHARGE_TYPES = new Set([
+  'extra_km',
+  'fuel_shortage',
+  'damage',
+  'late_return',
+  'cleaning',
+  'toll',
+  'parking',
+  'airport_drop',
+  'airport_pickup',
+  'other',
+])
+
 export async function addBookingExtraChargeAction(
   bookingId: string,
   chargeData: {
@@ -87,6 +100,11 @@ export async function addBookingExtraChargeAction(
       return { success: false, error: 'Your session expired. Please sign in again.' }
     }
 
+    const normalizedType = String(chargeData.charge_type || 'other').trim().toLowerCase()
+    if (!VALID_BOOKING_CHARGE_TYPES.has(normalizedType)) {
+      return { success: false, error: `Invalid booking charge type "${chargeData.charge_type}".` }
+    }
+
     const description = chargeData.description?.trim()
     if (!description) {
       return { success: false, error: 'Charge description is required.' }
@@ -102,7 +120,7 @@ export async function addBookingExtraChargeAction(
 
     const { error } = await supabase.from('booking_charges').insert({
       booking_id: bookingId,
-      charge_type: chargeData.charge_type || 'other',
+      charge_type: normalizedType,
       description,
       quantity,
       unit_amount: unitAmount,

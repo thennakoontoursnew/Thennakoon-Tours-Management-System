@@ -24,6 +24,10 @@ import {
 } from '@/lib/finance/finance-service'
 import { generateCustomerStatementPDF } from '@/lib/documents/customer-statement-pdf'
 import { logClientPdfDownload } from '@/lib/audit/audit-client'
+import {
+  archiveJsPdfInBackground,
+  buildPcloudPdfFilename,
+} from '@/lib/storage/pcloud-client-archive'
 
 interface ReportsClientProps {
   initialKPIs: FinanceKPIs
@@ -142,6 +146,18 @@ export function FinanceReportsClient({
       initialStatement.outstandingBalance
     )
     doc.save(`Customer_Statement_${initialStatement.customer.full_name.replace(/\s+/g, '_')}.pdf`)
+    archiveJsPdfInBackground(doc, {
+      filename: buildPcloudPdfFilename(
+        'Report',
+        initialStatement.customer.customer_code || initialStatement.customer.full_name,
+        initialStatement.customer.id
+      ),
+      category: 'Reports',
+      logDownload: false,
+      entityId: initialStatement.customer.id,
+      referenceCode:
+        initialStatement.customer.customer_code || initialStatement.customer.full_name,
+    })
     logClientPdfDownload({
       entityType: 'report',
       entityId: initialStatement.customer.id,

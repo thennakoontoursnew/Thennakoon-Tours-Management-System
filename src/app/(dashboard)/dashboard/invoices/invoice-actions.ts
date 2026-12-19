@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { calculateCommercialInvoiceFinancials } from '@/lib/utils/relation-utils'
 import { normalizeReturnChargeType } from '@/lib/bookings/return-settlement-utils'
 import { normalizeNumberPrefix } from '@/lib/utils/document-numbering'
+import { getColomboTodayString } from '@/lib/utils/colombo-date-utils'
 
 type InvoiceInput = z.infer<typeof invoiceSchema> & {
   invoice_number?: string | null
@@ -139,12 +140,20 @@ export async function createInvoice(values: InvoiceInput) {
 
     if (invError || !invoice) return { success: false, error: invError?.message || 'Failed to create invoice.' }
 
-    const itemRows = processedItems.map((it) => ({
-      invoice_id: invoice.id,
-      ...sanitizePayload(it),
-    }))
+    const itemRows = processedItems.map((it) => {
+      const cleaned = sanitizePayload(it)
+      delete (cleaned as Record<string, unknown>).id
+      return {
+        invoice_id: invoice.id,
+        ...cleaned,
+      }
+    })
 
-    await supabase.from('invoice_items').insert(itemRows)
+    const { error: itemsErr } = await supabase.from('invoice_items').insert(itemRows)
+    if (itemsErr) {
+      await supabase.from('invoices').delete().eq('id', invoice.id)
+      return { success: false, error: `Failed to insert invoice line items: ${itemsErr.message}` }
+    }
 
     if (deductionRows.length > 0) {
       const dRows = deductionRows.map((d, idx) => ({
@@ -357,12 +366,19 @@ export async function updateInvoiceAction(invoiceId: string, values: InvoiceInpu
     // Atomic update of line items
     await supabase.from('invoice_items').delete().eq('invoice_id', invoiceId)
 
-    const itemRows = processedItems.map((it) => ({
-      invoice_id: invoiceId,
-      ...sanitizePayload(it),
-    }))
+    const itemRows = processedItems.map((it) => {
+      const cleaned = sanitizePayload(it)
+      delete (cleaned as Record<string, unknown>).id
+      return {
+        invoice_id: invoiceId,
+        ...cleaned,
+      }
+    })
 
-    await supabase.from('invoice_items').insert(itemRows)
+    const { error: updItemsErr } = await supabase.from('invoice_items').insert(itemRows)
+    if (updItemsErr) {
+      return { success: false, error: `Failed to update invoice line items: ${updItemsErr.message}` }
+    }
 
     // Atomic update of deduction items
     await supabase.from('invoice_deductions').delete().eq('invoice_id', invoiceId)
@@ -594,6 +610,8 @@ export async function duplicateInvoiceAction(id: string) {
 
     if (origErr || !orig) return { success: false, error: 'Original invoice not found.' }
 
+    const todayColombo = getColomboTodayString()
+    const origItems = Array.isArray(orig.items) ? orig.items : []
     const origDeductions = Array.isArray(orig.deductions)
       ? orig.deductions.map((d: Record<string, unknown>, idx: number) => ({
           description: String(d.description || 'Deduction'),
@@ -602,26 +620,54 @@ export async function duplicateInvoiceAction(id: string) {
         }))
       : []
 
+    const safeDepositDeductions = Array.isArray(orig.deposit_deductions_json)
+      ? (orig.deposit_deductions_json as Record<string, unknown>[])
+      : []
+
     const res = await createInvoice({
       customer_id: orig.customer_id,
-      booking_id: orig.booking_id,
-      quotation_id: orig.quotation_id,
-      invoice_date: new Date().toISOString().split('T')[0],
-      due_date: new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString().split('T')[0],
+      booking_id: orig.booking_id || null,
+      quotation_id: orig.quotation_id || null,
+      invoice_date: todayColombo,
+      due_date: new Date(Date.parse(`${todayColombo}T00:00:00Z`) + 7 * 24 * 3600 * 1000)
+        .toISOString()
+        .slice(0, 10),
+      payment_terms: orig.payment_terms || null,
+      nature_of_invoice: orig.nature_of_invoice || null,
       currency: orig.currency || 'LKR',
       exchange_rate: Number(orig.exchange_rate || 1.0),
-      discount_amount: orig.discount_amount || 0,
-      additional_charges: orig.additional_charges || 0,
-      tax_rate: orig.tax_rate || 0,
-      refundable_deposit: orig.refundable_deposit || 0,
-      total_deductions: orig.total_deductions || 0,
+      discount_amount: Number(orig.discount_amount || 0),
+      discount_description: orig.discount_description || null,
+      additional_charges: Number(orig.additional_charges || 0),
+      additional_charge_description: orig.additional_charge_description || null,
+      tax_rate: Number(orig.tax_rate || 0),
+      refundable_deposit: Number(orig.refundable_deposit || 0),
+      deposit_deductions_json: safeDepositDeductions,
+      deposit_deductions_total: Number(orig.deposit_deductions_total || 0),
+      total_deductions: Number(orig.total_deductions || 0),
+      deduction_description: orig.deduction_description || null,
       deduction_items: origDeductions,
-      notes: `Duplicated from ${orig.invoice_number}. ${orig.notes || ''}`,
+      customer_snapshot:
+        orig.customer_snapshot && typeof orig.customer_snapshot === 'object'
+          ? (orig.customer_snapshot as Record<string, unknown>)
+          : null,
+      rental_vehicle_snapshot:
+        orig.rental_vehicle_snapshot && typeof orig.rental_vehicle_snapshot === 'object'
+          ? (orig.rental_vehicle_snapshot as Record<string, unknown>)
+          : null,
+      terms_and_conditions: orig.terms_and_conditions || null,
+      special_notes: orig.special_notes || null,
+      important_message: orig.important_message || null,
+      notes: `Duplicated from ${orig.invoice_number}.${orig.notes ? ` ${orig.notes}` : ''}`,
       status: 'draft',
-      items: (orig.items || []).map((it: Record<string, unknown>, idx: number) => ({
-        description: String(it.description || ''),
-        quantity: Number(it.quantity || 1),
-        unit_price: Number(it.unit_price || 0),
+      items: (origItems.length > 0
+        ? origItems
+        : [{ description: 'Vehicle Rental Service', quantity: 1, unit_price: 0, display_order: 0 }]
+      ).map((it: Record<string, unknown>, idx: number) => ({
+        vehicle_id: typeof it.vehicle_id === 'string' ? it.vehicle_id : null,
+        description: String(it.description || 'Rental Item'),
+        quantity: Math.max(0.01, Number(it.quantity || 1)),
+        unit_price: Math.max(0, Number(it.unit_price || 0)),
         display_order: Number(it.display_order ?? idx),
       })),
     })
@@ -631,7 +677,7 @@ export async function duplicateInvoiceAction(id: string) {
         document_type: 'invoice',
         document_id: res.invoiceId,
         action: 'INVOICE_DUPLICATED',
-        change_summary: `Created duplicate draft invoice from ${orig.invoice_number}`,
+        change_summary: `Created duplicate draft invoice ${'invoiceNumber' in res ? res.invoiceNumber || '' : ''} from ${orig.invoice_number}`,
         user_id: user.id,
       })
     }

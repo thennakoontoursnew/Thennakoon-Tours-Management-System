@@ -33,7 +33,9 @@ export function InvoicesClientWrapper({ invoices }: InvoicesClientWrapperProps) 
     paymentTarget,
     setPaymentTarget,
     downloadingId,
+    duplicatingId,
     handleDownloadPdf,
+    handleDuplicateInvoice,
   } = useInvoiceQuickActionState()
 
   return (
@@ -133,9 +135,11 @@ export function InvoicesClientWrapper({ invoices }: InvoicesClientWrapperProps) 
                         <InvoiceRowQuickActions
                           invoice={item}
                           downloading={downloadingId === item.id}
+                          duplicating={duplicatingId === item.id}
                           onRecordPayment={(target) => setPaymentTarget(target)}
                           onPreview={(id) => setPreviewInvoiceId(id)}
                           onDownloadPdf={handleDownloadPdf}
+                          onDuplicate={handleDuplicateInvoice}
                         />
                       </td>
                     </tr>

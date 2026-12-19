@@ -14,6 +14,12 @@ import { VehicleAvailabilityBar, VehicleConflictBanner } from '@/components/quot
 import { SearchableCustomerCombobox } from '@/components/shared/searchable-customer-combobox'
 import { SearchableVehicleCombobox } from '@/components/shared/searchable-vehicle-combobox'
 import QuickCustomerModal from '../../quotations/new/quick-customer-modal'
+import {
+  getFieldValidationClass,
+  scrollAndFocusField,
+  validateRequiredRules,
+} from '@/lib/validations/form-field-validation'
+import { FieldErrorMessage, RequiredMark } from '@/components/shared/required-mark'
 import { toast } from '@/components/ui/app-toast'
 
 interface Props {
@@ -31,6 +37,7 @@ export default function NewBookingForm({ customers, vehicles, initialBlockingInt
   const [showUnavailableVehicles, setShowUnavailableVehicles] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [availStatus, setAvailStatus] = useState<string | null>(null)
 
   const [formData, setFormData] = useState({
@@ -159,12 +166,47 @@ export default function NewBookingForm({ customers, vehicles, initialBlockingInt
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (loading) return
-    if (!formData.customer_id || !selectedVehicleId) {
-      const msg = 'Please select both a customer and a vehicle.'
-      setError(msg)
-      toast.error(msg)
+    const valRes = validateRequiredRules([
+      {
+        key: 'customer_id',
+        label: 'Customer',
+        valid: Boolean(formData.customer_id?.trim()),
+        message: 'Please select or add a customer',
+        elementId: 'bk-customer-combobox',
+      },
+      {
+        key: 'rental_start_at',
+        label: 'Rental Start Date & Time',
+        valid: Boolean(formData.rental_start_at?.trim()),
+        elementId: 'bk-rental-start',
+      },
+      {
+        key: 'rental_end_at',
+        label: 'Rental End Date & Time',
+        valid:
+          Boolean(formData.rental_end_at?.trim()) &&
+          (!formData.rental_start_at || formData.rental_end_at > formData.rental_start_at),
+        message: !formData.rental_end_at?.trim()
+          ? 'This field is required'
+          : 'Return date & time must be after start date & time',
+        elementId: 'bk-rental-end',
+      },
+      {
+        key: 'vehicle_id',
+        label: 'Fleet Vehicle',
+        valid: Boolean(selectedVehicleId?.trim()),
+        message: 'Please assign an available vehicle',
+        elementId: 'bk-vehicle-combobox',
+      },
+    ])
+    if (!valRes.valid) {
+      setFieldErrors(valRes.errors)
+      setError(valRes.summary)
+      toast.error(valRes.summary)
+      scrollAndFocusField(valRes.firstElementId)
       return
     }
+    setFieldErrors({})
     if (vehicleConflictReason) {
       const msg = `Selected vehicle is not available for these dates (${vehicleConflictReason}). Please pick an available vehicle.`
       setError(msg)
@@ -244,7 +286,7 @@ export default function NewBookingForm({ customers, vehicles, initialBlockingInt
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-6 shadow-sm">
+      <form noValidate onSubmit={handleSubmit} className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-6 shadow-sm">
         {/* Customer & Schedule */}
         <div className="space-y-4">
           <h3 className="text-xs font-bold uppercase tracking-wider text-amber-500 border-b border-slate-100 dark:border-slate-800 pb-2">
@@ -252,8 +294,11 @@ export default function NewBookingForm({ customers, vehicles, initialBlockingInt
           </h3>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Customer *</label>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                Customer <RequiredMark />
+              </label>
               <SearchableCustomerCombobox
+                id="bk-customer-combobox"
                 customers={customersList}
                 value={formData.customer_id}
                 onChange={(cid, custObj) => {
@@ -261,30 +306,53 @@ export default function NewBookingForm({ customers, vehicles, initialBlockingInt
                     setCustomersList((prev) => [custObj, ...prev])
                   }
                   setFormData((prev) => ({ ...prev, customer_id: cid }))
+                  if (fieldErrors.customer_id) setFieldErrors((p) => ({ ...p, customer_id: '' }))
                 }}
                 onQuickAddClick={() => setIsCustomerModalOpen(true)}
+                hasError={Boolean(fieldErrors.customer_id)}
                 required
               />
+              <FieldErrorMessage message={fieldErrors.customer_id} />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Rental Start Date & Time *</label>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                Rental Start Date & Time <RequiredMark />
+              </label>
               <input
+                id="bk-rental-start"
                 type="datetime-local"
                 required
                 value={formData.rental_start_at}
-                onChange={(e) => handleScheduleChange('rental_start_at', e.target.value)}
-                className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border border-slate-200 dark:border-slate-700 focus:outline-none"
+                onChange={(e) => {
+                  handleScheduleChange('rental_start_at', e.target.value)
+                  if (fieldErrors.rental_start_at) setFieldErrors((p) => ({ ...p, rental_start_at: '' }))
+                }}
+                className={getFieldValidationClass(
+                  'w-full p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border focus:outline-none',
+                  Boolean(fieldErrors.rental_start_at)
+                )}
               />
+              <FieldErrorMessage message={fieldErrors.rental_start_at} />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Rental End Date & Time *</label>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                Rental End Date & Time <RequiredMark />
+              </label>
               <input
+                id="bk-rental-end"
                 type="datetime-local"
                 required
                 value={formData.rental_end_at}
-                onChange={(e) => handleScheduleChange('rental_end_at', e.target.value)}
-                className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border border-slate-200 dark:border-slate-700 focus:outline-none"
+                onChange={(e) => {
+                  handleScheduleChange('rental_end_at', e.target.value)
+                  if (fieldErrors.rental_end_at) setFieldErrors((p) => ({ ...p, rental_end_at: '' }))
+                }}
+                className={getFieldValidationClass(
+                  'w-full p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border focus:outline-none',
+                  Boolean(fieldErrors.rental_end_at)
+                )}
               />
+              <FieldErrorMessage message={fieldErrors.rental_end_at} />
             </div>
           </div>
 
@@ -319,16 +387,24 @@ export default function NewBookingForm({ customers, vehicles, initialBlockingInt
           {vehicleConflictReason && <VehicleConflictBanner reason={vehicleConflictReason} />}
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 items-end">
             <div className="sm:col-span-2">
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Assign Fleet Vehicle *</label>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                Assign Fleet Vehicle <RequiredMark />
+              </label>
               <SearchableVehicleCombobox
+                id="bk-vehicle-combobox"
                 vehicles={vehicles}
                 value={selectedVehicleId}
-                onChange={(vid) => handleVehicleSelectChange(vid)}
+                onChange={(vid) => {
+                  handleVehicleSelectChange(vid)
+                  if (fieldErrors.vehicle_id) setFieldErrors((p) => ({ ...p, vehicle_id: '' }))
+                }}
                 availabilityMap={availabilityMap}
                 showUnavailable={showUnavailableVehicles}
                 hasConflict={Boolean(vehicleConflictReason)}
+                hasError={Boolean(fieldErrors.vehicle_id)}
                 required
               />
+              <FieldErrorMessage message={fieldErrors.vehicle_id} />
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Rental Type (Rate Mode)</label>

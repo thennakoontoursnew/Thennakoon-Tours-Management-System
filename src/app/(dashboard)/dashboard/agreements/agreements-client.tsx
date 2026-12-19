@@ -16,7 +16,8 @@ import {
   type VehicleModalOption,
 } from '@/components/agreements/new-owner-agreement-modal'
 import { SelectBookingModal } from '@/components/agreements/select-booking-modal'
-import { updateOwnerAgreementStatusAction } from './agreement-actions'
+import { apiRequestJson } from '@/lib/api/client-fetch'
+import { toast } from '@/components/ui/app-toast'
 
 import type {
   AgreementExtensionListItem,
@@ -118,11 +119,12 @@ export function AgreementsClient({
   const handleStatusChange = async (id: string, status: string) => {
     setUpdatingId(id)
     try {
-      const res = await updateOwnerAgreementStatusAction(id, status)
+      const res = await apiRequestJson('/api/agreements', 'PATCH', { id, status })
       if (res.success) {
+        toast.success(`Owner agreement updated to ${status}.`)
         router.refresh()
       } else {
-        alert(res.error || 'Status update failed')
+        toast.error(res.error || 'Status update failed')
       }
     } finally {
       setUpdatingId(null)

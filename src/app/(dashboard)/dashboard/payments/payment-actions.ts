@@ -393,16 +393,20 @@ export async function recordPaymentAction(values: PaymentInput) {
       // Do not fail completed transaction if audit logger throws
     }
 
-    if (payment.invoice_id) revalidatePath(`/dashboard/invoices/${payment.invoice_id}`)
-    if (payment.booking_id) revalidatePath(`/dashboard/bookings/${payment.booking_id}`)
-    revalidatePath('/dashboard/payments')
-    revalidatePath('/dashboard/finance')
-    revalidatePath('/dashboard/finance/payments')
-    revalidatePath('/dashboard/finance/reports')
-    revalidatePath('/dashboard/invoices')
-    revalidatePath('/dashboard/bookings')
-    revalidatePath('/dashboard/receipts')
-    revalidatePath('/dashboard')
+    try {
+      if (payment.invoice_id) revalidatePath(`/dashboard/invoices/${payment.invoice_id}`)
+      if (payment.booking_id) revalidatePath(`/dashboard/bookings/${payment.booking_id}`)
+      revalidatePath('/dashboard/payments')
+      revalidatePath('/dashboard/finance')
+      revalidatePath('/dashboard/finance/payments')
+      revalidatePath('/dashboard/finance/reports')
+      revalidatePath('/dashboard/invoices')
+      revalidatePath('/dashboard/bookings')
+      revalidatePath('/dashboard/receipts')
+      revalidatePath('/dashboard')
+    } catch (revalErr) {
+      console.warn('[recordPaymentAction] Non-fatal revalidatePath warning:', revalErr)
+    }
 
     return {
       success: true,

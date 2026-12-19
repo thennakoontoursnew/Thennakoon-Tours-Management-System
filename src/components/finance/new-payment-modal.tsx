@@ -15,7 +15,7 @@ import {
   WalletCards,
   X,
 } from 'lucide-react'
-import { recordPaymentAction } from '@/app/(dashboard)/dashboard/payments/payment-actions'
+import { apiRequestJson } from '@/lib/api/client-fetch'
 import { downloadReceiptPdfById } from '@/lib/documents/client-document-actions'
 import { getColomboTodayString } from '@/lib/utils/colombo-date-utils'
 import { SearchableBookingCombobox } from '@/components/shared/searchable-booking-combobox'
@@ -397,7 +397,12 @@ function NewPaymentModalForm({
 
     setSubmitting(true)
     try {
-      const result = await recordPaymentAction({
+      const result = await apiRequestJson<{
+        paymentId?: string
+        paymentNumber?: string
+        receiptId?: string
+        receiptNumber?: string
+      }>('/api/payments', 'POST', {
         customer_id: customerId,
         invoice_id: paymentFor === 'invoice' || invoiceId ? invoiceId || null : null,
         booking_id: bookingId || null,

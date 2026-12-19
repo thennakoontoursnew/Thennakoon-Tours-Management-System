@@ -72,6 +72,7 @@ import {
   ExtendedBadge,
 } from '@/components/agreements/agreement-extensions-panel'
 import { buildExtensionModalDefaults } from '@/lib/agreements/extension-defaults'
+import { toast } from '@/components/ui/app-toast'
 
 interface UserAgreementPreviewClientProps {
   agreement: any
@@ -220,6 +221,7 @@ export function UserAgreementPreviewClient({
       })
     } catch (err: unknown) {
       console.error('Failed to generate User Agreement PDF:', err)
+      toast.error(err instanceof Error ? err.message : 'Failed to generate User Agreement PDF.')
     } finally {
       setDownloadingPdf(false)
     }

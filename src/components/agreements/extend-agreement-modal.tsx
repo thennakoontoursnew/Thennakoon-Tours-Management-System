@@ -14,7 +14,7 @@ import {
   Clock,
   DollarSign,
 } from 'lucide-react'
-import { createAgreementExtensionAction } from '@/app/(dashboard)/dashboard/agreements/extension-actions'
+import { apiRequestJson } from '@/lib/api/client-fetch'
 import { SUPPORTED_CURRENCIES } from '@/lib/utils/formatters'
 import { toast } from '@/components/ui/app-toast'
 
@@ -169,30 +169,35 @@ export function ExtendAgreementModal({
     setSubmitting(true)
     try {
       const parsedRenewalAmount = renewalAmount.trim() ? Number(renewalAmount) : NaN
-      const res = await createAgreementExtensionAction({
-        agreement_type: agreementType,
-        user_agreement_id: agreementType === 'user' ? agreementId : null,
-        owner_agreement_id: agreementType === 'owner' ? agreementId : null,
-        vehicle_reg_no: vehicleRegNo.trim(),
-        recipient_name: recipientName.trim(),
-        issue_date: issueDate,
-        extension_period_type: periodType,
-        extension_duration_label: periodType === 'until_further_notice' ? 'until further notice' : durationLabel,
-        new_end_date: periodType === 'fixed_period' ? newEndDate : null,
-        renewal_amount:
-          Number.isFinite(parsedRenewalAmount) && parsedRenewalAmount > 0 ? parsedRenewalAmount : null,
-        currency,
-        original_agreement_ref: originalRef.trim(),
-        custom_notes: customNotes.trim() || null,
-        issued_by_id: selectedOfficerId || currentUserId || null,
-        issued_by_name: officerName.trim(),
-        issued_by_designation: officerDesignation.trim(),
-        issued_by_signature_url: officerSignatureUrl,
-        recipient_signature_url:
-          includeRecipientSignature && defaultRecipientSignatureUrl
-            ? defaultRecipientSignatureUrl
-            : null,
-      })
+      const res = await apiRequestJson<{ extension?: { id?: string; [key: string]: unknown } }>(
+        '/api/agreements',
+        'POST',
+        {
+          action: 'extension',
+          agreement_type: agreementType,
+          user_agreement_id: agreementType === 'user' ? agreementId : null,
+          owner_agreement_id: agreementType === 'owner' ? agreementId : null,
+          vehicle_reg_no: vehicleRegNo.trim(),
+          recipient_name: recipientName.trim(),
+          issue_date: issueDate,
+          extension_period_type: periodType,
+          extension_duration_label: periodType === 'until_further_notice' ? 'until further notice' : durationLabel,
+          new_end_date: periodType === 'fixed_period' ? newEndDate : null,
+          renewal_amount:
+            Number.isFinite(parsedRenewalAmount) && parsedRenewalAmount > 0 ? parsedRenewalAmount : null,
+          currency,
+          original_agreement_ref: originalRef.trim(),
+          custom_notes: customNotes.trim() || null,
+          issued_by_id: selectedOfficerId || currentUserId || null,
+          issued_by_name: officerName.trim(),
+          issued_by_designation: officerDesignation.trim(),
+          issued_by_signature_url: officerSignatureUrl,
+          recipient_signature_url:
+            includeRecipientSignature && defaultRecipientSignatureUrl
+              ? defaultRecipientSignatureUrl
+              : null,
+        }
+      )
 
       if (!res.success || !res.extension) {
         const msg = res.error || 'Failed to issue extension letter.'

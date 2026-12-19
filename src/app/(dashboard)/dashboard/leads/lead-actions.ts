@@ -13,11 +13,17 @@ const VALID_LEAD_SOURCES = [
   'phone_call',
   'website',
   'google',
+  'ikman_lk',
   'walk_in',
   'referral',
   'existing_customer',
   'other',
 ] as const
+
+const LEAD_SOURCE_ALIASES: Record<string, string> = {
+  'ikman.lk': 'ikman_lk',
+  ikman: 'ikman_lk',
+}
 
 const VALID_LEAD_PRIORITIES = ['low', 'medium', 'high', 'urgent'] as const
 
@@ -39,6 +45,7 @@ const VALID_CUSTOMER_SOURCES = new Set([
   'whatsapp',
   'website',
   'google',
+  'ikman_lk',
   'referral',
   'walk_in',
   'travel_agent',
@@ -66,9 +73,10 @@ const createLeadSchema = z.object({
   whatsapp: z.unknown().optional(),
   email: z.unknown().optional(),
   source: z.preprocess(
-    (val) => preprocessEnumValue(val) ?? 'whatsapp',
+    (val) => preprocessEnumValue(val, LEAD_SOURCE_ALIASES) ?? 'whatsapp',
     z.enum(VALID_LEAD_SOURCES).default('whatsapp')
   ),
+  source_detail: z.unknown().optional(),
   enquiry_type: z.unknown().optional(),
   interested_vehicle_name: z.unknown().optional(),
   pickup_date: z.unknown().optional(),
@@ -139,6 +147,7 @@ export async function createLeadAction(leadData: Record<string, unknown>): Promi
       estimatedBudget = numeric
     }
 
+    const sourceDetail = data.source === 'other' ? cleanOptionalText(data.source_detail) : null
     const whatsapp = cleanOptionalText(data.whatsapp) || data.mobile
     const insertPayload = {
       prospect_name: data.prospect_name,
@@ -146,6 +155,7 @@ export async function createLeadAction(leadData: Record<string, unknown>): Promi
       whatsapp,
       email,
       source: data.source,
+      source_detail: sourceDetail,
       enquiry_type: cleanOptionalText(data.enquiry_type) || 'rental',
       interested_vehicle_name: cleanOptionalText(data.interested_vehicle_name),
       pickup_date: pickupDate,
@@ -290,6 +300,7 @@ export async function convertLeadToCustomerAction(leadId: string): Promise<LeadA
         whatsapp: lead.whatsapp || lead.mobile,
         email: cleanOptionalText(lead.email),
         source: safeCustomerSource,
+        source_detail: cleanOptionalText(lead.source_detail),
         notes: cleanOptionalText(lead.notes),
         status: 'active',
         created_by: user.id,

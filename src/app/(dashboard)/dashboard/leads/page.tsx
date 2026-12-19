@@ -112,8 +112,11 @@ export default async function LeadsPage({ searchParams }: PageProps) {
             <option value="tiktok">TikTok</option>
             <option value="website">Website</option>
             <option value="google">Google</option>
+            <option value="ikman_lk">ikman.lk</option>
             <option value="walk_in">Walk-in</option>
             <option value="referral">Referral</option>
+            <option value="existing_customer">Existing Customer</option>
+            <option value="other">Other</option>
           </select>
 
           <select

@@ -27,6 +27,12 @@ import { usePdfPreview } from '@/hooks/use-pdf-preview'
 import { generateQuotationPDF } from '@/lib/documents/quotation-pdf'
 import { buildQuotationPreviewPayload, fetchClientCompanySettingsCached } from '@/lib/documents/preview-snapshot-builders'
 import QuickCustomerModal from '../../new/quick-customer-modal'
+import {
+  getFieldValidationClass,
+  scrollAndFocusField,
+  validateRequiredRules,
+} from '@/lib/validations/form-field-validation'
+import { FieldErrorMessage, RequiredMark } from '@/components/shared/required-mark'
 import { ArrowLeft, Save, Plus, Trash2, AlertCircle, FileText, Building2, User, Calculator, ShieldAlert, Eye } from 'lucide-react'
 
 interface Props {
@@ -43,6 +49,7 @@ export default function EditQuotationForm({ quotation, customers, vehicles, init
   const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const pdfPreview = usePdfPreview()
 
   const [formData, setFormData] = useState({
@@ -277,6 +284,40 @@ export default function EditQuotationForm({ quotation, customers, vehicles, init
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    const valRes = validateRequiredRules([
+      {
+        key: 'customer_id',
+        label: 'Customer',
+        valid: Boolean(formData.customer_id?.trim()),
+        message: 'Please select a customer',
+        elementId: 'edit-qt-customer-combobox',
+      },
+      {
+        key: 'rental_start_date',
+        label: 'Rental Start Date',
+        valid: Boolean(formData.rental_start_date?.trim()),
+        elementId: 'edit-qt-start-date',
+      },
+      {
+        key: 'rental_end_date',
+        label: 'Rental End Date',
+        valid:
+          Boolean(formData.rental_end_date?.trim()) &&
+          (!formData.rental_start_date || formData.rental_end_date >= formData.rental_start_date),
+        message: !formData.rental_end_date?.trim()
+          ? 'This field is required'
+          : 'End date cannot be earlier than start date',
+        elementId: 'edit-qt-end-date',
+      },
+    ])
+    if (!valRes.valid) {
+      setFieldErrors(valRes.errors)
+      setError(valRes.summary)
+      toast.error(valRes.summary)
+      scrollAndFocusField(valRes.firstElementId)
+      return
+    }
+    setFieldErrors({})
     const conflictingItem = items.find(
       (it) => it.vehicle_id && availabilityMap[it.vehicle_id] && !availabilityMap[it.vehicle_id].isAvailable
     )
@@ -436,7 +477,7 @@ export default function EditQuotationForm({ quotation, customers, vehicles, init
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-6 shadow-sm">
+      <form noValidate onSubmit={handleSubmit} className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-6 shadow-sm">
         {/* Section 1: Customer */}
         <div className="space-y-4">
           <h3 className="text-xs font-bold uppercase tracking-wider text-amber-500 border-b border-slate-100 dark:border-slate-800 pb-2">
@@ -444,8 +485,11 @@ export default function EditQuotationForm({ quotation, customers, vehicles, init
           </h3>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="sm:col-span-2">
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Select Customer *</label>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                Select Customer <RequiredMark />
+              </label>
               <SearchableCustomerCombobox
+                id="edit-qt-customer-combobox"
                 customers={customersList}
                 value={formData.customer_id}
                 onChange={(cid, custObj) => {
@@ -453,10 +497,13 @@ export default function EditQuotationForm({ quotation, customers, vehicles, init
                     setCustomersList((prev) => [custObj, ...prev])
                   }
                   setFormData((prev) => ({ ...prev, customer_id: cid }))
+                  if (fieldErrors.customer_id) setFieldErrors((p) => ({ ...p, customer_id: '' }))
                 }}
                 onQuickAddClick={() => setIsCustomerModalOpen(true)}
+                hasError={Boolean(fieldErrors.customer_id)}
                 required
               />
+              <FieldErrorMessage message={fieldErrors.customer_id} />
             </div>
           </div>
         </div>
@@ -476,24 +523,44 @@ export default function EditQuotationForm({ quotation, customers, vehicles, init
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Rental Start Date *</label>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                Rental Start Date <RequiredMark />
+              </label>
               <input
+                id="edit-qt-start-date"
                 type="date"
                 required
                 value={formData.rental_start_date}
-                onChange={(e) => handleDateChange('rental_start_date', e.target.value)}
-                className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border border-slate-200 dark:border-slate-700 focus:outline-none"
+                onChange={(e) => {
+                  handleDateChange('rental_start_date', e.target.value)
+                  if (fieldErrors.rental_start_date) setFieldErrors((p) => ({ ...p, rental_start_date: '' }))
+                }}
+                className={getFieldValidationClass(
+                  'w-full p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border focus:outline-none',
+                  Boolean(fieldErrors.rental_start_date)
+                )}
               />
+              <FieldErrorMessage message={fieldErrors.rental_start_date} />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Rental End Date *</label>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                Rental End Date <RequiredMark />
+              </label>
               <input
+                id="edit-qt-end-date"
                 type="date"
                 required
                 value={formData.rental_end_date}
-                onChange={(e) => handleDateChange('rental_end_date', e.target.value)}
-                className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border border-slate-200 dark:border-slate-700 focus:outline-none"
+                onChange={(e) => {
+                  handleDateChange('rental_end_date', e.target.value)
+                  if (fieldErrors.rental_end_date) setFieldErrors((p) => ({ ...p, rental_end_date: '' }))
+                }}
+                className={getFieldValidationClass(
+                  'w-full p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border focus:outline-none',
+                  Boolean(fieldErrors.rental_end_date)
+                )}
               />
+              <FieldErrorMessage message={fieldErrors.rental_end_date} />
             </div>
           </div>
         </div>

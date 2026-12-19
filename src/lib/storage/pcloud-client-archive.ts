@@ -1,21 +1,34 @@
+'use client'
+
+import { toast } from '@/components/ui/app-toast'
 import { logClientPdfDownload } from '@/lib/audit/audit-client'
 
 export type PcloudPdfCategory =
   | 'Invoices'
   | 'Receipts'
   | 'Quotations'
+  | 'Bookings'
   | 'Agreements/User'
   | 'Agreements/Owner'
   | 'Vouchers'
+  | 'Reports'
 
 export type PcloudDocumentPrefix =
   | 'Invoice'
   | 'Receipt'
   | 'Quotation'
+  | 'Booking'
   | 'User-Agreement'
   | 'Owner-Agreement'
   | 'Extension'
   | 'Voucher'
+  | 'Report'
+
+export interface PcloudClientArchiveResult {
+  synced: boolean
+  pcloudPath?: string
+  error?: string
+}
 
 /**
  * Generates deterministic corporate filenames (`TT-Invoice-INV-001.pdf`, `TT-Receipt-RCT-001.pdf`, etc.)
@@ -41,22 +54,27 @@ const CATEGORY_ENTITY_TYPE_MAP: Record<PcloudPdfCategory, string> = {
   Invoices: 'invoice',
   Receipts: 'receipt',
   Quotations: 'quotation',
+  Bookings: 'booking',
   'Agreements/User': 'user_agreement',
   'Agreements/Owner': 'owner_agreement',
   Vouchers: 'expense',
+  Reports: 'report',
 }
 
 function extractRefFromArchiveFilename(filename: string): string {
   return filename
-    .replace(/^TT-(Invoice|Receipt|Quotation|User-Agreement|Owner-Agreement|Extension|Voucher)-/i, '')
+    .replace(
+      /^TT-(Invoice|Receipt|Quotation|Booking|User-Agreement|Owner-Agreement|Extension|Voucher|Report)-/i,
+      ''
+    )
     .replace(/\.pdf$/i, '')
 }
 
 /**
- * Fires a non-blocking background archive request to `/api/storage/pcloud-archive`.
- * Never throws or delays primary UI uploads or downloads.
+ * Fires an automatic archive request to `/api/storage/pcloud-archive` and surfaces explicit
+ * confirmation or error toast feedback when enabled.
  */
-export function archiveBlobToPcloudInBackground({
+export async function archiveBlobToPcloudInBackground({
   blob,
   filename,
   subfolder,
@@ -65,6 +83,7 @@ export function archiveBlobToPcloudInBackground({
   logDownload = false,
   entityId = null,
   referenceCode = null,
+  notifyToast = true,
 }: {
   blob: Blob
   filename: string
@@ -74,8 +93,11 @@ export function archiveBlobToPcloudInBackground({
   logDownload?: boolean
   entityId?: string | null
   referenceCode?: string | null
-}): void {
-  if (typeof window === 'undefined' || !blob || blob.size === 0) return
+  notifyToast?: boolean
+}): Promise<PcloudClientArchiveResult> {
+  if (typeof window === 'undefined' || !blob || blob.size === 0) {
+    return { synced: false, error: 'Archive file is empty.' }
+  }
 
   if (logDownload && contentType === 'application/pdf') {
     logClientPdfDownload({
@@ -93,16 +115,43 @@ export function archiveBlobToPcloudInBackground({
   if (subfolder) fd.append('subfolder', subfolder)
   if (category) fd.append('category', category)
 
-  void fetch('/api/storage/pcloud-archive', {
-    method: 'POST',
-    body: fd,
-  }).catch(() => {
-    // Non-blocking cloud mirror; ignore offline/unconfigured failures
-  })
+  try {
+    const response = await fetch('/api/storage/pcloud-archive', {
+      method: 'POST',
+      body: fd,
+    })
+
+    const data = (await response.json().catch(() => null)) as {
+      success?: boolean
+      synced?: boolean
+      path?: string
+      error?: string
+    } | null
+
+    if (response.ok && (data?.synced || data?.success)) {
+      const pcloudPath = data?.path || (category ? `/Thennakoon_Tours_System/${category}/${filename}` : filename)
+      if (notifyToast) {
+        toast.success(`Saved to pCloud ✓ (${category || 'Archive'})`)
+      }
+      return { synced: true, pcloudPath }
+    }
+
+    const errMsg = data?.error || `pCloud archive failed (${response.status})`
+    if (notifyToast) {
+      toast.error(`pCloud archive failed for ${filename}: ${errMsg}`)
+    }
+    return { synced: false, error: errMsg }
+  } catch (err: unknown) {
+    const errMsg = err instanceof Error ? err.message : 'Network error archiving to pCloud'
+    if (notifyToast) {
+      toast.error(`pCloud archive failed for ${filename}: ${errMsg}`)
+    }
+    return { synced: false, error: errMsg }
+  }
 }
 
 /**
- * Extracts a PDF Blob from a jsPDF instance and archives it cleanly in background.
+ * Extracts a PDF Blob from a jsPDF instance and archives it to pCloud with toast confirmation.
  */
 export function archiveJsPdfInBackground(
   pdfDoc: { output: (type: 'blob') => Blob },
@@ -112,15 +161,16 @@ export function archiveJsPdfInBackground(
     logDownload?: boolean
     entityId?: string | null
     referenceCode?: string | null
+    notifyToast?: boolean
   }
-): void {
+): Promise<PcloudClientArchiveResult> {
   try {
     const rawBlob = pdfDoc.output('blob')
     const pdfBlob =
       rawBlob.type === 'application/pdf'
         ? rawBlob
         : new Blob([rawBlob], { type: 'application/pdf' })
-    archiveBlobToPcloudInBackground({
+    return archiveBlobToPcloudInBackground({
       blob: pdfBlob,
       filename: options.filename.endsWith('.pdf') ? options.filename : `${options.filename}.pdf`,
       category: options.category,
@@ -128,8 +178,13 @@ export function archiveJsPdfInBackground(
       logDownload: options.logDownload,
       entityId: options.entityId,
       referenceCode: options.referenceCode,
+      notifyToast: options.notifyToast ?? true,
     })
-  } catch {
-    // Never interrupt local PDF download if blob extraction fails
+  } catch (err: unknown) {
+    const errMsg = err instanceof Error ? err.message : 'Could not extract PDF for pCloud archive.'
+    if (options.notifyToast !== false) {
+      toast.error(errMsg)
+    }
+    return Promise.resolve({ synced: false, error: errMsg })
   }
 }

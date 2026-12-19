@@ -11,6 +11,8 @@ const PDF_CATEGORIES = new Map<string, string>([
   ['receipt', 'Receipts'],
   ['quotations', 'Quotations'],
   ['quotation', 'Quotations'],
+  ['bookings', 'Bookings'],
+  ['booking', 'Bookings'],
   ['agreements/user', 'Agreements/User'],
   ['user-agreement', 'Agreements/User'],
   ['user_agreement', 'Agreements/User'],
@@ -21,6 +23,8 @@ const PDF_CATEGORIES = new Map<string, string>([
   ['voucher', 'Vouchers'],
   ['owner_vouchers', 'Vouchers'],
   ['owner-vouchers', 'Vouchers'],
+  ['reports', 'Reports'],
+  ['report', 'Reports'],
 ])
 
 function resolveTargetSubfolder(subfolder?: string | null, category?: string | null): string {

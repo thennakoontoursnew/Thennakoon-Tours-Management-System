@@ -2,6 +2,7 @@ import { jsonErr, jsonOk, parseJsonBody, requireAuthenticatedUser } from '@/lib/
 import {
   createAgreementFromBooking,
   createOwnerAgreementAction,
+  updateOwnerAgreementStatusAction,
 } from '@/app/(dashboard)/dashboard/agreements/agreement-actions'
 import {
   createOrUpdateUserAgreementDraft,
@@ -75,5 +76,31 @@ export async function POST(request: Request) {
     return jsonErr(`Unsupported agreement action "${action}".`, 400)
   } catch (err: unknown) {
     return jsonErr(err instanceof Error ? err.message : 'Unexpected server error handling agreement.', 500)
+  }
+}
+
+export async function PATCH(request: Request) {
+  try {
+    const auth = await requireAuthenticatedUser({ allowedRoles: AGREEMENT_ROLES })
+    if (!auth.ok) return auth.response
+
+    const parsedBody = await parseJsonBody(request)
+    if (!parsedBody.ok) return parsedBody.response
+
+    const body = parsedBody.body
+    const id = typeof body.id === 'string' ? body.id.trim() : ''
+    const status = typeof body.status === 'string' ? body.status.trim() : ''
+
+    if (!id || !status) {
+      return jsonErr('Agreement ID and status are required.', 400)
+    }
+
+    const res = await updateOwnerAgreementStatusAction(id, status)
+    if (!res.success) {
+      return jsonErr(res.error || 'Failed to update owner agreement status.', 400)
+    }
+    return jsonOk({ id, status })
+  } catch (err: unknown) {
+    return jsonErr(err instanceof Error ? err.message : 'Unexpected agreement status update error.', 500)
   }
 }

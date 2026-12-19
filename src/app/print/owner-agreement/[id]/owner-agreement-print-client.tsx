@@ -8,6 +8,10 @@ import {
 } from '@/components/agreements/owner-agreement-document'
 import { buildLegalPrintPageCss } from '@/lib/agreements/legal-document-viewer'
 import { toast } from '@/components/ui/app-toast'
+import {
+  archiveJsPdfInBackground,
+  buildPcloudPdfFilename,
+} from '@/lib/storage/pcloud-client-archive'
 
 export function OwnerAgreementPrintClient({
   agreement,
@@ -42,6 +46,17 @@ export function OwnerAgreementPrintClient({
         companySettings
       )
       doc.save(`${agreement?.agreement_number || 'Owner'}-Owner-Agreement.pdf`)
+      archiveJsPdfInBackground(doc, {
+        filename: buildPcloudPdfFilename(
+          'Owner-Agreement',
+          agreement?.agreement_number,
+          agreement?.id
+        ),
+        category: 'Agreements/Owner',
+        logDownload: true,
+        entityId: agreement?.id ? String(agreement.id) : undefined,
+        referenceCode: agreement?.agreement_number || null,
+      })
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Failed to generate Owner Agreement PDF.')
     } finally {

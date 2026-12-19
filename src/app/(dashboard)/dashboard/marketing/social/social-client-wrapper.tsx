@@ -24,6 +24,10 @@ import {
   upsertMonthlySocialMetricsAction,
   MonthlySocialMetricRowInput,
 } from '../marketing-actions'
+import {
+  archiveJsPdfInBackground,
+  buildPcloudPdfFilename,
+} from '@/lib/storage/pcloud-client-archive'
 
 const PLATFORMS = ['Facebook', 'Instagram', 'TikTok', 'YouTube', 'LinkedIn'] as const
 type SocialPlatform = (typeof PLATFORMS)[number]
@@ -314,6 +318,16 @@ export function SocialClientWrapper({
     doc.text(planSplit, 14, notesY)
 
     doc.save(`Social-Media-Report-${selectedMonth}.pdf`)
+    archiveJsPdfInBackground(doc, {
+      filename: buildPcloudPdfFilename(
+        'Report',
+        `Social-Media-${selectedMonth}`,
+        selectedMonth
+      ),
+      category: 'Reports',
+      logDownload: true,
+      referenceCode: `SM-${selectedMonth}`,
+    })
   }
 
   const handlePrint = () => {

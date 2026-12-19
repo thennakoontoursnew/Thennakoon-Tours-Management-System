@@ -26,6 +26,12 @@ import { usePdfPreview } from '@/hooks/use-pdf-preview'
 import { generateQuotationPDF } from '@/lib/documents/quotation-pdf'
 import { buildQuotationPreviewPayload, fetchClientCompanySettingsCached } from '@/lib/documents/preview-snapshot-builders'
 import QuickCustomerModal from './quick-customer-modal'
+import {
+  getFieldValidationClass,
+  scrollAndFocusField,
+  validateRequiredRules,
+} from '@/lib/validations/form-field-validation'
+import { FieldErrorMessage, RequiredMark } from '@/components/shared/required-mark'
 import { toast } from '@/components/ui/app-toast'
 import {
   ArrowLeft,
@@ -308,20 +314,69 @@ export default function NewQuotationForm({ customers: initialCustomers, vehicles
   const calculatedTax = (calculatedTaxable * Number(formData.tax_rate || 0)) / 100
   const calculatedGrandTotal = calculatedTaxable + calculatedTax + Number(formData.refundable_deposit || 0)
 
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
+
   const handleCustomerCreated = (newCust: any) => {
     setCustomersList((prev) => [newCust, ...prev])
     setFormData((prev) => ({ ...prev, customer_id: newCust.id }))
+    if (fieldErrors.customer_id) setFieldErrors((p) => ({ ...p, customer_id: '' }))
+  }
+
+  const validateQuotationForm = () => {
+    const res = validateRequiredRules([
+      {
+        key: 'customer_id',
+        label: 'Customer',
+        valid: Boolean(formData.customer_id?.trim()),
+        message: 'Please select or add a customer',
+        elementId: 'qt-customer-combobox',
+      },
+      {
+        key: 'quotation_date',
+        label: 'Quotation Date',
+        valid: Boolean(formData.quotation_date?.trim()),
+        elementId: 'qt-quotation-date',
+      },
+      {
+        key: 'rental_start_date',
+        label: 'Rental Start Date',
+        valid: Boolean(formData.rental_start_date?.trim()),
+        elementId: 'qt-rental-start-date',
+      },
+      {
+        key: 'rental_end_date',
+        label: 'Rental End Date',
+        valid:
+          Boolean(formData.rental_end_date?.trim()) &&
+          (!formData.rental_start_date || formData.rental_end_date >= formData.rental_start_date),
+        message: !formData.rental_end_date?.trim()
+          ? 'This field is required'
+          : 'End date cannot be earlier than start date',
+        elementId: 'qt-rental-end-date',
+      },
+      {
+        key: 'items',
+        label: 'At least one quotation line item',
+        valid: items.length > 0 && items.every((it) => Boolean(it.description?.trim())),
+        message: 'Each vehicle/service row requires a description',
+        elementId: 'qt-vehicle-items-section',
+      },
+    ])
+    if (!res.valid) {
+      setFieldErrors(res.errors)
+      setError(res.summary)
+      toast.error(res.summary)
+      scrollAndFocusField(res.firstElementId)
+      return false
+    }
+    setFieldErrors({})
+    return true
   }
 
   const handleSubmit = async (e: React.FormEvent, type: 'draft' | 'preview') => {
     e.preventDefault()
     if (loading) return
-    if (!formData.customer_id) {
-      const msg = 'Please select or add a customer.'
-      setError(msg)
-      toast.error(msg)
-      return
-    }
+    if (!validateQuotationForm()) return
     const conflictingItem = items.find(
       (it) => it.vehicle_id && availabilityMap[it.vehicle_id] && !availabilityMap[it.vehicle_id].isAvailable
     )
@@ -490,7 +545,7 @@ export default function NewQuotationForm({ customers: initialCustomers, vehicles
         </div>
       )}
 
-      <form className="space-y-6">
+      <form noValidate className="space-y-6">
         {/* SECTION 1: Customer Information */}
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-4 shadow-xs">
           <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
@@ -510,8 +565,11 @@ export default function NewQuotationForm({ customers: initialCustomers, vehicles
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="sm:col-span-2">
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Select Customer *</label>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                Select Customer <RequiredMark />
+              </label>
               <SearchableCustomerCombobox
+                id="qt-customer-combobox"
                 customers={customersList}
                 value={formData.customer_id}
                 onChange={(cid, custObj) => {
@@ -519,10 +577,13 @@ export default function NewQuotationForm({ customers: initialCustomers, vehicles
                     setCustomersList((prev) => [custObj, ...prev])
                   }
                   setFormData((prev) => ({ ...prev, customer_id: cid }))
+                  if (fieldErrors.customer_id) setFieldErrors((p) => ({ ...p, customer_id: '' }))
                 }}
                 onQuickAddClick={() => setIsCustomerModalOpen(true)}
+                hasError={Boolean(fieldErrors.customer_id)}
                 required
               />
+              <FieldErrorMessage message={fieldErrors.customer_id} />
             </div>
 
             {selectedCustomer && (
@@ -555,34 +616,64 @@ export default function NewQuotationForm({ customers: initialCustomers, vehicles
 
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
             <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Quotation Date *</label>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                Quotation Date <RequiredMark />
+              </label>
               <input
+                id="qt-quotation-date"
                 type="date"
                 required
                 value={formData.quotation_date}
-                onChange={(e) => setFormData({ ...formData, quotation_date: e.target.value })}
-                className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl text-xs border border-slate-200 dark:border-slate-700 focus:outline-none"
+                onChange={(e) => {
+                  setFormData({ ...formData, quotation_date: e.target.value })
+                  if (fieldErrors.quotation_date) setFieldErrors((p) => ({ ...p, quotation_date: '' }))
+                }}
+                className={getFieldValidationClass(
+                  'w-full p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl text-xs border focus:outline-none',
+                  Boolean(fieldErrors.quotation_date)
+                )}
               />
+              <FieldErrorMessage message={fieldErrors.quotation_date} />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Rental Start Date *</label>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                Rental Start Date <RequiredMark />
+              </label>
               <input
+                id="qt-rental-start-date"
                 type="date"
                 required
                 value={formData.rental_start_date}
-                onChange={(e) => handleDateChange('rental_start_date', e.target.value)}
-                className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl text-xs border border-slate-200 dark:border-slate-700 focus:outline-none"
+                onChange={(e) => {
+                  handleDateChange('rental_start_date', e.target.value)
+                  if (fieldErrors.rental_start_date) setFieldErrors((p) => ({ ...p, rental_start_date: '' }))
+                }}
+                className={getFieldValidationClass(
+                  'w-full p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl text-xs border focus:outline-none',
+                  Boolean(fieldErrors.rental_start_date)
+                )}
               />
+              <FieldErrorMessage message={fieldErrors.rental_start_date} />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Rental End Date *</label>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                Rental End Date <RequiredMark />
+              </label>
               <input
+                id="qt-rental-end-date"
                 type="date"
                 required
                 value={formData.rental_end_date}
-                onChange={(e) => handleDateChange('rental_end_date', e.target.value)}
-                className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl text-xs border border-slate-200 dark:border-slate-700 focus:outline-none"
+                onChange={(e) => {
+                  handleDateChange('rental_end_date', e.target.value)
+                  if (fieldErrors.rental_end_date) setFieldErrors((p) => ({ ...p, rental_end_date: '' }))
+                }}
+                className={getFieldValidationClass(
+                  'w-full p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl text-xs border focus:outline-none',
+                  Boolean(fieldErrors.rental_end_date)
+                )}
               />
+              <FieldErrorMessage message={fieldErrors.rental_end_date} />
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Destination / Route</label>
@@ -598,7 +689,7 @@ export default function NewQuotationForm({ customers: initialCustomers, vehicles
         </div>
 
         {/* SECTION 3: Vehicle and Pricing */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-4 shadow-xs">
+        <div id="qt-vehicle-items-section" className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-4 shadow-xs">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
             <div className="flex flex-wrap items-center gap-3">
               <h3 className="text-xs font-bold uppercase tracking-wider text-amber-500 flex items-center gap-1.5">

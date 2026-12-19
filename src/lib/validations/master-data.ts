@@ -78,7 +78,9 @@ export const customerSchema = z.object({
       const cleaned = emptyToNull(val)
       if (typeof cleaned !== 'string') return cleaned
       const lower = cleaned.toLowerCase()
-      return lower === 'phone_call' ? 'other' : lower
+      if (lower === 'phone_call') return 'other'
+      if (lower === 'ikman.lk' || lower === 'ikman') return 'ikman_lk'
+      return lower
     },
     z
       .enum([
@@ -89,6 +91,7 @@ export const customerSchema = z.object({
         'whatsapp',
         'website',
         'google',
+        'ikman_lk',
         'referral',
         'walk_in',
         'travel_agent',
@@ -99,6 +102,7 @@ export const customerSchema = z.object({
       .optional()
       .nullable()
   ),
+  source_detail: z.preprocess(emptyToNull, z.string().optional().nullable()),
   preferred_vehicle_id: optionalUuidField('Preferred Vehicle'),
   notes: z.preprocess(emptyToNull, z.string().optional().nullable()),
   signature_url: z.preprocess(emptyToNull, z.string().optional().nullable()),

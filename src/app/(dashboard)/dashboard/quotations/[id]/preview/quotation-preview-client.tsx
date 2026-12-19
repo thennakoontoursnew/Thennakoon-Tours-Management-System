@@ -123,7 +123,11 @@ export function QuotationPreviewClient({ quotationId }: { quotationId: string })
             referenceCode: bundle.quotation.quotation_number || filename,
           })
         )
-        .catch(() => {})
+        .catch((err: unknown) => {
+          toast.error(
+            err instanceof Error ? err.message : 'Failed to prepare quotation PDF for pCloud archive.'
+          )
+        })
     } else {
       const pdfDoc = await generateQuotationPDF(bundle.quotation, bundle.companySettings)
       pdfDoc.save(filename)

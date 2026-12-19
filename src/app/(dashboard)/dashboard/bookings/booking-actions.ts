@@ -84,11 +84,15 @@ export async function createBooking(values: BookingInput) {
 
     if (bError || !booking) return { success: false, error: bError?.message || 'Failed to create booking.' }
 
-    // Insert booking vehicles
-    const vRows = processedVehicles.map((v) => ({
-      booking_id: booking.id,
-      ...sanitizePayload(v),
-    }))
+    // Insert booking vehicles (strip optional id so Postgres DEFAULT gen_random_uuid() always applies)
+    const vRows = processedVehicles.map((vehicleItem) => {
+      const cleaned = sanitizePayload(vehicleItem)
+      delete (cleaned as Record<string, unknown>).id
+      return {
+        booking_id: booking.id,
+        ...cleaned,
+      }
+    })
 
     const { error: vError } = await supabase.from('booking_vehicles').insert(vRows)
     if (vError) {

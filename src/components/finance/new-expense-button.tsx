@@ -5,14 +5,14 @@ import { useRouter } from 'next/navigation'
 import { ReceiptText } from 'lucide-react'
 import { NewExpenseModal } from './new-expense-modal'
 import { toast } from '@/components/ui/app-toast'
-import { createExpenseAction } from '@/app/(dashboard)/dashboard/invoices/finance-actions'
+import { apiRequestJson } from '@/lib/api/client-fetch'
 
 export function NewExpenseButton() {
   const router = useRouter()
   const [isOpen, setIsOpen] = useState(false)
 
   const handleSubmit = async (expenseData: Record<string, unknown>) => {
-    const res = await createExpenseAction(expenseData)
+    const res = await apiRequestJson('/api/expenses', 'POST', expenseData)
     if (!res?.success) {
       return res
     }

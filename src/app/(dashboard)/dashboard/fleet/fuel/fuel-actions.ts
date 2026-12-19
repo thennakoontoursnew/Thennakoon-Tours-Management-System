@@ -132,11 +132,12 @@ function normalizeFuelType(rawFuel: unknown): { ok: true; value: string } | { ok
 // CREATE FUEL LOG
 // =============================================
 export async function createFuelLogAction(data: FuelLogPayload) {
-  const supabase = await createClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
-  if (!user) return { error: 'Unauthorized' }
+  try {
+    const supabase = await createClient()
+    const {
+      data: { user },
+    } = await supabase.auth.getUser()
+    if (!user) return { success: false, error: 'Unauthorized' }
 
   const fuelNorm = normalizeFuelType(data.fuel_type)
   if (!fuelNorm.ok) return { error: fuelNorm.error }
@@ -240,23 +241,31 @@ export async function createFuelLogAction(data: FuelLogPayload) {
     },
   })
 
-  revalidatePath('/dashboard/fleet/fuel')
-  revalidatePath('/dashboard/expenses')
-  revalidatePath('/dashboard/analytics')
-  revalidatePath('/dashboard/audit-logs')
-  if (data.vehicle_id) revalidatePath(`/dashboard/vehicles/${data.vehicle_id}`)
-  return { success: true, log }
+    try {
+      revalidatePath('/dashboard/fleet/fuel')
+      revalidatePath('/dashboard/expenses')
+      revalidatePath('/dashboard/analytics')
+      revalidatePath('/dashboard/audit-logs')
+      if (data.vehicle_id) revalidatePath(`/dashboard/vehicles/${data.vehicle_id}`)
+    } catch {
+      // non-fatal revalidate warning
+    }
+    return { success: true, log }
+  } catch (err: unknown) {
+    return { success: false, error: err instanceof Error ? err.message : 'Failed to create fuel log.' }
+  }
 }
 
 // =============================================
 // UPDATE FUEL LOG
 // =============================================
 export async function updateFuelLogAction(id: string, data: FuelLogPayload) {
-  const supabase = await createClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
-  if (!user) return { error: 'Unauthorized' }
+  try {
+    const supabase = await createClient()
+    const {
+      data: { user },
+    } = await supabase.auth.getUser()
+    if (!user) return { success: false, error: 'Unauthorized' }
 
   const fuelNorm = normalizeFuelType(data.fuel_type)
   if (!fuelNorm.ok) return { error: fuelNorm.error }
@@ -351,50 +360,65 @@ export async function updateFuelLogAction(id: string, data: FuelLogPayload) {
     newValues: fuelDiff.newValues,
   })
 
-  revalidatePath('/dashboard/fleet/fuel')
-  revalidatePath('/dashboard/expenses')
-  revalidatePath('/dashboard/analytics')
-  revalidatePath('/dashboard/audit-logs')
-  if (data.vehicle_id) revalidatePath(`/dashboard/vehicles/${data.vehicle_id}`)
-  return { success: true }
+    try {
+      revalidatePath('/dashboard/fleet/fuel')
+      revalidatePath('/dashboard/expenses')
+      revalidatePath('/dashboard/analytics')
+      revalidatePath('/dashboard/audit-logs')
+      if (data.vehicle_id) revalidatePath(`/dashboard/vehicles/${data.vehicle_id}`)
+    } catch {
+      // non-fatal revalidate warning
+    }
+    return { success: true }
+  } catch (err: unknown) {
+    return { success: false, error: err instanceof Error ? err.message : 'Failed to update fuel log.' }
+  }
 }
 
 // =============================================
 // DELETE FUEL LOG (WITH CLEANUP)
 // =============================================
 export async function deleteFuelLogAction(id: string) {
-  const supabase = await createClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
-  if (!user) return { error: 'Unauthorized' }
+  try {
+    const supabase = await createClient()
+    const {
+      data: { user },
+    } = await supabase.auth.getUser()
+    if (!user) return { success: false, error: 'Unauthorized' }
 
-  const { data: log } = await supabase.from('fuel_logs').select('expense_id, vehicle_id, liters, total_cost, log_date').eq('id', id).single()
+    const { data: log } = await supabase.from('fuel_logs').select('expense_id, vehicle_id, liters, total_cost, log_date').eq('id', id).single()
 
-  if (log?.expense_id) {
-    try {
-      await supabase.from('expenses').delete().eq('id', log.expense_id)
-    } catch {
-      // non-fatal cleanup
+    if (log?.expense_id) {
+      try {
+        await supabase.from('expenses').delete().eq('id', log.expense_id)
+      } catch {
+        // non-fatal cleanup
+      }
     }
+
+    const { error } = await supabase.from('fuel_logs').delete().eq('id', id)
+    if (error) return { success: false, error: error.message }
+
+    await recordAuditEvent(supabase, {
+      action: 'DELETE_FUEL_LOG',
+      entityType: 'fuel',
+      entityId: id,
+      referenceCode: id.slice(0, 8).toUpperCase(),
+      description: `Deleted fuel log (${log?.liters || 0}L, LKR ${Number(log?.total_cost || 0).toLocaleString()})`,
+      oldValues: (log as Record<string, unknown> | null) || null,
+    })
+
+    try {
+      revalidatePath('/dashboard/fleet/fuel')
+      revalidatePath('/dashboard/expenses')
+      revalidatePath('/dashboard/analytics')
+      revalidatePath('/dashboard/audit-logs')
+      if (log?.vehicle_id) revalidatePath(`/dashboard/vehicles/${log.vehicle_id}`)
+    } catch {
+      // non-fatal revalidate warning
+    }
+    return { success: true }
+  } catch (err: unknown) {
+    return { success: false, error: err instanceof Error ? err.message : 'Failed to delete fuel log.' }
   }
-
-  const { error } = await supabase.from('fuel_logs').delete().eq('id', id)
-  if (error) return { error: error.message }
-
-  await recordAuditEvent(supabase, {
-    action: 'DELETE_FUEL_LOG',
-    entityType: 'fuel',
-    entityId: id,
-    referenceCode: id.slice(0, 8).toUpperCase(),
-    description: `Deleted fuel log (${log?.liters || 0}L, LKR ${Number(log?.total_cost || 0).toLocaleString()})`,
-    oldValues: (log as Record<string, unknown> | null) || null,
-  })
-
-  revalidatePath('/dashboard/fleet/fuel')
-  revalidatePath('/dashboard/expenses')
-  revalidatePath('/dashboard/analytics')
-  revalidatePath('/dashboard/audit-logs')
-  if (log?.vehicle_id) revalidatePath(`/dashboard/vehicles/${log.vehicle_id}`)
-  return { success: true }
 }

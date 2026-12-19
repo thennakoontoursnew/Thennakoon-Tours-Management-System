@@ -10,6 +10,7 @@ import {
   buildPcloudPdfFilename,
 } from '@/lib/storage/pcloud-client-archive'
 import { ArrowLeft, Download, Loader2, AlertTriangle, FileCheck } from 'lucide-react'
+import { toast } from '@/components/ui/app-toast'
 
 interface PageProps {
   params: Promise<{ id: string }>
@@ -148,7 +149,11 @@ export default function ExpenseVoucherPreviewPage({ params }: PageProps) {
           referenceCode: String(cleanDocNum),
         })
       )
-      .catch(() => {})
+      .catch((err: unknown) => {
+        toast.error(
+          err instanceof Error ? err.message : 'Failed to prepare voucher PDF for pCloud archive.'
+        )
+      })
   }
 
   if (loading) {

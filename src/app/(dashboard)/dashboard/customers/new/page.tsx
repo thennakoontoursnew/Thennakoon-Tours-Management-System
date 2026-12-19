@@ -7,12 +7,19 @@ import { ArrowLeft, Save, AlertCircle } from 'lucide-react'
 import { SignatureUploadField } from '@/components/ui/signature-upload-field'
 import { BankDetailsFields } from '@/components/crm/bank-details-fields'
 import { apiRequestJson } from '@/lib/api/client-fetch'
+import {
+  getFieldValidationClass,
+  scrollAndFocusField,
+  validateRequiredRules,
+} from '@/lib/validations/form-field-validation'
+import { FieldErrorMessage, RequiredMark } from '@/components/shared/required-mark'
 import { toast } from '@/components/ui/app-toast'
 
 export default function NewCustomerPage() {
   const router = useRouter()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
 
   const [formData, setFormData] = useState({
     customer_type: 'individual',
@@ -33,6 +40,7 @@ export default function NewCustomerPage() {
     driving_license_number: '',
     driving_license_expiry: '',
     source: 'walk_in',
+    source_detail: '',
     signature_url: '',
     bank_name: '',
     bank_branch: '',
@@ -45,16 +53,59 @@ export default function NewCustomerPage() {
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
     const { name, value } = e.target
-    setFormData((prev) => ({ ...prev, [name]: value }))
+    setFormData((prev) => ({
+      ...prev,
+      [name]: value,
+      ...(name === 'source' && value !== 'other' ? { source_detail: '' } : {}),
+    }))
+    if (fieldErrors[name]) setFieldErrors((p) => ({ ...p, [name]: '' }))
+    if (name === 'source' && value !== 'other' && fieldErrors.source_detail) {
+      setFieldErrors((p) => ({ ...p, source_detail: '' }))
+    }
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    setLoading(true)
+    if (loading) return
     setError(null)
+
+    const valRes = validateRequiredRules([
+      {
+        key: 'full_name',
+        label: 'Full Name',
+        valid: Boolean(formData.full_name.trim().length >= 2),
+        message: formData.full_name.trim() ? 'Must be at least 2 characters' : 'This field is required',
+        elementId: 'cust-full-name',
+      },
+      {
+        key: 'mobile',
+        label: 'Mobile Phone',
+        valid: Boolean(formData.mobile.trim().length >= 8),
+        message: formData.mobile.trim() ? 'Enter a valid phone number' : 'This field is required',
+        elementId: 'cust-mobile',
+      },
+      {
+        key: 'source_detail',
+        label: 'Custom Lead Source',
+        valid: formData.source !== 'other' || Boolean(formData.source_detail.trim()),
+        message: 'Please specify custom lead source',
+        elementId: 'cust-source-detail',
+      },
+    ])
+
+    if (!valRes.valid) {
+      setFieldErrors(valRes.errors)
+      setError(valRes.summary)
+      toast.error(valRes.summary)
+      scrollAndFocusField(valRes.firstElementId)
+      return
+    }
+    setFieldErrors({})
+    setLoading(true)
 
     const res = await apiRequestJson<{ customerId?: string; data?: { id?: string } }>('/api/customers', 'POST', {
       ...formData,
+      source_detail: formData.source === 'other' ? formData.source_detail.trim() || null : null,
     })
     if (!res.success) {
       const msg = res.error || 'Failed to create customer.'
@@ -94,7 +145,7 @@ export default function NewCustomerPage() {
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-6">
+      <form noValidate onSubmit={handleSubmit} className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-6">
         {/* Section 1: Customer Type & General Info */}
         <div className="space-y-4">
           <h3 className="text-xs font-bold uppercase tracking-wider text-amber-500 border-b border-slate-100 dark:border-slate-800 pb-2">
@@ -102,7 +153,9 @@ export default function NewCustomerPage() {
           </h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Customer Type *</label>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                Customer Type <RequiredMark />
+              </label>
               <select
                 name="customer_type"
                 value={formData.customer_type}
@@ -114,16 +167,23 @@ export default function NewCustomerPage() {
               </select>
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Full Name *</label>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                Full Name <RequiredMark />
+              </label>
               <input
+                id="cust-full-name"
                 type="text"
                 name="full_name"
                 required
                 value={formData.full_name}
                 onChange={handleChange}
                 placeholder="e.g. Rashanthi Perera"
-                className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border border-slate-200 dark:border-slate-700 focus:outline-none"
+                className={getFieldValidationClass(
+                  'w-full p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border focus:outline-none',
+                  Boolean(fieldErrors.full_name)
+                )}
               />
+              <FieldErrorMessage message={fieldErrors.full_name} />
             </div>
           </div>
 
@@ -149,16 +209,23 @@ export default function NewCustomerPage() {
           </h3>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Mobile Phone *</label>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                Mobile Phone <RequiredMark />
+              </label>
               <input
+                id="cust-mobile"
                 type="text"
                 name="mobile"
                 required
                 value={formData.mobile}
                 onChange={handleChange}
                 placeholder="+94 77 123 4567"
-                className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border border-slate-200 dark:border-slate-700 focus:outline-none"
+                className={getFieldValidationClass(
+                  'w-full p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border focus:outline-none',
+                  Boolean(fieldErrors.mobile)
+                )}
               />
+              <FieldErrorMessage message={fieldErrors.mobile} />
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">WhatsApp</label>
@@ -262,6 +329,7 @@ export default function NewCustomerPage() {
                 <option value="facebook">Facebook</option>
                 <option value="instagram">Instagram</option>
                 <option value="google">Google Search</option>
+                <option value="ikman_lk">ikman.lk</option>
                 <option value="referral">Referral</option>
                 <option value="travel_agent">Travel Agent</option>
                 <option value="hotel">Hotel Desk</option>
@@ -270,6 +338,26 @@ export default function NewCustomerPage() {
               </select>
             </div>
           </div>
+          {formData.source === 'other' && (
+            <div>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                Custom Lead Source <RequiredMark />
+              </label>
+              <input
+                id="cust-source-detail"
+                type="text"
+                name="source_detail"
+                value={formData.source_detail}
+                onChange={handleChange}
+                placeholder="Specify Lead Source (e.g., Partner Hotel, Brochure, LinkedIn)"
+                className={getFieldValidationClass(
+                  'w-full p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border focus:outline-none',
+                  Boolean(fieldErrors.source_detail)
+                )}
+              />
+              <FieldErrorMessage message={fieldErrors.source_detail} />
+            </div>
+          )}
         </div>
 
         {/* Section 4: Saved E-Signature */}

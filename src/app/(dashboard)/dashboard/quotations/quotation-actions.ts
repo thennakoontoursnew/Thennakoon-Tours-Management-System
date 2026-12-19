@@ -6,15 +6,17 @@ import { formatZodIssueError, quotationSchema } from '@/lib/validations/sales-do
 import { getErrorMessage } from '@/lib/validations/zod-helpers'
 import { normalizeNewlines } from '@/lib/utils/formatters'
 import { calculateRentalDuration, getBillableUnitsForRateType, type RentalRateType } from '@/lib/utils/rental-duration'
+import { resyncDocumentCounterSafe } from '@/lib/utils/document-numbering'
 import { validateVehiclesAvailabilityForDateRange } from '@/lib/fleet/vehicle-availability-server'
 import { computeFieldDiff, recordAuditEvent } from '@/lib/audit/audit-service'
 import { z } from 'zod'
 
 type QuotationInput = z.infer<typeof quotationSchema>
 
-function sanitizePayload(obj: Record<string, unknown>) {
+function sanitizePayload(obj: Record<string, unknown>, options?: { omitId?: boolean }) {
   const clean: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(obj)) {
+    if (options?.omitId && key === 'id') continue
     if (value === undefined || value === '') {
       clean[key] = null
     } else if (typeof value === 'string') {
@@ -77,31 +79,9 @@ export async function createQuotation(values: QuotationInput) {
     const taxAmount = (taxableAmount * Number(headerData.tax_rate || 0)) / 100
     const grandTotal = taxableAmount + taxAmount + Number(headerData.refundable_deposit || 0)
 
-    const year = new Date().getFullYear()
-    const prefix = `QT-${year}-`
-    const { data: qtRows } = await supabase
-      .from('quotations')
-      .select('quotation_number')
-      .ilike('quotation_number', `${prefix}%`)
-      .order('quotation_number', { ascending: false })
-      .limit(10)
-
-    let nextSeq = 1
-    for (const row of qtRows || []) {
-      const m = String(row.quotation_number || '').match(/^QT-\d{4}-(\d+)$/i)
-      if (m) {
-        const parsedSeq = parseInt(m[1], 10)
-        if (Number.isFinite(parsedSeq) && parsedSeq >= nextSeq) {
-          nextSeq = parsedSeq + 1
-        }
-      }
-    }
-    const quotationNumber = `${prefix}${String(nextSeq).padStart(6, '0')}`
-
-    const sanitizedHeader = sanitizePayload(headerData)
+    const sanitizedHeader = sanitizePayload(headerData, { omitId: true })
     const payload = {
       ...sanitizedHeader,
-      quotation_number: quotationNumber,
       subtotal,
       discount_amount: discountAmount,
       tax_amount: taxAmount,
@@ -123,24 +103,11 @@ export async function createQuotation(values: QuotationInput) {
       terms_and_conditions_snapshot: normalizeNewlines(headerData.terms_and_conditions_snapshot),
     }
 
-    let { data: quotation, error: insertError } = await supabase
+    const { data: quotation, error: insertError } = await supabase
       .from('quotations')
       .insert(payload)
       .select()
       .single()
-
-    if (insertError && insertError.code === '23505') {
-      const retry = await supabase
-        .from('quotations')
-        .insert({
-          ...payload,
-          quotation_number: `${prefix}${String(Date.now()).slice(-6)}`,
-        })
-        .select()
-        .single()
-      quotation = retry.data
-      insertError = retry.error
-    }
 
     if (insertError || !quotation) {
       return { success: false, error: insertError?.message || 'Failed to create quotation record.' }
@@ -148,12 +115,13 @@ export async function createQuotation(values: QuotationInput) {
 
     const itemRows = processedItems.map((it) => ({
       quotation_id: quotation.id,
-      ...sanitizePayload(it),
+      ...sanitizePayload(it, { omitId: true }),
     }))
 
     const { error: itemsError } = await supabase.from('quotation_items').insert(itemRows)
     if (itemsError) {
       await supabase.from('quotations').delete().eq('id', quotation.id)
+      await resyncDocumentCounterSafe(supabase, 'quotation')
       return { success: false, error: `Failed to insert quotation line items: ${itemsError.message}` }
     }
 
@@ -267,12 +235,16 @@ export async function updateQuotation(id: string, values: QuotationInput) {
 
     if (updateError) return { success: false, error: updateError.message }
 
-    await supabase.from('quotation_items').delete().eq('quotation_id', id)
+    const { error: delItemsError } = await supabase.from('quotation_items').delete().eq('quotation_id', id)
+    if (delItemsError) return { success: false, error: delItemsError.message }
     const itemRows = processedItems.map((it) => ({
       quotation_id: id,
-      ...sanitizePayload(it),
+      ...sanitizePayload(it, { omitId: true }),
     }))
-    await supabase.from('quotation_items').insert(itemRows)
+    const { error: insItemsError } = await supabase.from('quotation_items').insert(itemRows)
+    if (insItemsError) {
+      return { success: false, error: `Failed to save quotation line items: ${insItemsError.message}` }
+    }
 
     const qtDiff = computeFieldDiff(existing as Record<string, unknown>, payload, [
       'customer_id',
@@ -354,22 +326,6 @@ export async function duplicateQuotation(id: string) {
 
     if (fetchErr || !orig) return { success: false, error: 'Original quotation not found.' }
 
-    const year = new Date().getFullYear()
-    const { data: maxQt } = await supabase
-      .from('quotations')
-      .select('quotation_number')
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle()
-
-    let nextSeq = 1
-    if (maxQt?.quotation_number) {
-      const parts = maxQt.quotation_number.split('-')
-      const lastSeq = parseInt(parts[parts.length - 1], 10)
-      if (!isNaN(lastSeq)) nextSeq = lastSeq + 1
-    }
-    const newQuotationNumber = `QT-${year}-${String(nextSeq).padStart(6, '0')}`
-
     const { items: origItems, ...restOrig } = orig as Record<string, unknown> & {
       items?: Array<Record<string, unknown>>
     }
@@ -381,7 +337,6 @@ export async function duplicateQuotation(id: string) {
 
     const payload = {
       ...headerCopy,
-      quotation_number: newQuotationNumber,
       status: 'draft',
       created_by: user.id,
       updated_by: user.id,

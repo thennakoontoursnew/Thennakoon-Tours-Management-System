@@ -1,10 +1,11 @@
 import { createClient } from '@/lib/supabase/server'
 import { notFound } from 'next/navigation'
 import Link from 'next/link'
-import { ArrowLeft, Printer, DollarSign, CheckCircle2 } from 'lucide-react'
-import { issueInvoice } from '../invoice-actions'
-import { recordPayment } from '../../payments/payment-actions'
+import { ArrowLeft, Printer } from 'lucide-react'
 import { RecordPaymentButton } from '@/components/finance/record-payment-button'
+import { DuplicateInvoiceButton } from '@/components/finance/duplicate-invoice-button'
+import { InlineInvoicePaymentForm } from '@/components/finance/inline-invoice-payment-form'
+import { IssueInvoiceButton } from '@/components/finance/issue-invoice-button'
 import {
   toSafeNumber,
   toSafeDateString,
@@ -55,33 +56,6 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
     .eq('invoice_id', id)
     .order('payment_date', { ascending: false })
 
-  const handleIssue = async () => {
-    'use server'
-    await issueInvoice(id)
-  }
-
-  const handlePayment = async (formData: FormData) => {
-    'use server'
-    const amount = Number(formData.get('amount'))
-    const method = (formData.get('payment_method') as string) || 'bank_transfer'
-    const ref = formData.get('reference_number') as string
-
-    await recordPayment({
-      invoice_id: id,
-      booking_id: invoice.booking_id,
-      customer_id: invoice.customer_id,
-      payment_for: 'invoice',
-      allocation_label: `Invoice ${invoice.invoice_number}`,
-      payment_date: new Date().toISOString().slice(0, 10),
-      amount,
-      currency: invoice.currency || 'LKR',
-      exchange_rate: Number(invoice.exchange_rate || 1.0),
-      payment_method: method as 'bank_transfer' | 'cash' | 'card' | 'online' | 'cheque' | 'other',
-      reference_number: ref,
-      status: 'completed',
-    })
-  }
-
   return (
     <div className="space-y-6 max-w-5xl mx-auto">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -103,17 +77,12 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {invoice.status === 'draft' && (
-            <form action={handleIssue}>
-              <button
-                type="submit"
-                className="px-4 py-2 bg-blue-600 text-white rounded-xl text-xs font-bold hover:bg-blue-500 flex items-center gap-1.5 cursor-pointer shadow-sm"
-              >
-                <CheckCircle2 size={15} />
-                <span>Issue Invoice</span>
-              </button>
-            </form>
+            <IssueInvoiceButton
+              invoiceId={invoice.id}
+              invoiceNumber={invoice.invoice_number}
+            />
           )}
           <Link
             href={`/dashboard/invoices/${invoice.id}/edit`}
@@ -121,6 +90,10 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
           >
             <span>Edit Invoice</span>
           </Link>
+          <DuplicateInvoiceButton
+            invoiceId={invoice.id}
+            invoiceNumber={invoice.invoice_number}
+          />
           {toSafeNumber(invoice.balance_due) > 0 && invoice.status !== 'cancelled' && (
             <RecordPaymentButton
               initialInvoiceId={id}
@@ -261,49 +234,11 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
           <h2 className="text-xs font-bold uppercase tracking-wider text-amber-500 border-b border-slate-100 dark:border-slate-800 pb-2">
             Record New Payment
           </h2>
-          <form action={handlePayment} className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">Amount ({invoice.currency || 'LKR'}) *</label>
-              <input
-                type="number"
-                step="0.01"
-                name="amount"
-                required
-                defaultValue={toSafeNumber(invoice.balance_due)}
-                className="w-full p-2 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border border-slate-200 dark:border-slate-700 focus:outline-none font-mono"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">Payment Method *</label>
-              <select
-                name="payment_method"
-                required
-                className="w-full p-2 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border border-slate-200 dark:border-slate-700 focus:outline-none"
-              >
-                <option value="bank_transfer">Bank Transfer</option>
-                <option value="cash">Cash</option>
-                <option value="card">Card</option>
-                <option value="online">Online</option>
-                <option value="cheque">Cheque</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">Reference / Slip No</label>
-              <input
-                type="text"
-                name="reference_number"
-                placeholder="TXN-12345"
-                className="w-full p-2 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border border-slate-200 dark:border-slate-700 focus:outline-none font-mono"
-              />
-            </div>
-            <button
-              type="submit"
-              className="px-4 py-2 bg-emerald-500 text-white font-bold text-xs rounded-lg hover:bg-emerald-600 cursor-pointer flex items-center justify-center gap-1.5"
-            >
-              <DollarSign size={14} />
-              <span>Record Payment</span>
-            </button>
-          </form>
+          <InlineInvoicePaymentForm
+            invoiceId={id}
+            balanceDue={toSafeNumber(invoice.balance_due)}
+            currency={invoice.currency || 'LKR'}
+          />
         </div>
       )}
 

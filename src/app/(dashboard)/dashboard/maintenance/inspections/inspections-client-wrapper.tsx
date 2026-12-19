@@ -138,7 +138,11 @@ export function InspectionsClientWrapper({
   const handleDelete = async (id: string, inspNumber: string) => {
     if (!confirm(`Delete inspection record ${inspNumber}? This action cannot be undone.`)) return
     try {
-      await deleteVehicleInspectionAction(id)
+      const res = await deleteVehicleInspectionAction(id)
+      if (res && res.success === false) {
+        alert(res.error || 'Failed to delete inspection')
+        return
+      }
       router.refresh()
     } catch (err: unknown) {
       alert(err instanceof Error ? err.message : 'Failed to delete inspection')
@@ -425,12 +429,14 @@ export function InspectionsClientWrapper({
           setEditingInspection(null)
         }}
         onSubmit={async (inspectionData) => {
-          if (inspectionData.mode === 'edit' && inspectionData.id) {
-            await updateVehicleInspectionAction(inspectionData.id, inspectionData as VehicleInspectionPayload)
-          } else if (inspectionData.mode === 'onboarding') {
-            await recordVehicleOnboardingInspectionAction(inspectionData as OnboardingInspectionInput)
-          } else {
-            await createVehicleInspectionAction(inspectionData as VehicleInspectionPayload)
+          const res =
+            inspectionData.mode === 'edit' && inspectionData.id
+              ? await updateVehicleInspectionAction(inspectionData.id, inspectionData as VehicleInspectionPayload)
+              : inspectionData.mode === 'onboarding'
+              ? await recordVehicleOnboardingInspectionAction(inspectionData as OnboardingInspectionInput)
+              : await createVehicleInspectionAction(inspectionData as VehicleInspectionPayload)
+          if (res && 'success' in res && !res.success) {
+            throw new Error(('error' in res && res.error) || 'Failed to save inspection.')
           }
           router.refresh()
         }}
@@ -445,7 +451,10 @@ export function InspectionsClientWrapper({
           setSelectedVehicleForMgmt(null)
         }}
         onSave={async (decisionInput) => {
-          await resolveOnboardingManagementDecisionAction(decisionInput)
+          const res = await resolveOnboardingManagementDecisionAction(decisionInput)
+          if (res && 'success' in res && !res.success) {
+            throw new Error(('error' in res && res.error) || 'Failed to save management decision.')
+          }
           router.refresh()
         }}
       />

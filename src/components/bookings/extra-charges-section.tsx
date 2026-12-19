@@ -6,6 +6,19 @@ import { Plus, AlertTriangle } from 'lucide-react'
 import { toast } from '@/components/ui/app-toast'
 import { apiRequestJson } from '@/lib/api/client-fetch'
 
+const CHARGE_TYPE_LABELS: Record<string, string> = {
+  extra_km: 'Extra Mileage (KM)',
+  fuel_shortage: 'Fuel Shortage',
+  damage: 'Vehicle Damage',
+  late_return: 'Late Return Fee',
+  cleaning: 'Special Cleaning',
+  toll: 'Highway Toll',
+  parking: 'Parking Expense',
+  airport_drop: 'Airport Drop',
+  airport_pickup: 'Airport Pickup',
+  other: 'Other Charge',
+}
+
 interface BookingCharge {
   id: string
   charge_type: string
@@ -128,6 +141,8 @@ export function ExtraChargesSection({ bookingId, charges, onAddCharge }: ExtraCh
                 <option value="cleaning">Special Cleaning</option>
                 <option value="toll">Highway Toll</option>
                 <option value="parking">Parking Expense</option>
+                <option value="airport_drop">Airport Drop</option>
+                <option value="airport_pickup">Airport Pickup</option>
                 <option value="other">Other Charge</option>
               </select>
             </div>
@@ -208,7 +223,7 @@ export function ExtraChargesSection({ bookingId, charges, onAddCharge }: ExtraCh
               <div className="space-y-0.5">
                 <div className="flex items-center gap-2">
                   <span className="px-2 py-0.5 rounded text-[9px] font-bold bg-amber-500/10 text-amber-500 border border-amber-500/20 uppercase">
-                    {c.charge_type.replace('_', ' ')}
+                    {CHARGE_TYPE_LABELS[c.charge_type] || c.charge_type.replace(/_/g, ' ')}
                   </span>
                   <span className="font-bold text-slate-900 dark:text-white">{c.description}</span>
                 </div>
