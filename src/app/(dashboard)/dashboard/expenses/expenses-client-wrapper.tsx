@@ -13,17 +13,22 @@ import {
   buildPcloudPdfFilename,
 } from '@/lib/storage/pcloud-client-archive'
 import { toast } from '@/components/ui/app-toast'
+import type { BusinessDivision, DivisionAccess } from '@/lib/divisions/division-config'
 
 interface ExpensesClientWrapperProps {
   expenses: Record<string, unknown>[]
   initialVehicleId?: string
   initialBookingNumber?: string
+  activeDivision?: BusinessDivision
+  divisionAccess?: DivisionAccess
 }
 
 export function ExpensesClientWrapper({
   expenses,
   initialVehicleId,
   initialBookingNumber,
+  activeDivision = 'rent_a_car',
+  divisionAccess = 'both',
 }: ExpensesClientWrapperProps) {
   const router = useRouter()
   const [isModalOpen, setIsModalOpen] = useState(() => Boolean(initialVehicleId))
@@ -144,6 +149,10 @@ export function ExpensesClientWrapper({
         blob: pdfBlob,
         filename: archiveName,
         category: 'Vouchers',
+        businessDivision:
+          typeof expense.business_division === 'string'
+            ? expense.business_division
+            : activeDivision,
         logDownload: true,
         entityId: expenseId,
         referenceCode: voucherData.voucher_number || voucherData.expense_number || expenseId,
@@ -313,6 +322,8 @@ export function ExpensesClientWrapper({
       <NewExpenseModal
         isOpen={isModalOpen}
         initialData={editingExpense}
+        activeDivision={activeDivision}
+        divisionAccess={divisionAccess}
         onClose={() => {
           setIsModalOpen(false)
           setEditingExpense(null)

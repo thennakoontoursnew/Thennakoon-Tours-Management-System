@@ -8,6 +8,14 @@ export interface DocumentNumberPreviews {
   receiptNumber: string
   paymentNumber: string
   agreementNumber: string
+  hiringQuotationNumber: string
+  hiringBookingNumber: string
+  hiringInvoiceNumber: string
+  hiringReceiptNumber: string
+  hiringPaymentNumber: string
+  hiringAgreementNumber: string
+  hiringExpenseNumber: string
+  hiringLeadNumber: string
   ownerAgreementNumber: string
   extensionNumber: string
   expenseNumber: string
@@ -53,6 +61,13 @@ export function buildFallbackNumberPreviews(
     invoice?: string | null
     receipt?: string | null
     agreement?: string | null
+    hiringQuotation?: string | null
+    hiringQuotationStartNumber?: number | null
+    hiringBooking?: string | null
+    hiringInvoice?: string | null
+    hiringReceipt?: string | null
+    hiringAgreement?: string | null
+    hiringExpense?: string | null
   }
 ): DocumentNumberPreviews {
   const qt = normalizeNumberPrefix(prefixes?.quotation, 'QT')
@@ -60,6 +75,19 @@ export function buildFallbackNumberPreviews(
   const inv = normalizeNumberPrefix(prefixes?.invoice, 'INV')
   const rcpt = normalizeNumberPrefix(prefixes?.receipt, 'RCPT')
   const agr = normalizeNumberPrefix(prefixes?.agreement, 'AGR')
+
+  const hQt = normalizeNumberPrefix(prefixes?.hiringQuotation, 'W/D')
+  const hQtStart =
+    typeof prefixes?.hiringQuotationStartNumber === 'number' &&
+    Number.isFinite(prefixes.hiringQuotationStartNumber) &&
+    prefixes.hiringQuotationStartNumber >= 1
+      ? Math.floor(prefixes.hiringQuotationStartNumber)
+      : 8120
+  const hBk = normalizeNumberPrefix(prefixes?.hiringBooking, 'HBK')
+  const hInv = normalizeNumberPrefix(prefixes?.hiringInvoice, 'HINV')
+  const hRcpt = normalizeNumberPrefix(prefixes?.hiringReceipt, 'HRCPT')
+  const hAgr = normalizeNumberPrefix(prefixes?.hiringAgreement, 'HAGR')
+  const hExp = normalizeNumberPrefix(prefixes?.hiringExpense, 'HEXP')
 
   return {
     colomboYear: year,
@@ -69,6 +97,14 @@ export function buildFallbackNumberPreviews(
     receiptNumber: `${rcpt}-${year}-000001`,
     paymentNumber: `PAY-${year}-000001`,
     agreementNumber: `${agr}-${year}-000001`,
+    hiringQuotationNumber: `${hQt}-${String(hQtStart).padStart(4, '0')}`,
+    hiringBookingNumber: `${hBk}-${year}-000001`,
+    hiringInvoiceNumber: `${hInv}-${year}-000001`,
+    hiringReceiptNumber: `${hRcpt}-${year}-000001`,
+    hiringPaymentNumber: `HPAY-${year}-000001`,
+    hiringAgreementNumber: `${hAgr}-${year}-000001`,
+    hiringExpenseNumber: `${hExp}-${year}-000001`,
+    hiringLeadNumber: `HLD-${year}-000001`,
     ownerAgreementNumber: `OWN-AGR-${year}-000001`,
     extensionNumber: `EXT-${year}-000001`,
     expenseNumber: `EXP-${year}-000001`,
@@ -108,6 +144,14 @@ export async function fetchDocumentNumberPreviews(
       receiptNumber: row.receiptNumber || fallback.receiptNumber,
       paymentNumber: row.paymentNumber || fallback.paymentNumber,
       agreementNumber: row.agreementNumber || fallback.agreementNumber,
+      hiringQuotationNumber: row.hiringQuotationNumber || fallback.hiringQuotationNumber,
+      hiringBookingNumber: row.hiringBookingNumber || fallback.hiringBookingNumber,
+      hiringInvoiceNumber: row.hiringInvoiceNumber || fallback.hiringInvoiceNumber,
+      hiringReceiptNumber: row.hiringReceiptNumber || fallback.hiringReceiptNumber,
+      hiringPaymentNumber: row.hiringPaymentNumber || fallback.hiringPaymentNumber,
+      hiringAgreementNumber: row.hiringAgreementNumber || fallback.hiringAgreementNumber,
+      hiringExpenseNumber: row.hiringExpenseNumber || fallback.hiringExpenseNumber,
+      hiringLeadNumber: row.hiringLeadNumber || fallback.hiringLeadNumber,
       ownerAgreementNumber: row.ownerAgreementNumber || fallback.ownerAgreementNumber,
       extensionNumber: row.extensionNumber || fallback.extensionNumber,
       expenseNumber: row.expenseNumber || fallback.expenseNumber,
@@ -122,6 +166,39 @@ export async function fetchDocumentNumberPreviews(
     }
   } catch {
     return fallback
+  }
+}
+
+export function getDivisionSequenceEntityKey(
+  baseKey:
+    | 'quotation'
+    | 'booking'
+    | 'invoice'
+    | 'receipt'
+    | 'payment'
+    | 'rental_agreement'
+    | 'expense'
+    | 'lead',
+  division: 'rent_a_car' | 'hiring'
+): string {
+  if (division !== 'hiring') return baseKey
+  switch (baseKey) {
+    case 'quotation':
+      return 'hiring_quotation'
+    case 'booking':
+      return 'hiring_booking'
+    case 'invoice':
+      return 'hiring_invoice'
+    case 'receipt':
+      return 'hiring_receipt'
+    case 'payment':
+      return 'hiring_payment'
+    case 'rental_agreement':
+      return 'hiring_agreement'
+    case 'expense':
+      return 'hiring_expense'
+    case 'lead':
+      return 'hiring_lead'
   }
 }
 
@@ -144,6 +221,51 @@ export async function previewNextDocumentNumber(
     // fallback below
   }
   return fallbackValue
+}
+
+/**
+ * Non-consuming division-aware preview for quotations, bookings, invoices, receipts, agreements, expenses & leads.
+ */
+export async function previewNextDivisionNumber(
+  supabase: SupabaseClient,
+  baseKey:
+    | 'quotation'
+    | 'booking'
+    | 'invoice'
+    | 'receipt'
+    | 'payment'
+    | 'rental_agreement'
+    | 'expense'
+    | 'lead',
+  division: 'rent_a_car' | 'hiring',
+  fallbackValue?: string
+): Promise<string> {
+  const year = getColomboYear()
+  const fbMap = buildFallbackNumberPreviews(year)
+  const defaultFallback =
+    division === 'hiring'
+      ? {
+          quotation: fbMap.hiringQuotationNumber,
+          booking: fbMap.hiringBookingNumber,
+          invoice: fbMap.hiringInvoiceNumber,
+          receipt: fbMap.hiringReceiptNumber,
+          payment: fbMap.hiringPaymentNumber,
+          rental_agreement: fbMap.hiringAgreementNumber,
+          expense: fbMap.hiringExpenseNumber,
+          lead: fbMap.hiringLeadNumber,
+        }[baseKey]
+      : {
+          quotation: fbMap.quotationNumber,
+          booking: fbMap.bookingNumber,
+          invoice: fbMap.invoiceNumber,
+          receipt: fbMap.receiptNumber,
+          payment: fbMap.paymentNumber,
+          rental_agreement: fbMap.agreementNumber,
+          expense: fbMap.expenseNumber,
+          lead: fbMap.leadNumber,
+        }[baseKey]
+  const entityKey = getDivisionSequenceEntityKey(baseKey, division)
+  return previewNextDocumentNumber(supabase, entityKey, fallbackValue || defaultFallback)
 }
 
 /**

@@ -103,6 +103,7 @@ export interface PaymentModalCustomerOption {
 
 export interface PaymentModalInvoiceOption {
   id: string
+  business_division?: string | null
   invoice_number: string
   customer_id: string
   booking_id?: string | null
@@ -117,6 +118,7 @@ export interface PaymentModalInvoiceOption {
 
 export interface PaymentModalBookingOption {
   id: string
+  business_division?: string | null
   booking_number: string
   customer_id: string
   grand_total: number
@@ -133,6 +135,7 @@ export interface PaymentModalBookingOption {
 
 export interface PaymentModalAgreementOption {
   id: string
+  business_division?: string | null
   agreement_number: string
   booking_id?: string | null
   customer_id: string

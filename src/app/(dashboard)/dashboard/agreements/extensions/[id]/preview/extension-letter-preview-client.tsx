@@ -82,6 +82,7 @@ export function ExtensionLetterPreviewClient({
           extension?.id ? String(extension.id) : null
         ),
         category: isOwner ? 'Agreements/Owner' : 'Agreements/User',
+        businessDivision: isOwner ? undefined : parentAgreement?.business_division || 'rent_a_car',
         logDownload: true,
         entityId: extension?.id ? String(extension.id) : null,
         referenceCode:

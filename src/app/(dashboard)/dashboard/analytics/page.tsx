@@ -1,11 +1,17 @@
 import { createClient } from '@/lib/supabase/server'
 import Link from 'next/link'
 import { TrendingUp, DollarSign, ArrowUpRight, ArrowDownRight } from 'lucide-react'
-import { getFinanceSummaryKPIs } from '@/lib/finance/finance-service'
 import { getInspectionCenterSummary, getMaintenanceCenterSummary } from '@/lib/maintenance/maintenance-service'
 import { getDriverSummaryKPIs } from '@/lib/drivers/driver-service'
-import { getFleetAndBusinessAnalytics } from '@/lib/analytics/analytics-service'
 import { AnalyticsChartsClient } from '@/components/analytics/analytics-charts-client'
+import { getServerDivisionContext } from '@/lib/divisions/division-server'
+import {
+  getDivisionScopedAnalytics,
+  getDivisionScopedFinanceSummary,
+  getDualDivisionFinanceComparison,
+} from '@/lib/finance/division-finance-service'
+import { OverallDivisionSummaryCard } from '@/components/finance/overall-division-summary-card'
+import { DivisionBadge } from '@/components/divisions/division-badge'
 
 export const metadata = {
   title: 'Business Analytics Workspace — Thennakoon Tours',
@@ -18,21 +24,34 @@ interface PageProps {
 export default async function AnalyticsPage({ searchParams }: PageProps) {
   const { period = 'this_month' } = await searchParams
   const supabase = await createClient()
+  const divCtx = await getServerDivisionContext(supabase, { allowOverall: true })
 
-  const [finance, maintenance, inspection, driver, analyticsData] = await Promise.all([
-    getFinanceSummaryKPIs(supabase, period),
+  const [finance, maintenance, inspection, driver, analyticsData, divisionComparison] = await Promise.all([
+    getDivisionScopedFinanceSummary(supabase, period, divCtx.activeView),
     getMaintenanceCenterSummary(supabase),
     getInspectionCenterSummary(supabase),
     getDriverSummaryKPIs(supabase),
-    getFleetAndBusinessAnalytics(supabase, period),
+    getDivisionScopedAnalytics(supabase, period, divCtx.activeView),
+    divCtx.activeView === 'overall'
+      ? getDualDivisionFinanceComparison(supabase, period)
+      : Promise.resolve(null),
   ])
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto pb-12">
-      {/* Header */}
+      {/* Header & Period Selector */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-black text-slate-900 dark:text-white">Business &amp; Fleet Analytics</h1>
+          <div className="flex items-center gap-2 flex-wrap">
+            <h1 className="text-2xl font-black text-slate-900 dark:text-white">Business &amp; Fleet Analytics</h1>
+            {divCtx.activeView === 'overall' ? (
+              <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 border border-indigo-500/20">
+                Overall Combined (Rent-a-Car + Hiring)
+              </span>
+            ) : (
+              <DivisionBadge division={divCtx.activeView} />
+            )}
+          </div>
           <p className="text-slate-500 text-xs mt-1">
             Live revenue trends, fleet utilization, vehicle ROI, fuel efficiency, and operations metrics.
           </p>
@@ -61,6 +80,13 @@ export default async function AnalyticsPage({ searchParams }: PageProps) {
           ))}
         </div>
       </div>
+
+      {divisionComparison && (
+        <OverallDivisionSummaryCard
+          comparison={divisionComparison}
+          periodLabel={period.replace(/_/g, ' ')}
+        />
+      )}
 
       {/* Main Financial KPI Overview */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

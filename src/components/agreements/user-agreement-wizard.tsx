@@ -350,6 +350,10 @@ export function UserAgreementWizard({
                 agreementRec.id
               ),
               category: 'Agreements/User',
+              businessDivision:
+                (agreementRec as { business_division?: string | null }).business_division ||
+                (form as { business_division?: string | null }).business_division ||
+                'rent_a_car',
             })
           )
           .catch(() => {})

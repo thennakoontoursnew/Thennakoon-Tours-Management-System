@@ -41,6 +41,7 @@ import {
 } from '@/lib/validations/form-field-validation'
 import { FieldErrorMessage, RequiredMark } from '@/components/shared/required-mark'
 import { toast } from '@/components/ui/app-toast'
+import { DIVISION_META, type BusinessDivision, type DivisionAccess } from '@/lib/divisions/division-config'
 
 interface Customer extends SearchableCustomerOption {
   id: string
@@ -119,6 +120,8 @@ interface CreateInvoiceFormProps {
   companySettings?: Record<string, unknown>
   initialBookingId?: string
   initialQuotationId?: string
+  initialDivision?: BusinessDivision
+  divisionAccess?: DivisionAccess
 }
 
 export function CreateInvoiceForm({
@@ -132,9 +135,18 @@ export function CreateInvoiceForm({
   companySettings,
   initialBookingId,
   initialQuotationId,
+  initialDivision = 'rent_a_car',
+  divisionAccess = 'both',
 }: CreateInvoiceFormProps) {
   const router = useRouter()
   const isEditing = Boolean(initialInvoice && initialInvoice.id)
+  const [businessDivision, setBusinessDivision] = useState<BusinessDivision>(() => {
+    const raw = initialInvoice?.business_division
+    if (raw === 'hiring' || raw === 'rent_a_car') return raw
+    return divisionAccess === 'hiring' || divisionAccess === 'rent_a_car'
+      ? divisionAccess
+      : initialDivision
+  })
 
   const [loading, setLoading] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
@@ -779,6 +791,7 @@ export function CreateInvoiceForm({
           initialInvoice?.id ? String(initialInvoice.id) : null
         ),
         category: 'Invoices',
+        businessDivision,
         logDownload: true,
         entityId: initialInvoice?.id ? String(initialInvoice.id) : null,
         referenceCode: snap.invoice_number || null,
@@ -869,6 +882,7 @@ export function CreateInvoiceForm({
         isEditing || (Boolean(trimmedInvNo) && trimmedInvNo !== defaultInvoiceNumber.trim().toUpperCase())
 
       const payload = {
+        business_division: businessDivision,
         invoice_number: shouldSendCustomInvoiceNumber ? trimmedInvNo : undefined,
         customer_id: customerId,
         booking_id: bookingId || undefined,
@@ -943,6 +957,7 @@ export function CreateInvoiceForm({
           archiveJsPdfInBackground(pdfDoc, {
             filename: buildPcloudPdfFilename('Invoice', savedSnap.invoice_number, savedInvoiceId),
             category: 'Invoices',
+            businessDivision,
           })
         )
         .catch(() => {})
@@ -1042,10 +1057,36 @@ export function CreateInvoiceForm({
 
       {/* SECTION 01 — INVOICE METADATA */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-4 shadow-xs">
-        <h2 className="text-xs font-bold text-amber-500 uppercase tracking-wider border-b border-slate-100 dark:border-slate-800 pb-2 flex items-center gap-1.5">
-          <FileText size={15} />
-          <span>Section 01 — Invoice Metadata</span>
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-2">
+          <h2 className="text-xs font-bold text-amber-500 uppercase tracking-wider flex items-center gap-1.5">
+            <FileText size={15} />
+            <span>Section 01 — Invoice Metadata</span>
+          </h2>
+          {divisionAccess === 'both' && !isEditing ? (
+            <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 p-0.5 gap-1">
+              {(['rent_a_car', 'hiring'] as const).map((div) => (
+                <button
+                  key={div}
+                  type="button"
+                  onClick={() => setBusinessDivision(div)}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
+                    businessDivision === div
+                      ? div === 'hiring'
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-amber-400 text-slate-950'
+                      : 'text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  {DIVISION_META[div].shortLabel}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+              {DIVISION_META[businessDivision].shortLabel}
+            </span>
+          )}
+        </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
           {/* INVOICE NUMBER WITH MANUAL EDIT TOGGLE */}

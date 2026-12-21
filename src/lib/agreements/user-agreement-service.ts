@@ -1,6 +1,7 @@
 import { getColomboTodayString } from '@/lib/utils/colombo-date-utils'
 import { calculateRentalDuration } from '@/lib/utils/rental-duration'
-import { buildFallbackNumberPreviews, previewNextDocumentNumber } from '@/lib/utils/document-numbering'
+import { buildFallbackNumberPreviews, previewNextDivisionNumber } from '@/lib/utils/document-numbering'
+import { normalizeBusinessDivision, type BusinessDivision } from '@/lib/divisions/division-config'
 import {
   DEFAULT_LESSOR_BRANCH_ADDRESS,
   formatPickupWindow,
@@ -13,6 +14,7 @@ import {
 
 export interface UserAgreementFormData {
   id?: string
+  business_division?: BusinessDivision
   agreement_number: string
   booking_id: string
   customer_id: string
@@ -197,11 +199,18 @@ export async function getInitialUserAgreementFormData(
     ? currentStaff.role.replace(/_/g, ' ').replace(/\b\w/g, (l: string) => l.toUpperCase())
     : 'Authorized Officer'
 
+  const bookingDivision = normalizeBusinessDivision(
+    (booking as { business_division?: string | null }).business_division
+  )
+
   // 5. Non-consuming preview of the next agreement number (real sequence allocated atomically inside INSERT)
-  const agreementNumber = await previewNextDocumentNumber(
+  const agreementNumber = await previewNextDivisionNumber(
     supabase,
     'rental_agreement',
-    buildFallbackNumberPreviews().agreementNumber
+    bookingDivision,
+    bookingDivision === 'hiring'
+      ? buildFallbackNumberPreviews().hiringAgreementNumber
+      : buildFallbackNumberPreviews().agreementNumber
   )
 
   // Calculate rental period (24h = 1 day, 30d = 1 month)
@@ -225,6 +234,7 @@ export async function getInitialUserAgreementFormData(
   )
 
   return {
+    business_division: bookingDivision,
     agreement_number: agreementNumber,
     booking_id: booking.id,
     customer_id: customer.id,

@@ -1,15 +1,24 @@
 import { createClient } from '@/lib/supabase/server'
 import Link from 'next/link'
 import { ArrowLeft, Calendar, Car } from 'lucide-react'
+import { getServerDivisionContext, runDivisionScopedQuery } from '@/lib/divisions/division-server'
+import { DivisionBadge } from '@/components/divisions/division-badge'
 
 export default async function BookingCalendarPage() {
   const supabase = await createClient()
+  const divCtx = await getServerDivisionContext(supabase, { allowOverall: true })
 
-  const { data: rawBookings } = await supabase
-    .from('bookings')
-    .select('*')
-    .eq('is_archived', false)
-    .order('rental_start_at', { ascending: true })
+  const { data: rawBookings } = await runDivisionScopedQuery(async (withDivision) => {
+    let q = supabase
+      .from('bookings')
+      .select('*')
+      .eq('is_archived', false)
+      .order('rental_start_at', { ascending: true })
+    if (withDivision && divCtx.activeView !== 'overall') {
+      q = q.eq('business_division', divCtx.concreteDivision)
+    }
+    return q
+  })
 
   const bookings = rawBookings || []
   const customerIds = bookings.map((b: any) => b.customer_id).filter(Boolean)
@@ -76,6 +85,7 @@ export default async function BookingCalendarPage() {
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">
                       <span className="font-mono font-bold text-amber-500 text-xs">{b.booking_number}</span>
+                      <DivisionBadge division={b.business_division} size="xs" />
                       <span className="text-xs font-bold text-slate-900 dark:text-white">• {cust?.full_name || 'N/A'}</span>
                     </div>
                     <div className="text-xs text-slate-500">

@@ -4,6 +4,11 @@ import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 import { formatZodIssueError, preprocessEnumValue } from '@/lib/validations/zod-helpers'
+import {
+  getServerDivisionContext,
+  isRecordDivisionAllowed,
+  resolveDivisionForMutation,
+} from '@/lib/divisions/division-server'
 
 const VALID_LEAD_SOURCES = [
   'facebook',
@@ -68,6 +73,10 @@ const cleanOptionalDate = (val: unknown): string | null => {
 }
 
 const createLeadSchema = z.object({
+  business_division: z.preprocess(
+    (val) => preprocessEnumValue(val),
+    z.enum(['rent_a_car', 'hiring']).optional()
+  ),
   prospect_name: z.string().trim().min(1, 'Prospect name is required.'),
   mobile: z.string().trim().min(5, 'Valid mobile number is required.'),
   whatsapp: z.unknown().optional(),
@@ -123,6 +132,15 @@ export async function createLeadAction(leadData: Record<string, unknown>): Promi
     }
 
     const data = parsed.data
+    const divCtx = await getServerDivisionContext(supabase, { userId: user.id, allowOverall: false })
+    const divRes = await resolveDivisionForMutation({
+      divisionAccess: divCtx.divisionAccess,
+      requestedDivision: data.business_division,
+    })
+    if (!divRes.ok) {
+      return { success: false, error: divRes.error }
+    }
+
     const pickupDate = cleanOptionalDate(data.pickup_date)
     const returnDate = cleanOptionalDate(data.return_date)
 
@@ -150,6 +168,7 @@ export async function createLeadAction(leadData: Record<string, unknown>): Promi
     const sourceDetail = data.source === 'other' ? cleanOptionalText(data.source_detail) : null
     const whatsapp = cleanOptionalText(data.whatsapp) || data.mobile
     const insertPayload = {
+      business_division: divRes.division,
       prospect_name: data.prospect_name,
       mobile: data.mobile,
       whatsapp,
@@ -225,6 +244,18 @@ export async function updateLeadStatusAction(
 
     if (!VALID_LEAD_STATUSES.includes(status as (typeof VALID_LEAD_STATUSES)[number])) {
       return { success: false, error: `Invalid lead status "${status}".` }
+    }
+
+    const { data: leadMeta } = await supabase
+      .from('crm_leads')
+      .select('business_division')
+      .eq('id', leadId)
+      .maybeSingle()
+    if (leadMeta) {
+      const divCtx = await getServerDivisionContext(supabase, { userId: user.id, allowOverall: false })
+      if (!isRecordDivisionAllowed(divCtx.divisionAccess, (leadMeta as { business_division?: string }).business_division)) {
+        return { success: false, error: 'Access denied: cannot modify leads from another division.' }
+      }
     }
 
     const updatePayload: Record<string, unknown> = {

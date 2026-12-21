@@ -6,7 +6,12 @@ import { formatZodIssueError, quotationSchema } from '@/lib/validations/sales-do
 import { getErrorMessage } from '@/lib/validations/zod-helpers'
 import { normalizeNewlines } from '@/lib/utils/formatters'
 import { calculateRentalDuration, getBillableUnitsForRateType, type RentalRateType } from '@/lib/utils/rental-duration'
-import { resyncDocumentCounterSafe } from '@/lib/utils/document-numbering'
+import { getDivisionSequenceEntityKey, resyncDocumentCounterSafe } from '@/lib/utils/document-numbering'
+import {
+  getServerDivisionContext,
+  isRecordDivisionAllowed,
+  resolveDivisionForMutation,
+} from '@/lib/divisions/division-server'
 import { validateVehiclesAvailabilityForDateRange } from '@/lib/fleet/vehicle-availability-server'
 import { computeFieldDiff, recordAuditEvent } from '@/lib/audit/audit-service'
 import { z } from 'zod'
@@ -41,6 +46,16 @@ export async function createQuotation(values: QuotationInput) {
     }
 
     const { items, ...headerData } = parsed.data
+
+    const divCtx = await getServerDivisionContext(supabase, { userId: user.id, allowOverall: false })
+    const divRes = await resolveDivisionForMutation({
+      divisionAccess: divCtx.divisionAccess,
+      requestedDivision: headerData.business_division,
+    })
+    if (!divRes.ok) {
+      return { success: false, error: divRes.error }
+    }
+    const resolvedDivision = divRes.division
 
     const availCheck = await validateVehiclesAvailabilityForDateRange(supabase, {
       vehicleIds: items.map((it) => it.vehicle_id),
@@ -82,6 +97,7 @@ export async function createQuotation(values: QuotationInput) {
     const sanitizedHeader = sanitizePayload(headerData, { omitId: true })
     const payload = {
       ...sanitizedHeader,
+      business_division: resolvedDivision,
       subtotal,
       discount_amount: discountAmount,
       tax_amount: taxAmount,
@@ -121,7 +137,10 @@ export async function createQuotation(values: QuotationInput) {
     const { error: itemsError } = await supabase.from('quotation_items').insert(itemRows)
     if (itemsError) {
       await supabase.from('quotations').delete().eq('id', quotation.id)
-      await resyncDocumentCounterSafe(supabase, 'quotation')
+      await resyncDocumentCounterSafe(
+        supabase,
+        getDivisionSequenceEntityKey('quotation', resolvedDivision)
+      )
       return { success: false, error: `Failed to insert quotation line items: ${itemsError.message}` }
     }
 
@@ -151,6 +170,15 @@ export async function updateQuotation(id: string, values: QuotationInput) {
       .select('*, items:quotation_items(vehicle_id)')
       .eq('id', id)
       .single()
+
+    if (!existing) {
+      return { success: false, error: 'Quotation not found.' }
+    }
+
+    const divCtx = await getServerDivisionContext(supabase, { userId: user.id, allowOverall: false })
+    if (!isRecordDivisionAllowed(divCtx.divisionAccess, existing.business_division)) {
+      return { success: false, error: 'Access denied: you cannot edit quotations from another division.' }
+    }
 
     if (existing?.status === 'accepted') {
       return { success: false, error: 'Accepted quotations are locked from editing.' }
@@ -209,6 +237,7 @@ export async function updateQuotation(id: string, values: QuotationInput) {
     const sanitizedHeader = sanitizePayload(headerData)
     const payload = {
       ...sanitizedHeader,
+      business_division: existing.business_division || sanitizedHeader.business_division || 'rent_a_car',
       subtotal,
       discount_amount: discountAmount,
       tax_amount: taxAmount,
@@ -385,7 +414,17 @@ export async function convertQuotationToBooking(id: string) {
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return { success: false, error: 'Not authenticated.' }
 
-    const { data: qt } = await supabase.from('quotations').select('status, currency, exchange_rate').eq('id', id).single()
+    const { data: qt } = await supabase
+      .from('quotations')
+      .select('status, currency, exchange_rate, business_division')
+      .eq('id', id)
+      .single()
+    if (qt) {
+      const divCtx = await getServerDivisionContext(supabase, { userId: user.id, allowOverall: false })
+      if (!isRecordDivisionAllowed(divCtx.divisionAccess, qt.business_division)) {
+        return { success: false, error: 'Access denied: cannot convert quotations from another division.' }
+      }
+    }
     if (qt && qt.status !== 'accepted') {
       await supabase.from('quotations').update({ status: 'accepted', updated_at: new Date().toISOString() }).eq('id', id)
     }
@@ -402,13 +441,14 @@ export async function convertQuotationToBooking(id: string) {
       }
     }
 
-    // Ensure currency and exchange rate are synced to booking
+    // Ensure currency, exchange rate, and business division are synced to booking
     if (res.booking_id && qt) {
       await supabase
         .from('bookings')
         .update({
           currency: qt.currency || 'LKR',
           exchange_rate: Number(qt.exchange_rate || 1.0),
+          business_division: qt.business_division || 'rent_a_car',
         })
         .eq('id', res.booking_id)
     }

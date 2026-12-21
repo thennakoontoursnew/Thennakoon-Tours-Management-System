@@ -1,10 +1,12 @@
 import { createClient } from '@/lib/supabase/server'
-import { notFound } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 import Link from 'next/link'
-import { ArrowLeft, Printer, CheckCircle, ArrowRightLeft, Calendar } from 'lucide-react'
+import { ArrowLeft, Printer, CheckCircle } from 'lucide-react'
 import { changeQuotationStatus } from '../quotation-actions'
 import { ConvertBookingButton } from './convert-booking-button'
 import { calculateRentalDuration, formatDurationBreakdownBadge } from '@/lib/utils/rental-duration'
+import { getServerDivisionContext, isRecordDivisionAllowed } from '@/lib/divisions/division-server'
+import { DivisionBadge } from '@/components/divisions/division-badge'
 
 interface PageProps {
   params: Promise<{ id: string }>
@@ -14,14 +16,21 @@ export default async function QuotationDetailPage({ params }: PageProps) {
   const { id } = await params
   const supabase = await createClient()
 
-  const { data: quotation } = await supabase
-    .from('quotations')
-    .select('*, customer:customers(*), items:quotation_items(*)')
-    .eq('id', id)
-    .single()
+  const [{ data: quotation }, divCtx] = await Promise.all([
+    supabase
+      .from('quotations')
+      .select('*, customer:customers(*), items:quotation_items(*)')
+      .eq('id', id)
+      .single(),
+    getServerDivisionContext(supabase, { allowOverall: false }),
+  ])
 
   if (!quotation) {
     notFound()
+  }
+
+  if (!isRecordDivisionAllowed(divCtx.divisionAccess, (quotation as { business_division?: string }).business_division)) {
+    redirect('/unauthorized')
   }
 
   // Check if active booking already exists for this quotation
@@ -50,6 +59,7 @@ export default async function QuotationDetailPage({ params }: PageProps) {
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-2xl font-black text-slate-900 dark:text-white">{quotation.quotation_number}</h1>
+              <DivisionBadge division={(quotation as { business_division?: string }).business_division} />
               <span className="px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider bg-amber-500/10 text-amber-500 border border-amber-500/20">
                 {quotation.status}
               </span>

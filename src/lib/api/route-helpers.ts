@@ -9,6 +9,7 @@ export interface ActiveProfile {
   full_name: string | null
   role: string
   is_active: boolean
+  division_access?: string | null
 }
 
 export type AuthRouteResult =
@@ -55,11 +56,21 @@ export async function requireAuthenticatedUser(options?: {
     }
   }
 
-  const { data: profile, error: profError } = await supabase
+  let { data: profile, error: profError } = await supabase
     .from('profiles')
-    .select('id, email, full_name, role, is_active')
+    .select('id, email, full_name, role, is_active, division_access')
     .eq('id', user.id)
     .maybeSingle()
+
+  if (profError && profError.code === '42703') {
+    const legacy = await supabase
+      .from('profiles')
+      .select('id, email, full_name, role, is_active')
+      .eq('id', user.id)
+      .maybeSingle()
+    profile = legacy.data ? { ...legacy.data, division_access: 'both' } : null
+    profError = legacy.error
+  }
 
   if (profError || !profile || profile.is_active === false) {
     return {

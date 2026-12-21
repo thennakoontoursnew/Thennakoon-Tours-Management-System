@@ -7,6 +7,17 @@ import { apiRequestJson } from '@/lib/api/client-fetch'
 import { toast } from '@/components/ui/app-toast'
 import { normalizeNewlines, SUPPORTED_CURRENCIES, CURRENCY_SYMBOLS, DEFAULT_EXCHANGE_RATES } from '@/lib/utils/formatters'
 import {
+  DIVISION_META,
+  normalizeBusinessDivision,
+  type BusinessDivision,
+  type DivisionAccess,
+} from '@/lib/divisions/division-config'
+import {
+  formatDeliveryDateLabel,
+  resolveHiringBankDetails,
+  resolveHiringTermsList,
+} from '@/lib/divisions/hiring-quotation-defaults'
+import {
   calculateRentalDuration,
   deriveUnitRateForRateType,
   formatDurationBreakdownBadge,
@@ -41,9 +52,17 @@ interface Props {
   vehicles: any[]
   initialBlockingIntervals?: BlockingInterval[]
   companySettings?: Record<string, unknown>
+  divisionAccess?: DivisionAccess
 }
 
-export default function EditQuotationForm({ quotation, customers, vehicles, initialBlockingIntervals = [], companySettings }: Props) {
+export default function EditQuotationForm({
+  quotation,
+  customers,
+  vehicles,
+  initialBlockingIntervals = [],
+  companySettings,
+  divisionAccess = 'both',
+}: Props) {
   const router = useRouter()
   const [customersList, setCustomersList] = useState<any[]>(customers || [])
   const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false)
@@ -53,6 +72,11 @@ export default function EditQuotationForm({ quotation, customers, vehicles, init
   const pdfPreview = usePdfPreview()
 
   const [formData, setFormData] = useState({
+    business_division: normalizeBusinessDivision(quotation.business_division) as BusinessDivision,
+    nature_of_quotation: quotation.nature_of_quotation || (quotation.business_division === 'hiring' ? 'Hiring' : ''),
+    delivery_date_label: quotation.delivery_date_label || '',
+    payment_terms: quotation.payment_terms || (quotation.business_division === 'hiring' ? 'ON DELIVERY' : ''),
+    due_date: quotation.due_date || '',
     customer_id: quotation.customer_id || '',
     quotation_date: quotation.quotation_date || new Date().toISOString().split('T')[0],
     rental_start_date: quotation.rental_start_date || new Date().toISOString().split('T')[0],
@@ -122,6 +146,8 @@ export default function EditQuotationForm({ quotation, customers, vehicles, init
       let isManual = false
       if (Math.abs(savedUnits - rentalDuration.totalDays) < 0.01) {
         inferredRateType = 'daily'
+      } else if (savedUnits === 1 && rentalDuration.totalDays > 1) {
+        inferredRateType = 'package'
       } else if (rentalDuration.monthsExact !== rentalDuration.totalDays && Math.abs(savedUnits - rentalDuration.monthsExact) < 0.02) {
         inferredRateType = 'monthly'
       } else if (rentalDuration.yearsExact !== rentalDuration.totalDays && Math.abs(savedUnits - rentalDuration.yearsExact) < 0.02) {
@@ -333,6 +359,11 @@ export default function EditQuotationForm({ quotation, customers, vehicles, init
     setError(null)
 
     const payload = {
+      business_division: formData.business_division,
+      nature_of_quotation: formData.nature_of_quotation,
+      delivery_date_label: formData.delivery_date_label,
+      payment_terms: formData.payment_terms,
+      due_date: formData.due_date || null,
       customer_id: formData.customer_id,
       quotation_date: formData.quotation_date,
       rental_start_date: formData.rental_start_date,
@@ -478,6 +509,21 @@ export default function EditQuotationForm({ quotation, customers, vehicles, init
       )}
 
       <form noValidate onSubmit={handleSubmit} className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-6 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
+          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+            Division Account
+          </span>
+          <span
+            className={`px-3 py-1 rounded-full text-xs font-bold border ${
+              formData.business_division === 'hiring'
+                ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                : 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30'
+            }`}
+          >
+            {DIVISION_META[formData.business_division].label}
+          </span>
+        </div>
+
         {/* Section 1: Customer */}
         <div className="space-y-4">
           <h3 className="text-xs font-bold uppercase tracking-wider text-amber-500 border-b border-slate-100 dark:border-slate-800 pb-2">
@@ -563,6 +609,58 @@ export default function EditQuotationForm({ quotation, customers, vehicles, init
               <FieldErrorMessage message={fieldErrors.rental_end_date} />
             </div>
           </div>
+
+          {formData.business_division === 'hiring' && (
+            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-4 gap-4">
+              <div>
+                <label className="block text-xs font-bold text-emerald-700 dark:text-emerald-400 mb-1">
+                  Nature of Quotation
+                </label>
+                <input
+                  type="text"
+                  value={formData.nature_of_quotation}
+                  onChange={(e) => setFormData({ ...formData, nature_of_quotation: e.target.value })}
+                  placeholder="Hiring"
+                  className="w-full p-2.5 bg-emerald-50/40 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border border-emerald-200 dark:border-slate-700 focus:outline-none font-semibold"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-emerald-700 dark:text-emerald-400 mb-1">
+                  Delivery Date Display
+                </label>
+                <input
+                  type="text"
+                  value={formData.delivery_date_label}
+                  onChange={(e) => setFormData({ ...formData, delivery_date_label: e.target.value })}
+                  placeholder="e.g. April 18 - 20"
+                  className="w-full p-2.5 bg-emerald-50/40 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border border-emerald-200 dark:border-slate-700 focus:outline-none font-semibold"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-emerald-700 dark:text-emerald-400 mb-1">
+                  Payment Terms
+                </label>
+                <input
+                  type="text"
+                  value={formData.payment_terms}
+                  onChange={(e) => setFormData({ ...formData, payment_terms: e.target.value })}
+                  placeholder="ON DELIVERY"
+                  className="w-full p-2.5 bg-emerald-50/40 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border border-emerald-200 dark:border-slate-700 focus:outline-none font-semibold"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-emerald-700 dark:text-emerald-400 mb-1">
+                  Due Date (Optional)
+                </label>
+                <input
+                  type="date"
+                  value={formData.due_date}
+                  onChange={(e) => setFormData({ ...formData, due_date: e.target.value })}
+                  className="w-full p-2.5 bg-emerald-50/40 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border border-emerald-200 dark:border-slate-700 focus:outline-none"
+                />
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Section 3: Vehicle Line Items */}
@@ -596,7 +694,7 @@ export default function EditQuotationForm({ quotation, customers, vehicles, init
             const itemAvailStatus = item.vehicle_id ? availabilityMap[item.vehicle_id] : undefined
             const itemConflictReason =
               itemAvailStatus && !itemAvailStatus.isAvailable ? itemAvailStatus.primaryReason : null
-            const unitLabel = currentRateType === 'monthly' ? 'Months (30d)' : currentRateType === 'yearly' ? 'Years (365d)' : currentRateType === 'hourly' ? 'Hours' : 'Days (24h)'
+            const unitLabel = currentRateType === 'package' ? 'Package' : currentRateType === 'monthly' ? 'Months (30d)' : currentRateType === 'yearly' ? 'Years (365d)' : currentRateType === 'hourly' ? 'Hours' : 'Days (24h)'
             const itemLineTotal =
               Number(item.number_of_days || 0) * Number(item.unit_rate || 0) * Number(item.quantity || 1) +
               Number(item.driver_charge || 0) +
@@ -635,6 +733,7 @@ export default function EditQuotationForm({ quotation, customers, vehicles, init
                     className="w-full p-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded text-xs border border-slate-200 dark:border-slate-700 focus:outline-none font-semibold"
                   >
                     <option value="daily">Daily (24h/day)</option>
+                    <option value="package">Package / Fixed Hire Total</option>
                     <option value="monthly">Monthly (30d/mo)</option>
                     <option value="yearly">Yearly (365d/yr)</option>
                     <option value="hourly">Hourly</option>
@@ -683,6 +782,65 @@ export default function EditQuotationForm({ quotation, customers, vehicles, init
                       setItems((prev) => {
                         const copy = [...prev]
                         copy[idx].unit_rate = val
+                        return copy
+                      })
+                    }}
+                    className="w-full p-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded text-xs border border-slate-200 dark:border-slate-700 focus:outline-none font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-6 gap-3">
+                <div className="sm:col-span-4">
+                  <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
+                    Line Item / Itinerary Description
+                  </label>
+                  <input
+                    type="text"
+                    value={item.description}
+                    onChange={(e) => {
+                      const val = e.target.value
+                      setItems((prev) => {
+                        const copy = [...prev]
+                        copy[idx] = { ...copy[idx], description: val }
+                        return copy
+                      })
+                    }}
+                    className="w-full p-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded text-xs border border-slate-200 dark:border-slate-700 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
+                    Allowed KM
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={item.allowed_km ?? 0}
+                    onChange={(e) => {
+                      const val = Math.max(0, Number(e.target.value) || 0)
+                      setItems((prev) => {
+                        const copy = [...prev]
+                        copy[idx] = { ...copy[idx], allowed_km: val }
+                        return copy
+                      })
+                    }}
+                    className="w-full p-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded text-xs border border-slate-200 dark:border-slate-700 focus:outline-none font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
+                    Extra KM Rate ({formData.currency})
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={item.extra_km_charge ?? 0}
+                    onChange={(e) => {
+                      const val = Math.max(0, Number(e.target.value) || 0)
+                      setItems((prev) => {
+                        const copy = [...prev]
+                        copy[idx] = { ...copy[idx], extra_km_charge: val }
                         return copy
                       })
                     }}

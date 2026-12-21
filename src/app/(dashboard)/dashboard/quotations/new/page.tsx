@@ -3,9 +3,10 @@ import NewQuotationForm from './new-quotation-form'
 import { getDocumentTemplateByType } from '../../document-templates/template-actions'
 import { convertLeadToCustomerDirect } from '@/lib/crm/lead-conversion'
 import { fetchBlockingIntervalsFromDb } from '@/lib/fleet/vehicle-availability-server'
+import { getServerDivisionContext } from '@/lib/divisions/division-server'
 
 interface PageProps {
-  searchParams: Promise<{ lead_id?: string; leadId?: string; customer_id?: string }>
+  searchParams: Promise<{ lead_id?: string; leadId?: string; customer_id?: string; division?: string }>
 }
 
 export default async function NewQuotationPage({ searchParams }: PageProps) {
@@ -14,9 +15,12 @@ export default async function NewQuotationPage({ searchParams }: PageProps) {
 
   const { data: { user } } = await supabase.auth.getUser()
 
-  const { data: userProfile } = user
-    ? await supabase.from('profiles').select('full_name').eq('id', user.id).single()
-    : { data: null }
+  const [{ data: userProfile }, divisionContext] = await Promise.all([
+    user
+      ? supabase.from('profiles').select('full_name').eq('id', user.id).single()
+      : Promise.resolve({ data: null }),
+    getServerDivisionContext(supabase, { userId: user?.id, allowOverall: false }),
+  ])
 
   let initialLead: any = null
   let preselectedCustomerId = params.customer_id || ''
@@ -70,6 +74,12 @@ export default async function NewQuotationPage({ searchParams }: PageProps) {
         userProfile={userProfile}
         initialCustomerId={preselectedCustomerId}
         initialLead={initialLead}
+        initialDivision={
+          params.division === 'hiring' || params.division === 'rent_a_car'
+            ? params.division
+            : divisionContext.concreteDivision
+        }
+        divisionAccess={divisionContext.divisionAccess}
       />
     </div>
   )

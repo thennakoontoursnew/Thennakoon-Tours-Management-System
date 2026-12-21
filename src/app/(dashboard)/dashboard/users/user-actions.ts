@@ -16,10 +16,13 @@ const VALID_ROLES = [
   'viewer',
 ] as const
 
+const VALID_DIVISION_ACCESS = ['rent_a_car', 'hiring', 'both'] as const
+
 const createStaffSchema = z.object({
   fullName: z.string().min(2, 'Full name must be at least 2 characters'),
   email: z.string().email('Invalid email address'),
   role: z.enum(VALID_ROLES, 'Invalid role selected'),
+  divisionAccess: z.enum(VALID_DIVISION_ACCESS).optional().default('both'),
   phone: z.string().optional(),
   designation: z.string().optional(),
   password: z.string().min(8, 'Password must be at least 8 characters'),
@@ -72,6 +75,7 @@ export async function createStaffUser(values: {
     user_metadata: {
       full_name: values.fullName,
       role: values.role,
+      division_access: parsed.data.divisionAccess,
       phone: values.phone,
     },
   })
@@ -80,12 +84,25 @@ export async function createStaffUser(values: {
     return { success: false, error: createError?.message || 'Failed to create user.' }
   }
 
-  // Persist designation onto profile if supplied
+  // Persist division_access and optional designation onto profile
+  const initialProfilePatch: Record<string, unknown> = {
+    division_access: parsed.data.divisionAccess,
+    updated_at: new Date().toISOString(),
+  }
   if (values.designation?.trim()) {
-    await adminSupabase
-      .from('profiles')
-      .update({ designation: values.designation.trim(), updated_at: new Date().toISOString() })
-      .eq('id', newUser.user.id)
+    initialProfilePatch.designation = values.designation.trim()
+  }
+  const { error: patchErr } = await adminSupabase
+    .from('profiles')
+    .update(initialProfilePatch)
+    .eq('id', newUser.user.id)
+
+  if (patchErr && /division_access|42703|PGRST204/i.test(patchErr.message || '')) {
+    const fallbackPatch = { ...initialProfilePatch }
+    delete fallbackPatch.division_access
+    if (Object.keys(fallbackPatch).length > 1) {
+      await adminSupabase.from('profiles').update(fallbackPatch).eq('id', newUser.user.id)
+    }
   }
 
   // Audit log
@@ -93,7 +110,7 @@ export async function createStaffUser(values: {
     p_action: 'CREATE_STAFF',
     p_entity_type: 'profile',
     p_entity_id: newUser.user.id,
-    p_description: `Owner created staff account for ${values.fullName} (${values.role})`,
+    p_description: `Owner created staff account for ${values.fullName} (${values.role}, access: ${parsed.data.divisionAccess})`,
   })
 
   revalidatePath('/dashboard/users')
@@ -208,6 +225,7 @@ export interface UpdateStaffProfileDetailsInput {
   fullName?: string
   phone?: string | null
   designation?: string | null
+  divisionAccess?: 'rent_a_car' | 'hiring' | 'both'
   nic?: string | null
   address?: string | null
   signatureUrl?: string | null
@@ -221,6 +239,11 @@ export interface UpdateStaffProfileDetailsResult {
   designation?: string | null
 }
 
+function normalizeDivisionAccessInput(val: unknown): 'rent_a_car' | 'hiring' | 'both' | undefined {
+  if (val === 'rent_a_car' || val === 'hiring' || val === 'both') return val
+  return undefined
+}
+
 function parseStaffProfileDetailsInput(
   input: FormData | UpdateStaffProfileDetailsInput,
   fallbackUserId: string
@@ -232,10 +255,12 @@ function parseStaffProfileDetailsInput(
     const addressRaw = fd.get('address')
     const phoneRaw = fd.get('phone')
     const signatureUrlRaw = fd.get('signature_url')
+    const divisionAccessRaw = fd.get('division_access')
 
     return {
       targetUserId: fd.get('target_user_id')?.toString().trim() || fallbackUserId,
       designation: fd.get('designation')?.toString().trim() || null,
+      divisionAccess: normalizeDivisionAccessInput(divisionAccessRaw?.toString().trim()),
       nic: nicRaw !== null ? nicRaw.toString().trim() || null : undefined,
       address: addressRaw !== null ? addressRaw.toString().trim() || null : undefined,
       fullName: fd.get('full_name')?.toString().trim(),
@@ -251,6 +276,7 @@ function parseStaffProfileDetailsInput(
   return {
     targetUserId: data.targetUserId?.trim() || fallbackUserId,
     designation: data.designation?.trim() || null,
+    divisionAccess: normalizeDivisionAccessInput(data.divisionAccess),
     nic: data.nic !== undefined ? data.nic?.trim() || null : undefined,
     address: data.address !== undefined ? data.address?.trim() || null : undefined,
     fullName: data.fullName?.trim(),
@@ -326,6 +352,9 @@ export async function updateStaffProfileDetailsAction(
     if (parsed.phone !== undefined) {
       updatePayload.phone = parsed.phone || null
     }
+    if (parsed.divisionAccess !== undefined && isOwner) {
+      updatePayload.division_access = parsed.divisionAccess
+    }
 
     let uploadedUrl: string | null | undefined = undefined
 
@@ -352,10 +381,20 @@ export async function updateStaffProfileDetailsAction(
       updatePayload.signature_url = parsed.signatureUrl
     }
 
-    const { error: updateErr } = await dbClient
+    let { error: updateErr } = await dbClient
       .from('profiles')
       .update(updatePayload)
       .eq('id', parsed.targetUserId)
+
+    if (updateErr && /division_access|42703|PGRST204/i.test(updateErr.message || '')) {
+      const fallbackPayload = { ...updatePayload }
+      delete fallbackPayload.division_access
+      const retry = await dbClient
+        .from('profiles')
+        .update(fallbackPayload)
+        .eq('id', parsed.targetUserId)
+      updateErr = retry.error
+    }
 
     if (updateErr) {
       return { success: false, error: updateErr.message }

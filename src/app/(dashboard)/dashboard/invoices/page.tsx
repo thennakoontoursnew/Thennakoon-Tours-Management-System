@@ -1,7 +1,12 @@
 import { createClient } from '@/lib/supabase/server'
 import Link from 'next/link'
 import { FileSpreadsheet, Plus } from 'lucide-react'
-import { getFinanceSummaryKPIs } from '@/lib/finance/finance-service'
+import {
+  getServerDivisionContext,
+  runDivisionScopedQuery,
+} from '@/lib/divisions/division-server'
+import { getDivisionScopedFinanceSummary } from '@/lib/finance/division-finance-service'
+import { DivisionBadge } from '@/components/divisions/division-badge'
 import { InvoiceFilters } from '@/components/finance/invoice-filters'
 import { InvoicesClientWrapper } from '@/components/finance/invoices-client-wrapper'
 import {
@@ -18,28 +23,46 @@ interface PageProps {
 export default async function InvoicesPage({ searchParams }: PageProps) {
   const { q, status } = await searchParams
   const supabase = await createClient()
+  const divCtx = await getServerDivisionContext(supabase, { allowOverall: true })
 
-  let query = supabase
-    .from('invoices')
-    .select(
-      'id, invoice_number, invoice_date, due_date, currency, grand_total, amount_paid, balance_due, status, customer_id, customer_snapshot, rental_vehicle_snapshot, customer:customers(full_name, mobile, whatsapp), booking:bookings(booking_number, booking_vehicles(vehicle:vehicles(brand, model, vehicle_name, registration_number)))'
-    )
-    .eq('is_archived', false)
-    .order('created_at', { ascending: false })
+  const [kpis, invoicesRes] = await Promise.all([
+    getDivisionScopedFinanceSummary(supabase, 'all', divCtx.activeView),
+    runDivisionScopedQuery(async (withDivision) => {
+      if (!withDivision && divCtx.activeView === 'hiring') {
+        return { data: [], error: null }
+      }
+      let query = withDivision
+        ? supabase
+            .from('invoices')
+            .select(
+              'id, business_division, invoice_number, invoice_date, due_date, currency, grand_total, amount_paid, balance_due, status, customer_id, customer_snapshot, rental_vehicle_snapshot, customer:customers(full_name, mobile, whatsapp), booking:bookings(booking_number, booking_vehicles(vehicle:vehicles(brand, model, vehicle_name, registration_number)))'
+            )
+            .eq('is_archived', false)
+            .order('created_at', { ascending: false })
+        : supabase
+            .from('invoices')
+            .select(
+              'id, invoice_number, invoice_date, due_date, currency, grand_total, amount_paid, balance_due, status, customer_id, customer_snapshot, rental_vehicle_snapshot, customer:customers(full_name, mobile, whatsapp), booking:bookings(booking_number, booking_vehicles(vehicle:vehicles(brand, model, vehicle_name, registration_number)))'
+            )
+            .eq('is_archived', false)
+            .order('created_at', { ascending: false })
 
-  if (status && status !== 'all') {
-    if (status === 'cancelled') {
-      query = query.in('status', ['cancelled', 'void'])
-    } else {
-      query = query.eq('status', status)
-    }
-  }
+      if (withDivision && divCtx.activeView !== 'overall') {
+        query = query.eq('business_division', divCtx.activeView)
+      }
 
-  const [kpis, { data: rawInvoices }] = await Promise.all([
-    getFinanceSummaryKPIs(supabase, 'all'),
-    query,
+      if (status && status !== 'all') {
+        if (status === 'cancelled') {
+          query = query.in('status', ['cancelled', 'void'])
+        } else {
+          query = query.eq('status', status)
+        }
+      }
+
+      return query
+    }),
   ])
-  const invoiceRows = (rawInvoices || []) as InvoiceListRow[]
+  const invoiceRows = (invoicesRes.data || []) as InvoiceListRow[]
 
   const normalizedQuery = (q || '').trim().toLowerCase()
   const filteredInvoices = normalizedQuery
@@ -66,7 +89,10 @@ export default async function InvoicesPage({ searchParams }: PageProps) {
             <FileSpreadsheet size={22} />
           </div>
           <div>
-            <h1 className="text-2xl font-black text-slate-900">Invoices &amp; Accounts Receivable</h1>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-2xl font-black text-slate-900">Invoices &amp; Accounts Receivable</h1>
+              <DivisionBadge division={divCtx.activeView} />
+            </div>
             <p className="text-xs text-slate-500 mt-0.5">
               Fast billing ledger with instant payment receipts, live quick preview, PDF download, and editing.
             </p>
@@ -74,7 +100,7 @@ export default async function InvoicesPage({ searchParams }: PageProps) {
         </div>
 
         <Link
-          href="/dashboard/invoices/new"
+          href={`/dashboard/invoices/new?division=${divCtx.concreteDivision}`}
           className="px-4 py-2.5 bg-amber-400 text-slate-900 font-bold rounded-xl text-xs hover:bg-amber-300 transition-all inline-flex items-center gap-1.5 shadow-xs cursor-pointer w-fit"
         >
           <Plus size={15} />

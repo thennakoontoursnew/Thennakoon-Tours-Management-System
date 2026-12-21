@@ -15,7 +15,7 @@ export const DAYS_PER_YEAR = 365
 const MS_PER_HOUR = 1000 * 60 * 60
 const MS_PER_DAY = HOURS_PER_DAY * MS_PER_HOUR
 
-export type RentalRateType = 'daily' | 'monthly' | 'yearly' | 'hourly'
+export type RentalRateType = 'daily' | 'monthly' | 'yearly' | 'hourly' | 'package'
 
 export interface RentalDurationResult {
   isValid: boolean
@@ -234,6 +234,8 @@ export function getBillableUnitsForRateType(
   rateType: RentalRateType = 'daily'
 ): number {
   switch (rateType) {
+    case 'package':
+      return 1
     case 'hourly':
       return Math.max(1, duration.totalHours)
     case 'monthly':
@@ -247,7 +249,7 @@ export function getBillableUnitsForRateType(
 }
 
 /**
- * Computes unit rate in target currency when switching between Daily / Monthly / Yearly / Hourly rates.
+ * Computes unit rate in target currency when switching between Daily / Monthly / Yearly / Hourly / Package rates.
  */
 export function deriveUnitRateForRateType(
   baseDailyRate: number,
@@ -256,6 +258,8 @@ export function deriveUnitRateForRateType(
 ): number {
   const daily = Math.max(0, Number(baseDailyRate || 0))
   switch (rateType) {
+    case 'package':
+      return daily
     case 'hourly':
       return Math.round((daily / HOURS_PER_DAY) * 100) / 100
     case 'monthly':

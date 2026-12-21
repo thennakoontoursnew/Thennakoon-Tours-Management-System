@@ -21,6 +21,7 @@ import {
 } from '@/lib/validations/form-field-validation'
 import { FieldErrorMessage, RequiredMark } from '@/components/shared/required-mark'
 import { toast } from '@/components/ui/app-toast'
+import { DIVISION_META, type BusinessDivision, type DivisionAccess } from '@/lib/divisions/division-config'
 
 interface Props {
   customers: any[]
@@ -28,10 +29,26 @@ interface Props {
   initialBlockingIntervals?: BlockingInterval[]
   initialCustomerId?: string
   initialLead?: any
+  initialDivision?: BusinessDivision
+  divisionAccess?: DivisionAccess
 }
 
-export default function NewBookingForm({ customers, vehicles, initialBlockingIntervals = [], initialCustomerId, initialLead }: Props) {
+export default function NewBookingForm({
+  customers,
+  vehicles,
+  initialBlockingIntervals = [],
+  initialCustomerId,
+  initialLead,
+  initialDivision = 'rent_a_car',
+  divisionAccess = 'both',
+}: Props) {
   const router = useRouter()
+  const resolvedDefaultDivision: BusinessDivision =
+    divisionAccess === 'rent_a_car' || divisionAccess === 'hiring'
+      ? divisionAccess
+      : initialLead?.business_division === 'hiring' || initialLead?.business_division === 'rent_a_car'
+      ? initialLead.business_division
+      : initialDivision
   const [customersList, setCustomersList] = useState<any[]>(customers || [])
   const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false)
   const [showUnavailableVehicles, setShowUnavailableVehicles] = useState(false)
@@ -41,6 +58,7 @@ export default function NewBookingForm({ customers, vehicles, initialBlockingInt
   const [availStatus, setAvailStatus] = useState<string | null>(null)
 
   const [formData, setFormData] = useState({
+    business_division: resolvedDefaultDivision,
     customer_id: initialCustomerId || initialLead?.customer_id || '',
     booking_date: new Date().toISOString().split('T')[0],
     rental_start_at: initialLead?.pickup_date ? `${initialLead.pickup_date}T09:00` : `${new Date().toISOString().split('T')[0]}T09:00`,
@@ -67,7 +85,9 @@ export default function NewBookingForm({ customers, vehicles, initialBlockingInt
     : null
 
   const [selectedVehicleId, setSelectedVehicleId] = useState<string>(matchedVehicle?.id || '')
-  const [serviceMode, setServiceMode] = useState<ServiceRateMode>('self_drive')
+  const [serviceMode, setServiceMode] = useState<ServiceRateMode>(
+    resolvedDefaultDivision === 'hiring' ? 'with_driver' : 'self_drive'
+  )
   const [rateType, setRateType] = useState<RentalRateType>('daily')
   const [vehicleRate, setVehicleRate] = useState<number>(Number(matchedVehicle?.daily_rate || 0))
   const [manualUnits, setManualUnits] = useState<string>('')
@@ -287,6 +307,44 @@ export default function NewBookingForm({ customers, vehicles, initialBlockingInt
       )}
 
       <form noValidate onSubmit={handleSubmit} className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-6 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Booking Business Division</p>
+            <p className="text-[11px] text-slate-400">
+              {formData.business_division === 'hiring'
+                ? 'Hiring (With Driver) — Uses HBK sequential numbering while sharing live fleet availability.'
+                : 'Rent-a-Car (Self-Drive) — Uses BK sequential numbering while sharing live fleet availability.'}
+            </p>
+          </div>
+          {divisionAccess === 'both' ? (
+            <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 p-1 gap-1">
+              {(['rent_a_car', 'hiring'] as const).map((div) => (
+                <button
+                  key={div}
+                  type="button"
+                  onClick={() => {
+                    setFormData((prev) => ({ ...prev, business_division: div }))
+                    setServiceMode(div === 'hiring' ? 'with_driver' : 'self_drive')
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                    formData.business_division === div
+                      ? div === 'hiring'
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-amber-400 text-slate-950'
+                      : 'text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  {DIVISION_META[div].shortLabel}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <span className="px-3 py-1 rounded-full text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+              {DIVISION_META[formData.business_division].label}
+            </span>
+          )}
+        </div>
+
         {/* Customer & Schedule */}
         <div className="space-y-4">
           <h3 className="text-xs font-bold uppercase tracking-wider text-amber-500 border-b border-slate-100 dark:border-slate-800 pb-2">

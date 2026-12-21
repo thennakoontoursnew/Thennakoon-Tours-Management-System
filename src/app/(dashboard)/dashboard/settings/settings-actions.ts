@@ -67,6 +67,37 @@ const companySettingsFormSchema = z.object({
   agreement_prefix: z
     .union([z.string(), z.null(), z.undefined()])
     .transform((val) => normalizeNumberPrefix(val, 'AGR')),
+  hiring_quotation_prefix: z
+    .union([z.string(), z.null(), z.undefined()])
+    .transform((val) => normalizeNumberPrefix(val, 'W/D')),
+  hiring_quotation_start_number: z
+    .union([z.number(), z.string(), z.null(), z.undefined()])
+    .transform((val) => {
+      const n = Number(val)
+      return Number.isFinite(n) && n >= 1 ? Math.floor(n) : 8120
+    }),
+  hiring_booking_prefix: z
+    .union([z.string(), z.null(), z.undefined()])
+    .transform((val) => normalizeNumberPrefix(val, 'HBK')),
+  hiring_invoice_prefix: z
+    .union([z.string(), z.null(), z.undefined()])
+    .transform((val) => normalizeNumberPrefix(val, 'HINV')),
+  hiring_receipt_prefix: z
+    .union([z.string(), z.null(), z.undefined()])
+    .transform((val) => normalizeNumberPrefix(val, 'HRCPT')),
+  hiring_agreement_prefix: z
+    .union([z.string(), z.null(), z.undefined()])
+    .transform((val) => normalizeNumberPrefix(val, 'HAGR')),
+  hiring_expense_prefix: z
+    .union([z.string(), z.null(), z.undefined()])
+    .transform((val) => normalizeNumberPrefix(val, 'HEXP')),
+  hiring_bank_account_name: optionalTrimmedText,
+  hiring_bank_name: optionalTrimmedText,
+  hiring_bank_branch: optionalTrimmedText,
+  hiring_bank_account_number: optionalTrimmedText,
+  hiring_bank_swift_code: optionalTrimmedText,
+  hiring_whatsapp_number: optionalTrimmedText,
+  hiring_default_quotation_terms: optionalTrimmedText,
   default_invoice_terms: optionalTrimmedText,
   default_special_notes: optionalTrimmedText,
   signature_url: optionalTrimmedText,
@@ -165,6 +196,20 @@ export async function saveCompanySettings(
       invoice_prefix: readInputField(input, 'invoice_prefix'),
       receipt_prefix: readInputField(input, 'receipt_prefix'),
       agreement_prefix: readInputField(input, 'agreement_prefix'),
+      hiring_quotation_prefix: readInputField(input, 'hiring_quotation_prefix'),
+      hiring_quotation_start_number: readInputField(input, 'hiring_quotation_start_number'),
+      hiring_booking_prefix: readInputField(input, 'hiring_booking_prefix'),
+      hiring_invoice_prefix: readInputField(input, 'hiring_invoice_prefix'),
+      hiring_receipt_prefix: readInputField(input, 'hiring_receipt_prefix'),
+      hiring_agreement_prefix: readInputField(input, 'hiring_agreement_prefix'),
+      hiring_expense_prefix: readInputField(input, 'hiring_expense_prefix'),
+      hiring_bank_account_name: readInputField(input, 'hiring_bank_account_name'),
+      hiring_bank_name: readInputField(input, 'hiring_bank_name'),
+      hiring_bank_branch: readInputField(input, 'hiring_bank_branch'),
+      hiring_bank_account_number: readInputField(input, 'hiring_bank_account_number'),
+      hiring_bank_swift_code: readInputField(input, 'hiring_bank_swift_code'),
+      hiring_whatsapp_number: readInputField(input, 'hiring_whatsapp_number'),
+      hiring_default_quotation_terms: readInputField(input, 'hiring_default_quotation_terms'),
       default_invoice_terms: readInputField(input, 'default_invoice_terms'),
       default_special_notes: readInputField(input, 'default_special_notes'),
       signature_url: readInputField(input, 'signature_url'),
@@ -275,13 +320,27 @@ export async function saveCompanySettings(
       }
     }
 
-    // Defensive fallback if PostgREST schema cache temporarily misses newly added column
+    // Defensive fallback if PostgREST schema cache temporarily misses newly added columns
     if (
       error &&
-      /fleet_manager_whatsapp|schema cache|PGRST204/i.test(error.message || '')
+      /fleet_manager_whatsapp|hiring_|schema cache|PGRST204|42703/i.test(error.message || '')
     ) {
       const payloadWithoutOptional = { ...payload }
       delete payloadWithoutOptional.fleet_manager_whatsapp
+      delete payloadWithoutOptional.hiring_quotation_prefix
+      delete payloadWithoutOptional.hiring_quotation_start_number
+      delete payloadWithoutOptional.hiring_booking_prefix
+      delete payloadWithoutOptional.hiring_invoice_prefix
+      delete payloadWithoutOptional.hiring_receipt_prefix
+      delete payloadWithoutOptional.hiring_agreement_prefix
+      delete payloadWithoutOptional.hiring_expense_prefix
+      delete payloadWithoutOptional.hiring_bank_account_name
+      delete payloadWithoutOptional.hiring_bank_name
+      delete payloadWithoutOptional.hiring_bank_branch
+      delete payloadWithoutOptional.hiring_bank_account_number
+      delete payloadWithoutOptional.hiring_bank_swift_code
+      delete payloadWithoutOptional.hiring_whatsapp_number
+      delete payloadWithoutOptional.hiring_default_quotation_terms
       const dbClient = process.env.SUPABASE_SERVICE_ROLE_KEY ? createAdminClient() : supabase
       const retryRes = await writeSettings(dbClient, payloadWithoutOptional)
       error = retryRes.error

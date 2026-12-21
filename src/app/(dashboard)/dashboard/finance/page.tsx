@@ -12,7 +12,16 @@ import {
   AlertCircle,
   CheckCircle2,
 } from 'lucide-react'
-import { getFinanceSummaryKPIs } from '@/lib/finance/finance-service'
+import {
+  getServerDivisionContext,
+  runDivisionScopedQuery,
+} from '@/lib/divisions/division-server'
+import {
+  getDivisionScopedFinanceSummary,
+  getDualDivisionFinanceComparison,
+} from '@/lib/finance/division-finance-service'
+import { DivisionBadge } from '@/components/divisions/division-badge'
+import { OverallDivisionSummaryCard } from '@/components/finance/overall-division-summary-card'
 import { RecordPaymentButton } from '@/components/finance/record-payment-button'
 import { NewExpenseButton } from '@/components/finance/new-expense-button'
 import { FinancePeriodFilter } from '@/components/finance/finance-period-filter'
@@ -26,42 +35,87 @@ interface PageProps {
 export default async function FinanceDashboardPage({ searchParams }: PageProps) {
   const { period = 'this_month' } = await searchParams
   const supabase = await createClient()
+  const divCtx = await getServerDivisionContext(supabase, { allowOverall: true })
 
-  // Fetch Authoritative Finance KPIs
-  const kpis = await getFinanceSummaryKPIs(supabase, period)
+  const [
+    kpis,
+    divisionComparison,
+    recentInvoicesRes,
+    recentPaymentsRes,
+    recentExpensesRes,
+    recentReceiptsRes,
+  ] = await Promise.all([
+    getDivisionScopedFinanceSummary(supabase, period, divCtx.activeView),
+    divCtx.activeView === 'overall'
+      ? getDualDivisionFinanceComparison(supabase, period)
+      : Promise.resolve(null),
+    runDivisionScopedQuery(async (withDivision) => {
+      if (!withDivision && divCtx.activeView === 'hiring') {
+        return { data: [], error: null }
+      }
+      let q = supabase
+        .from('invoices')
+        .select(
+          'id, invoice_number, invoice_date, due_date, currency, grand_total, amount_paid, balance_due, status, customer_id, customer_snapshot, rental_vehicle_snapshot, customer:customers(full_name, mobile, whatsapp), booking:bookings(booking_number, booking_vehicles(vehicle:vehicles(brand, model, vehicle_name, registration_number)))'
+        )
+        .eq('is_archived', false)
+        .order('created_at', { ascending: false })
+        .limit(5)
+      if (withDivision && divCtx.activeView !== 'overall') {
+        q = q.eq('business_division', divCtx.activeView)
+      }
+      return q
+    }),
+    runDivisionScopedQuery(async (withDivision) => {
+      if (!withDivision && divCtx.activeView === 'hiring') {
+        return { data: [], error: null }
+      }
+      let q = supabase
+        .from('payments')
+        .select('id, payment_number, amount, currency, payment_for, allocation_label, payment_method, payment_date, reference_number, customer:customers(full_name), invoice:invoices(invoice_number)')
+        .eq('status', 'completed')
+        .order('created_at', { ascending: false })
+        .limit(5)
+      if (withDivision && divCtx.activeView !== 'overall') {
+        q = q.eq('business_division', divCtx.activeView)
+      }
+      return q
+    }),
+    runDivisionScopedQuery(async (withDivision) => {
+      if (!withDivision && divCtx.activeView === 'hiring') {
+        return { data: [], error: null }
+      }
+      let q = supabase
+        .from('expenses')
+        .select('id, expense_number, category, description, amount, expense_date')
+        .neq('status', 'cancelled')
+        .order('created_at', { ascending: false })
+        .limit(5)
+      if (withDivision && divCtx.activeView !== 'overall') {
+        q = q.eq('business_division', divCtx.activeView)
+      }
+      return q
+    }),
+    runDivisionScopedQuery(async (withDivision) => {
+      if (!withDivision && divCtx.activeView === 'hiring') {
+        return { data: [], error: null }
+      }
+      let q = supabase
+        .from('receipts')
+        .select('id, receipt_number, amount, payment_method, created_at, customer:customers(full_name)')
+        .order('created_at', { ascending: false })
+        .limit(5)
+      if (withDivision && divCtx.activeView !== 'overall') {
+        q = q.eq('business_division', divCtx.activeView)
+      }
+      return q
+    }),
+  ])
 
-  // Fetch Recent Invoices
-  const { data: recentInvoices } = await supabase
-    .from('invoices')
-    .select(
-      'id, invoice_number, invoice_date, due_date, currency, grand_total, amount_paid, balance_due, status, customer_id, customer_snapshot, rental_vehicle_snapshot, customer:customers(full_name, mobile, whatsapp), booking:bookings(booking_number, booking_vehicles(vehicle:vehicles(brand, model, vehicle_name, registration_number)))'
-    )
-    .eq('is_archived', false)
-    .order('created_at', { ascending: false })
-    .limit(5)
-
-  // Fetch Recent Payments
-  const { data: recentPayments } = await supabase
-    .from('payments')
-    .select('id, payment_number, amount, currency, payment_for, allocation_label, payment_method, payment_date, reference_number, customer:customers(full_name), invoice:invoices(invoice_number)')
-    .eq('status', 'completed')
-    .order('created_at', { ascending: false })
-    .limit(5)
-
-  // Fetch Recent Expenses
-  const { data: recentExpenses } = await supabase
-    .from('expenses')
-    .select('id, expense_number, category, description, amount, expense_date')
-    .neq('status', 'cancelled')
-    .order('created_at', { ascending: false })
-    .limit(5)
-
-  // Fetch Recent Receipts
-  const { data: recentReceipts } = await supabase
-    .from('receipts')
-    .select('id, receipt_number, amount, payment_method, created_at, customer:customers(full_name)')
-    .order('created_at', { ascending: false })
-    .limit(5)
+  const recentInvoices = recentInvoicesRes.data || []
+  const recentPayments = recentPaymentsRes.data || []
+  const recentExpenses = recentExpensesRes.data || []
+  const recentReceipts = recentReceiptsRes.data || []
 
   const toSafeNumber = (value: unknown): number => {
     const num = Number(value ?? 0)
@@ -108,7 +162,10 @@ export default async function FinanceDashboardPage({ searchParams }: PageProps) 
               <Landmark size={22} />
             </div>
             <div>
-              <h1 className="text-2xl font-black text-slate-900 dark:text-white">Finance Dashboard</h1>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h1 className="text-2xl font-black text-slate-900 dark:text-white">Finance Dashboard</h1>
+                <DivisionBadge division={divCtx.activeView} />
+              </div>
               <p className="text-xs text-slate-500 mt-0.5">Authoritative cash flow, billing ledger, expenses, and collections overview.</p>
             </div>
           </div>
@@ -125,16 +182,22 @@ export default async function FinanceDashboardPage({ searchParams }: PageProps) 
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Link
-            href="/dashboard/invoices/new"
+            href={`/dashboard/invoices/new?division=${divCtx.concreteDivision}`}
             className="px-3.5 py-2 rounded-xl bg-amber-400 text-slate-950 font-bold text-xs hover:bg-amber-300 transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
           >
             <Plus size={14} />
             <span>+ New Invoice</span>
           </Link>
 
-          <RecordPaymentButton />
+          <RecordPaymentButton
+            activeDivision={divCtx.concreteDivision}
+            divisionAccess={divCtx.divisionAccess}
+          />
 
-          <NewExpenseButton />
+          <NewExpenseButton
+            activeDivision={divCtx.concreteDivision}
+            divisionAccess={divCtx.divisionAccess}
+          />
 
           <Link
             href="/dashboard/invoices?status=overdue"
@@ -149,10 +212,17 @@ export default async function FinanceDashboardPage({ searchParams }: PageProps) 
             className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-xs hover:bg-slate-200 dark:hover:bg-slate-700 transition-all flex items-center gap-1.5"
           >
             <FileBarChart size={14} />
-            <span>Reports & Statements</span>
+            <span>Reports &amp; Statements</span>
           </Link>
         </div>
       </div>
+
+      {divisionComparison && (
+        <OverallDivisionSummaryCard
+          comparison={divisionComparison}
+          periodLabel={period.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())}
+        />
+      )}
 
       {/* PRIMARY FINANCE KPI CARDS */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">

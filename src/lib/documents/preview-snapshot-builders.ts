@@ -36,6 +36,11 @@ export async function fetchClientCompanySettingsCached(): Promise<Record<string,
 }
 
 export interface QuotationPreviewFormState {
+  business_division?: 'rent_a_car' | 'hiring' | string
+  nature_of_quotation?: string
+  delivery_date_label?: string
+  payment_terms?: string
+  due_date?: string
   quotation_number?: string
   status?: string
   quotation_date: string
@@ -76,6 +81,8 @@ export interface QuotationPreviewLineItem {
   unit_rate?: number
   driver_charge?: number
   additional_charge?: number
+  allowed_km?: number | null
+  extra_km_charge?: number | null
 }
 
 export interface QuotationPreviewVehicleRef {
@@ -122,13 +129,23 @@ export function buildQuotationPreviewPayload(params: {
       unit_rate: unitRate,
       driver_charge: driverCharge,
       additional_charge: additionalCharge,
+      allowed_km: it.allowed_km !== undefined && it.allowed_km !== null ? Number(it.allowed_km) : null,
+      extra_km_charge:
+        it.extra_km_charge !== undefined && it.extra_km_charge !== null ? Number(it.extra_km_charge) : null,
       line_total: lineTotal,
     }
   })
 
   return {
     id: 'draft-preview',
-    quotation_number: formData.quotation_number || 'DRAFT PREVIEW',
+    business_division: formData.business_division === 'hiring' ? 'hiring' : 'rent_a_car',
+    nature_of_quotation: formData.nature_of_quotation || '',
+    delivery_date_label: formData.delivery_date_label || '',
+    payment_terms: formData.payment_terms || '',
+    due_date: formData.due_date || '',
+    quotation_number:
+      formData.quotation_number ||
+      (formData.business_division === 'hiring' ? 'W/D-PREVIEW' : 'DRAFT PREVIEW'),
     status: formData.status || 'draft',
     quotation_date: formData.quotation_date,
     rental_start_date: formData.rental_start_date,

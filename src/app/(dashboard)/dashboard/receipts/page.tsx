@@ -1,6 +1,11 @@
 import { createClient } from '@/lib/supabase/server'
 import Link from 'next/link'
 import { WalletCards, Printer, Search, Send } from 'lucide-react'
+import {
+  getServerDivisionContext,
+  runDivisionScopedQuery,
+} from '@/lib/divisions/division-server'
+import { DivisionBadge } from '@/components/divisions/division-badge'
 
 import {
   toSafeNumber,
@@ -16,17 +21,28 @@ interface PageProps {
 export default async function ReceiptsPage({ searchParams }: PageProps) {
   const { q } = await searchParams
   const supabase = await createClient()
+  const divCtx = await getServerDivisionContext(supabase, { allowOverall: true })
 
-  let query = supabase
-    .from('receipts')
-    .select('*, customer:customers(full_name, mobile, whatsapp)')
-    .order('created_at', { ascending: false })
+  const receiptsRes = await runDivisionScopedQuery(async (withDivision) => {
+    if (!withDivision && divCtx.activeView === 'hiring') {
+      return { data: [], error: null }
+    }
+    let query = supabase
+      .from('receipts')
+      .select('*, customer:customers(full_name, mobile, whatsapp)')
+      .order('created_at', { ascending: false })
 
-  if (q) {
-    query = query.or(`receipt_number.ilike.%${q}%`)
-  }
+    if (withDivision && divCtx.activeView !== 'overall') {
+      query = query.eq('business_division', divCtx.activeView)
+    }
 
-  const { data: receipts } = await query
+    if (q) {
+      query = query.or(`receipt_number.ilike.%${q}%`)
+    }
+
+    return query
+  })
+  const receipts = receiptsRes.data || []
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-16">
@@ -37,7 +53,10 @@ export default async function ReceiptsPage({ searchParams }: PageProps) {
             <WalletCards size={22} />
           </div>
           <div>
-            <h1 className="text-2xl font-black text-slate-900 dark:text-white">Payment Receipts</h1>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-2xl font-black text-slate-900 dark:text-white">Payment Receipts</h1>
+              <DivisionBadge division={divCtx.activeView} />
+            </div>
             <p className="text-xs text-slate-500 mt-0.5">Official proof-of-payment receipts generated for customer transactions.</p>
           </div>
         </div>
@@ -87,7 +106,10 @@ export default async function ReceiptsPage({ searchParams }: PageProps) {
                   return (
                     <tr key={item.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-850/50 transition-colors">
                       <td className="py-3.5 px-4">
-                        <div className="font-mono font-bold text-amber-500">{item.receipt_number || 'RCPT'}</div>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-mono font-bold text-amber-500">{item.receipt_number || 'RCPT'}</span>
+                          <DivisionBadge division={item.business_division} size="xs" />
+                        </div>
                         {item.payment_reason && (
                           <div className="text-[10px] text-slate-500 mt-0.5">{item.payment_reason}</div>
                         )}

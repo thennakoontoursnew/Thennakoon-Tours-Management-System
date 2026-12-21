@@ -28,6 +28,7 @@ import {
   archiveJsPdfInBackground,
   buildPcloudPdfFilename,
 } from '@/lib/storage/pcloud-client-archive'
+import type { ActiveDivisionView } from '@/lib/divisions/division-config'
 
 interface ReportsClientProps {
   initialKPIs: FinanceKPIs
@@ -54,6 +55,7 @@ interface ReportsClientProps {
   }
   currentPeriod: string
   currentCustomerId?: string
+  activeDivision?: ActiveDivisionView
 }
 
 export function FinanceReportsClient({
@@ -64,6 +66,7 @@ export function FinanceReportsClient({
   initialStatement,
   currentPeriod,
   currentCustomerId,
+  activeDivision = 'rent_a_car',
 }: ReportsClientProps) {
   const [activeTab, setActiveTab] = useState<'overview' | 'methods' | 'statement' | 'aging'>('overview')
   const [selectedCustomerId, setSelectedCustomerId] = useState(currentCustomerId || customers[0]?.id || '')
@@ -153,6 +156,7 @@ export function FinanceReportsClient({
         initialStatement.customer.id
       ),
       category: 'Reports',
+      businessDivision: activeDivision,
       logDownload: false,
       entityId: initialStatement.customer.id,
       referenceCode:

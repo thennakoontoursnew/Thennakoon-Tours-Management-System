@@ -25,12 +25,40 @@ interface Profile {
   full_name: string
   email: string
   role: string
+  division_access?: string | null
   is_active: boolean
   phone: string | null
   designation: string | null
   signature_url: string | null
   last_login_at: string | null
   created_at: string
+}
+
+const DIVISION_ACCESS_OPTIONS = [
+  { value: 'both', label: 'Both Divisions (Rent-a-Car & Hiring)' },
+  { value: 'rent_a_car', label: 'Rent-a-Car Only' },
+  { value: 'hiring', label: 'Hiring (With Driver) Only' },
+] as const
+
+function DivisionAccessBadge({ divisionAccess }: { divisionAccess?: string | null }) {
+  const val = divisionAccess === 'rent_a_car' || divisionAccess === 'hiring' ? divisionAccess : 'both'
+  const styles: Record<string, string> = {
+    both: 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-200 dark:border-indigo-500/30',
+    rent_a_car: 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-500/30',
+    hiring: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/30',
+  }
+  const labels: Record<string, string> = {
+    both: 'Both Divisions',
+    rent_a_car: 'Rent-a-Car Only',
+    hiring: 'Hiring (W/D) Only',
+  }
+  return (
+    <span
+      className={`inline-flex items-center px-2 py-0.5 text-[10px] font-bold rounded-full border ${styles[val]}`}
+    >
+      {labels[val]}
+    </span>
+  )
 }
 
 const ROLES = [
@@ -72,10 +100,19 @@ function CreateStaffModal({ onClose, onCreated }: { onClose: () => void; onCreat
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [showPassword, setShowPassword] = useState(false)
-  const [form, setForm] = useState({
+  const [form, setForm] = useState<{
+    fullName: string
+    email: string
+    role: string
+    divisionAccess: 'rent_a_car' | 'hiring' | 'both'
+    phone: string
+    designation: string
+    password: string
+  }>({
     fullName: '',
     email: '',
     role: 'viewer',
+    divisionAccess: 'both',
     phone: '',
     designation: '',
     password: '',
@@ -176,6 +213,27 @@ function CreateStaffModal({ onClose, onCreated }: { onClose: () => void; onCreat
             </div>
             <div className="sm:col-span-2">
               <label className="block text-xs font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1.5">
+                Business Division Access
+              </label>
+              <select
+                value={form.divisionAccess}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    divisionAccess: e.target.value as 'rent_a_car' | 'hiring' | 'both',
+                  })
+                }
+                className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:border-amber-400"
+              >
+                {DIVISION_ACCESS_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1.5">
                 Job Designation (optional)
               </label>
               <input
@@ -247,6 +305,11 @@ function EditStaffSignatureModal({
   const [designation, setDesignation] = useState(profile.designation || '')
   const [fullName, setFullName] = useState(profile.full_name || '')
   const [phone, setPhone] = useState(profile.phone || '')
+  const [divisionAccess, setDivisionAccess] = useState<'rent_a_car' | 'hiring' | 'both'>(
+    profile.division_access === 'rent_a_car' || profile.division_access === 'hiring'
+      ? profile.division_access
+      : 'both'
+  )
   const [signatureUrl, setSignatureUrl] = useState<string | null>(profile.signature_url || null)
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -259,6 +322,7 @@ function EditStaffSignatureModal({
         fullName,
         phone,
         designation,
+        divisionAccess,
         signatureUrl,
         removeSignature: !signatureUrl,
       })
@@ -327,17 +391,37 @@ function EditStaffSignatureModal({
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1">
-              Official Job Designation
-            </label>
-            <input
-              type="text"
-              value={designation}
-              onChange={(e) => setDesignation(e.target.value)}
-              placeholder="e.g. Executive Operation, Technical Officer, Director"
-              className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-amber-400"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1">
+                Official Job Designation
+              </label>
+              <input
+                type="text"
+                value={designation}
+                onChange={(e) => setDesignation(e.target.value)}
+                placeholder="e.g. Executive Operation, Technical Officer, Director"
+                className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-amber-400"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1">
+                Business Division Access
+              </label>
+              <select
+                value={divisionAccess}
+                onChange={(e) =>
+                  setDivisionAccess(e.target.value as 'rent_a_car' | 'hiring' | 'both')
+                }
+                className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-amber-400"
+              >
+                {DIVISION_ACCESS_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           <SignatureUploadField
@@ -549,7 +633,10 @@ export function UsersTable({
                         </div>
                       </td>
                       <td className="px-5 py-3.5 space-y-1">
-                        <RoleBadge role={profile.role} />
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <RoleBadge role={profile.role} />
+                          <DivisionAccessBadge divisionAccess={profile.division_access} />
+                        </div>
                         {profile.designation && (
                           <div className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                             {profile.designation}

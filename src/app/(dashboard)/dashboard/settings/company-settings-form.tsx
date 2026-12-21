@@ -34,6 +34,20 @@ interface CompanySettings {
   invoice_prefix: string | null
   receipt_prefix: string | null
   agreement_prefix?: string | null
+  hiring_quotation_prefix?: string | null
+  hiring_quotation_start_number?: number | null
+  hiring_booking_prefix?: string | null
+  hiring_invoice_prefix?: string | null
+  hiring_receipt_prefix?: string | null
+  hiring_agreement_prefix?: string | null
+  hiring_expense_prefix?: string | null
+  hiring_bank_account_name?: string | null
+  hiring_bank_name?: string | null
+  hiring_bank_branch?: string | null
+  hiring_bank_account_number?: string | null
+  hiring_bank_swift_code?: string | null
+  hiring_whatsapp_number?: string | null
+  hiring_default_quotation_terms?: string | null
   default_invoice_terms: string | null
   default_special_notes: string | null
   signature_url: string | null
@@ -214,12 +228,20 @@ export function CompanySettingsForm({
     invoice: initialValues?.invoice_prefix || invoiceCounter?.prefix,
     receipt: initialValues?.receipt_prefix,
     agreement: initialValues?.agreement_prefix,
+    hiringQuotation: initialValues?.hiring_quotation_prefix,
+    hiringQuotationStartNumber: initialValues?.hiring_quotation_start_number,
+    hiringBooking: initialValues?.hiring_booking_prefix,
+    hiringInvoice: initialValues?.hiring_invoice_prefix,
+    hiringReceipt: initialValues?.hiring_receipt_prefix,
+    hiringAgreement: initialValues?.hiring_agreement_prefix,
+    hiringExpense: initialValues?.hiring_expense_prefix,
   })
   const effectivePreviews: DocumentNumberPreviews = numberPreviews || fallbackPreviews
   const invPrefix = normalizeNumberPrefix(
     initialValues?.invoice_prefix || invoiceCounter?.prefix,
     'INV'
   )
+  const hInvPrefix = normalizeNumberPrefix(initialValues?.hiring_invoice_prefix, 'HINV')
   const invNextNo = effectivePreviews.invoiceNumber
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -250,6 +272,20 @@ export function CompanySettingsForm({
       invoice_prefix: getString('invoice_prefix'),
       receipt_prefix: getString('receipt_prefix'),
       agreement_prefix: getString('agreement_prefix'),
+      hiring_quotation_prefix: getString('hiring_quotation_prefix'),
+      hiring_quotation_start_number: getString('hiring_quotation_start_number'),
+      hiring_booking_prefix: getString('hiring_booking_prefix'),
+      hiring_invoice_prefix: getString('hiring_invoice_prefix'),
+      hiring_receipt_prefix: getString('hiring_receipt_prefix'),
+      hiring_agreement_prefix: getString('hiring_agreement_prefix'),
+      hiring_expense_prefix: getString('hiring_expense_prefix'),
+      hiring_bank_account_name: getString('hiring_bank_account_name'),
+      hiring_bank_name: getString('hiring_bank_name'),
+      hiring_bank_branch: getString('hiring_bank_branch'),
+      hiring_bank_account_number: getString('hiring_bank_account_number'),
+      hiring_bank_swift_code: getString('hiring_bank_swift_code'),
+      hiring_whatsapp_number: getString('hiring_whatsapp_number'),
+      hiring_default_quotation_terms: getString('hiring_default_quotation_terms'),
       default_invoice_terms: getString('default_invoice_terms'),
       default_special_notes: getString('default_special_notes'),
       signature_url: signatureUrl || null,
@@ -767,44 +803,160 @@ export function CompanySettingsForm({
           </span>
         </div>
         <div className="p-6 space-y-6">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-            <FormField
-              label="Quotation Prefix"
-              name="quotation_prefix"
-              defaultValue={normalizeNumberPrefix(initialValues?.quotation_prefix, 'QT')}
-              placeholder="QT"
-            />
-            <FormField
-              label="Booking Prefix"
-              name="booking_prefix"
-              defaultValue={normalizeNumberPrefix(initialValues?.booking_prefix, 'BK')}
-              placeholder="BK"
-            />
-            <FormField
-              label="Receipt Prefix"
-              name="receipt_prefix"
-              defaultValue={normalizeNumberPrefix(initialValues?.receipt_prefix, 'RCPT')}
-              placeholder="RCPT"
-            />
-            <FormField
-              label="Agreement Prefix"
-              name="agreement_prefix"
-              defaultValue={normalizeNumberPrefix(initialValues?.agreement_prefix, 'AGR')}
-              placeholder="AGR"
-            />
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400 mb-3">
+              Rent-a-Car Division (Self-Drive) Prefixes
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <FormField
+                label="Quotation Prefix"
+                name="quotation_prefix"
+                defaultValue={normalizeNumberPrefix(initialValues?.quotation_prefix, 'QT')}
+                placeholder="QT"
+              />
+              <FormField
+                label="Booking Prefix"
+                name="booking_prefix"
+                defaultValue={normalizeNumberPrefix(initialValues?.booking_prefix, 'BK')}
+                placeholder="BK"
+              />
+              <FormField
+                label="Receipt Prefix"
+                name="receipt_prefix"
+                defaultValue={normalizeNumberPrefix(initialValues?.receipt_prefix, 'RCPT')}
+                placeholder="RCPT"
+              />
+              <FormField
+                label="Agreement Prefix"
+                name="agreement_prefix"
+                defaultValue={normalizeNumberPrefix(initialValues?.agreement_prefix, 'AGR')}
+                placeholder="AGR"
+              />
+            </div>
+          </div>
+
+          <div className="pt-4 border-t border-slate-100 dark:border-slate-800">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 mb-3">
+              Hiring (With Driver / Tours) Division Prefixes &amp; Bank Defaults
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <FormField
+                label="Hiring Quotation Prefix"
+                name="hiring_quotation_prefix"
+                defaultValue={normalizeNumberPrefix(initialValues?.hiring_quotation_prefix, 'W/D')}
+                placeholder="W/D"
+              />
+              <FormField
+                label="Hiring Quotation Start #"
+                name="hiring_quotation_start_number"
+                type="number"
+                defaultValue={String(initialValues?.hiring_quotation_start_number ?? 8120)}
+                placeholder="8120"
+              />
+              <FormField
+                label="Hiring Booking Prefix"
+                name="hiring_booking_prefix"
+                defaultValue={normalizeNumberPrefix(initialValues?.hiring_booking_prefix, 'HBK')}
+                placeholder="HBK"
+              />
+              <FormField
+                label="Hiring Invoice Prefix"
+                name="hiring_invoice_prefix"
+                defaultValue={hInvPrefix}
+                placeholder="HINV"
+              />
+              <FormField
+                label="Hiring Receipt Prefix"
+                name="hiring_receipt_prefix"
+                defaultValue={normalizeNumberPrefix(initialValues?.hiring_receipt_prefix, 'HRCPT')}
+                placeholder="HRCPT"
+              />
+              <FormField
+                label="Hiring Agreement Prefix"
+                name="hiring_agreement_prefix"
+                defaultValue={normalizeNumberPrefix(initialValues?.hiring_agreement_prefix, 'HAGR')}
+                placeholder="HAGR"
+              />
+              <FormField
+                label="Hiring Expense Prefix"
+                name="hiring_expense_prefix"
+                defaultValue={normalizeNumberPrefix(initialValues?.hiring_expense_prefix, 'HEXP')}
+                placeholder="HEXP"
+              />
+              <FormField
+                label="Hiring Payment Slip WhatsApp"
+                name="hiring_whatsapp_number"
+                defaultValue={initialValues?.hiring_whatsapp_number ?? '+94 777273820'}
+                placeholder="+94 777273820"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 mt-4">
+              <FormField
+                label="Hiring Bank Account Name"
+                name="hiring_bank_account_name"
+                defaultValue={initialValues?.hiring_bank_account_name ?? 'Thennakoon Tours (Pvt) Ltd'}
+                placeholder="Thennakoon Tours (Pvt) Ltd"
+              />
+              <FormField
+                label="Hiring Bank Name"
+                name="hiring_bank_name"
+                defaultValue={initialValues?.hiring_bank_name ?? 'Nations Trust Bank'}
+                placeholder="Nations Trust Bank"
+              />
+              <FormField
+                label="Hiring Bank Branch"
+                name="hiring_bank_branch"
+                defaultValue={initialValues?.hiring_bank_branch ?? 'Nugegoda'}
+                placeholder="Nugegoda"
+              />
+              <FormField
+                label="Hiring Bank Account #"
+                name="hiring_bank_account_number"
+                defaultValue={initialValues?.hiring_bank_account_number ?? '100530013843'}
+                placeholder="100530013843"
+              />
+              <FormField
+                label="Hiring SWIFT Code"
+                name="hiring_bank_swift_code"
+                defaultValue={initialValues?.hiring_bank_swift_code ?? 'NTBCLKLX'}
+                placeholder="NTBCLKLX"
+              />
+            </div>
+
+            <div className="mt-4">
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1.5">
+                Default Hiring (W/D) Quotation Terms (One Clause Per Line)
+              </label>
+              <textarea
+                name="hiring_default_quotation_terms"
+                rows={4}
+                defaultValue={
+                  initialValues?.hiring_default_quotation_terms ??
+                  `Above rates are With Driver & Fuel.\nRate given to the itinerary given. If changing the itinerary prices subjected to change.\nKilometers will be calculated garage to garage basis. (Nugegoda)\nAll Vehicles are fully insured.\nIn case of a break-down a substitute vehicle will be provided Island-Wide 24 Hours.\nAbove rates are excluding Tax, Highway, Paging, parking and entrance fee.\nAbove rates subject to change prevailing fuel fluctuations.\nResponsible, Professional & well-mannered English speaking Drivers.\nThis quotation valid 24 hours only\nExtra mileage and extra hours should be settled at the end of the hire.\nFull payment required to settle before the hire\nWhatsApp the payment slip to +94 777273820 as the reference.`
+                }
+                className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white rounded-lg px-3.5 py-2.5 text-xs focus:outline-none focus:border-amber-400"
+              />
+            </div>
           </div>
 
           <div className="pt-4 border-t border-slate-100 dark:border-slate-800">
             <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-3">
-              Live Next Sequential Numbers (Year {colomboYear} • Zero Skips)
+              Live Next Sequential Numbers — Rent-a-Car &amp; Hiring (Year {colomboYear} • Zero Skips)
             </p>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
               {[
-                { label: 'Next Quotation #', val: effectivePreviews.quotationNumber },
-                { label: 'Next Booking #', val: effectivePreviews.bookingNumber },
-                { label: 'Next Invoice #', val: effectivePreviews.invoiceNumber },
-                { label: 'Next Receipt #', val: effectivePreviews.receiptNumber },
-                { label: 'Next Agreement #', val: effectivePreviews.agreementNumber },
+                { label: 'Rent-a-Car Quotation #', val: effectivePreviews.quotationNumber },
+                { label: 'Rent-a-Car Booking #', val: effectivePreviews.bookingNumber },
+                { label: 'Rent-a-Car Invoice #', val: effectivePreviews.invoiceNumber },
+                { label: 'Rent-a-Car Receipt #', val: effectivePreviews.receiptNumber },
+                { label: 'Rent-a-Car Agreement #', val: effectivePreviews.agreementNumber },
+                { label: 'Hiring Quotation #', val: effectivePreviews.hiringQuotationNumber, hiring: true },
+                { label: 'Hiring Booking #', val: effectivePreviews.hiringBookingNumber, hiring: true },
+                { label: 'Hiring Invoice #', val: effectivePreviews.hiringInvoiceNumber, hiring: true },
+                { label: 'Hiring Receipt #', val: effectivePreviews.hiringReceiptNumber, hiring: true },
+                { label: 'Hiring Agreement #', val: effectivePreviews.hiringAgreementNumber, hiring: true },
+                { label: 'Hiring Expense #', val: effectivePreviews.hiringExpenseNumber, hiring: true },
                 { label: 'Owner Agreement #', val: effectivePreviews.ownerAgreementNumber },
                 { label: 'Expense Voucher #', val: effectivePreviews.expenseNumber },
                 { label: 'Next Lead #', val: effectivePreviews.leadNumber },
@@ -817,7 +969,11 @@ export function CompanySettingsForm({
               ].map((item) => (
                 <div
                   key={item.label}
-                  className="rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800 px-3 py-2"
+                  className={`rounded-lg border px-3 py-2 ${
+                    'hiring' in item && item.hiring
+                      ? 'bg-emerald-50/60 dark:bg-emerald-950/20 border-emerald-200/80 dark:border-emerald-800/40'
+                      : 'bg-slate-50 dark:bg-slate-950 border-slate-200/80 dark:border-slate-800'
+                  }`}
                 >
                   <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 truncate">
                     {item.label}
@@ -829,7 +985,7 @@ export function CompanySettingsForm({
               ))}
             </div>
             <p className="mt-3 text-[11px] text-slate-500">
-              Year-Only Rollover Policy: When the Sri Lanka calendar year changes from {colomboYear} to {colomboYear + 1}, only the year segment updates while sequential counters continue +1 (e.g. {invPrefix}-{colomboYear}-000084 → {invPrefix}-{colomboYear + 1}-000085).
+              Year-Only Rollover Policy: When the Sri Lanka calendar year changes from {colomboYear} to {colomboYear + 1}, only the year segment updates while sequential counters continue +1 (e.g. {invPrefix}-{colomboYear}-000084 → {invPrefix}-{colomboYear + 1}-000085, {hInvPrefix}-{colomboYear}-000012 → {hInvPrefix}-{colomboYear + 1}-000013).
             </p>
           </div>
         </div>

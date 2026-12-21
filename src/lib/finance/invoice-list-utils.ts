@@ -14,6 +14,7 @@ export interface InvoiceVehicleJoin {
 
 export interface InvoiceListRow {
   id: string
+  business_division?: string | null
   invoice_number?: string | null
   invoice_date?: string | null
   due_date?: string | null

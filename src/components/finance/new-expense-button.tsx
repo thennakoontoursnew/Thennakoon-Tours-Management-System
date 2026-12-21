@@ -6,8 +6,15 @@ import { ReceiptText } from 'lucide-react'
 import { NewExpenseModal } from './new-expense-modal'
 import { toast } from '@/components/ui/app-toast'
 import { apiRequestJson } from '@/lib/api/client-fetch'
+import type { BusinessDivision, DivisionAccess } from '@/lib/divisions/division-config'
 
-export function NewExpenseButton() {
+export function NewExpenseButton({
+  activeDivision = 'rent_a_car',
+  divisionAccess = 'both',
+}: {
+  activeDivision?: BusinessDivision
+  divisionAccess?: DivisionAccess
+}) {
   const router = useRouter()
   const [isOpen, setIsOpen] = useState(false)
 
@@ -35,6 +42,8 @@ export function NewExpenseButton() {
         isOpen={isOpen}
         onClose={() => setIsOpen(false)}
         onSubmit={handleSubmit}
+        activeDivision={activeDivision}
+        divisionAccess={divisionAccess}
       />
     </>
   )

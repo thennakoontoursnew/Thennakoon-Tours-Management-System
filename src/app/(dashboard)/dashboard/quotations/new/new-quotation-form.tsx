@@ -6,6 +6,16 @@ import Link from 'next/link'
 import { apiRequestJson } from '@/lib/api/client-fetch'
 import { normalizeNewlines, SUPPORTED_CURRENCIES, CURRENCY_SYMBOLS, DEFAULT_EXCHANGE_RATES } from '@/lib/utils/formatters'
 import {
+  formatDeliveryDateLabel,
+  resolveHiringBankDetails,
+  resolveHiringTermsList,
+} from '@/lib/divisions/hiring-quotation-defaults'
+import {
+  DIVISION_META,
+  type BusinessDivision,
+  type DivisionAccess,
+} from '@/lib/divisions/division-config'
+import {
   calculateRentalDuration,
   deriveUnitRateForRateType,
   formatDurationBreakdownBadge,
@@ -61,9 +71,22 @@ interface Props {
   userProfile?: any
   initialCustomerId?: string
   initialLead?: any
+  initialDivision?: BusinessDivision
+  divisionAccess?: DivisionAccess
 }
 
-export default function NewQuotationForm({ customers: initialCustomers, vehicles, initialBlockingIntervals = [], companySettings, template, userProfile, initialCustomerId, initialLead }: Props) {
+export default function NewQuotationForm({
+  customers: initialCustomers,
+  vehicles,
+  initialBlockingIntervals = [],
+  companySettings,
+  template,
+  userProfile,
+  initialCustomerId,
+  initialLead,
+  initialDivision = 'rent_a_car',
+  divisionAccess = 'both',
+}: Props) {
   const router = useRouter()
   const [customersList, setCustomersList] = useState<any[]>(initialCustomers || [])
   const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false)
@@ -80,11 +103,41 @@ export default function NewQuotationForm({ customers: initialCustomers, vehicles
       )
     : null
 
+  const resolvedDefaultDivision: BusinessDivision =
+    divisionAccess === 'rent_a_car' || divisionAccess === 'hiring'
+      ? divisionAccess
+      : initialLead?.business_division === 'hiring' || initialLead?.business_division === 'rent_a_car'
+      ? initialLead.business_division
+      : initialDivision
+
+  const hiringBank = resolveHiringBankDetails(companySettings as Record<string, string | null | undefined> | undefined)
+  const defaultHiringNotesText = resolveHiringTermsList(
+    typeof companySettings?.hiring_default_quotation_terms === 'string'
+      ? companySettings.hiring_default_quotation_terms
+      : null,
+    hiringBank.whatsappNumber
+  ).join('\n')
+  const defaultRentCarSpecialNotes =
+    normalizeNewlines(template?.special_notes) ||
+    '• 700km allowed.\n• This quotation is valid for 24 hours only.'
+  const defaultRentCarTerms =
+    normalizeNewlines(template?.default_terms_and_conditions) ||
+    'Standard Thennakoon Tours quotation terms apply.'
+
+  const initialStart = initialLead?.pickup_date || new Date().toISOString().split('T')[0]
+  const initialEnd = initialLead?.return_date || new Date(Date.now() + 86400000).toISOString().split('T')[0]
+
   const [formData, setFormData] = useState({
+    business_division: resolvedDefaultDivision,
+    nature_of_quotation: resolvedDefaultDivision === 'hiring' ? 'Hiring' : '',
+    delivery_date_label:
+      resolvedDefaultDivision === 'hiring' ? formatDeliveryDateLabel(initialStart, initialEnd) : '',
+    payment_terms: resolvedDefaultDivision === 'hiring' ? 'ON DELIVERY' : '',
+    due_date: '',
     customer_id: initialCustomerId || initialLead?.customer_id || '',
     quotation_date: new Date().toISOString().split('T')[0],
-    rental_start_date: initialLead?.pickup_date || new Date().toISOString().split('T')[0],
-    rental_end_date: initialLead?.return_date || new Date(Date.now() + 86400000).toISOString().split('T')[0],
+    rental_start_date: initialStart,
+    rental_end_date: initialEnd,
     pickup_location: '',
     dropoff_location: '',
     destination: '',
@@ -95,22 +148,46 @@ export default function NewQuotationForm({ customers: initialCustomers, vehicles
     discount_type: 'none',
     discount_value: 0,
     tax_rate: 0,
-    refundable_deposit: Number(matchedLeadVehicle?.refundable_deposit || 0),
+    refundable_deposit:
+      resolvedDefaultDivision === 'hiring' ? 0 : Number(matchedLeadVehicle?.refundable_deposit || 0),
     additional_charges: 0,
     notes: initialLead?.notes || '',
     // 12 Explicit Snapshot Fields (pre-normalized)
-    special_notes: normalizeNewlines(template?.special_notes) || '• 700km allowed.\n• This quotation is valid for 24 hours only.',
-    important_message: normalizeNewlines(template?.important_message) || 'Please find the account details below. Kindly ensure payment is completed on or before due date.',
-    bank_account_name_snapshot: template?.bank_account_name || 'Thennakoon Tours (Pvt) Ltd',
-    bank_name_snapshot: template?.bank_name || 'Nations Trust Bank',
-    bank_branch_snapshot: template?.bank_branch || 'Nugegoda',
-    bank_account_number_snapshot: template?.bank_account_number || '100530013140',
-    bank_swift_code_snapshot: template?.bank_swift_code || 'NTBCLKLX',
-    payment_instructions_snapshot: normalizeNewlines(template?.payment_instructions) || 'Kindly ensure payment is completed on or before due date.',
+    special_notes:
+      resolvedDefaultDivision === 'hiring' ? defaultHiringNotesText : defaultRentCarSpecialNotes,
+    important_message:
+      normalizeNewlines(template?.important_message) ||
+      'Please find the account details below. Kindly ensure payment is completed on or before due date.',
+    bank_account_name_snapshot:
+      resolvedDefaultDivision === 'hiring'
+        ? hiringBank.accountName
+        : template?.bank_account_name || 'Thennakoon Tours (Pvt) Ltd',
+    bank_name_snapshot:
+      resolvedDefaultDivision === 'hiring'
+        ? hiringBank.bankName
+        : template?.bank_name || 'Nations Trust Bank',
+    bank_branch_snapshot:
+      resolvedDefaultDivision === 'hiring'
+        ? hiringBank.branch
+        : template?.bank_branch || 'Nugegoda',
+    bank_account_number_snapshot:
+      resolvedDefaultDivision === 'hiring'
+        ? hiringBank.accountNumber
+        : template?.bank_account_number || '100530013140',
+    bank_swift_code_snapshot:
+      resolvedDefaultDivision === 'hiring'
+        ? hiringBank.swiftCode
+        : template?.bank_swift_code || 'NTBCLKLX',
+    payment_instructions_snapshot:
+      resolvedDefaultDivision === 'hiring'
+        ? `WhatsApp the payment slip to ${hiringBank.whatsappNumber} as the reference.`
+        : normalizeNewlines(template?.payment_instructions) ||
+          'Kindly ensure payment is completed on or before due date.',
     prepared_by_name_snapshot: userProfile?.full_name || 'Authorized Officer',
     prepared_by_designation_snapshot: template?.prepared_by_designation || 'Admin & Marketing Assistant',
     company_name_snapshot: template?.company_name || 'Thennakoon Tours (Pvt) Ltd',
-    terms_and_conditions_snapshot: normalizeNewlines(template?.default_terms_and_conditions) || 'Standard Thennakoon Tours quotation terms apply.',
+    terms_and_conditions_snapshot:
+      resolvedDefaultDivision === 'hiring' ? defaultHiringNotesText : defaultRentCarTerms,
   })
 
   const [showUnavailableVehicles, setShowUnavailableVehicles] = useState(false)
@@ -141,32 +218,47 @@ export default function NewQuotationForm({ customers: initialCustomers, vehicles
   const rentalDays = rentalDuration.totalDays
 
   const [items, setItems] = useState<any[]>(() => {
-    const initialUnits = getBillableUnitsForRateType(rentalDuration, 'daily')
+    const defaultMode: ServiceRateMode =
+      resolvedDefaultDivision === 'hiring' ? 'with_driver' : 'self_drive'
+    const defaultRateType: RentalRateType =
+      resolvedDefaultDivision === 'hiring' ? 'package' : 'daily'
+    const initialUnits = getBillableUnitsForRateType(rentalDuration, defaultRateType)
     return [
       matchedLeadVehicle
         ? {
             vehicle_id: matchedLeadVehicle.id,
-            rental_mode: 'self_drive' as ServiceRateMode,
-            rate_type: 'daily' as RentalRateType,
+            rental_mode: defaultMode,
+            rate_type: defaultRateType,
             is_manual_qty: false,
-            description: `${matchedLeadVehicle.vehicle_name} [${matchedLeadVehicle.registration_number}] — Self-Drive${
-              matchedLeadVehicle.extra_km_charge ? ` (Rs.${matchedLeadVehicle.extra_km_charge}/- per extra kilometer)` : ''
-            }`,
+            description:
+              resolvedDefaultDivision === 'hiring'
+                ? `${matchedLeadVehicle.vehicle_name}`
+                : `${matchedLeadVehicle.vehicle_name} [${matchedLeadVehicle.registration_number}] — Self-Drive${
+                    matchedLeadVehicle.extra_km_charge
+                      ? ` (Rs.${matchedLeadVehicle.extra_km_charge}/- per extra kilometer)`
+                      : ''
+                  }`,
             quantity: 1,
             number_of_days: initialUnits,
-            unit_rate: getSuggestedVehicleRate(matchedLeadVehicle, 'self_drive'),
+            unit_rate: getSuggestedVehicleRate(matchedLeadVehicle, defaultMode),
             driver_charge: 0,
             additional_charge: 0,
-            deposit_amount: Number(matchedLeadVehicle.refundable_deposit || 0),
+            deposit_amount:
+              resolvedDefaultDivision === 'hiring'
+                ? 0
+                : Number(matchedLeadVehicle.refundable_deposit || 0),
             allowed_km: Number(matchedLeadVehicle.allowed_km_per_day || 100),
             extra_km_charge: Number(matchedLeadVehicle.extra_km_charge || 50),
           }
         : {
             vehicle_id: '',
-            rental_mode: 'self_drive' as ServiceRateMode,
-            rate_type: 'daily' as RentalRateType,
+            rental_mode: defaultMode,
+            rate_type: defaultRateType,
             is_manual_qty: false,
-            description: 'Vehicle Rental Service',
+            description:
+              resolvedDefaultDivision === 'hiring'
+                ? 'Hiring Vehicle Service'
+                : 'Vehicle Rental Service',
             quantity: 1,
             number_of_days: initialUnits,
             unit_rate: 0,
@@ -179,14 +271,91 @@ export default function NewQuotationForm({ customers: initialCustomers, vehicles
     ]
   })
 
+  const handleDivisionChange = (nextDiv: BusinessDivision) => {
+    if (divisionAccess !== 'both' || nextDiv === formData.business_division) return
+    const isHiring = nextDiv === 'hiring'
+    setFormData((prev) => ({
+      ...prev,
+      business_division: nextDiv,
+      nature_of_quotation: isHiring ? prev.nature_of_quotation || 'Hiring' : '',
+      delivery_date_label: isHiring
+        ? prev.delivery_date_label ||
+          formatDeliveryDateLabel(prev.rental_start_date, prev.rental_end_date)
+        : '',
+      payment_terms: isHiring ? prev.payment_terms || 'ON DELIVERY' : '',
+      refundable_deposit: isHiring ? 0 : prev.refundable_deposit,
+      special_notes: isHiring ? defaultHiringNotesText : defaultRentCarSpecialNotes,
+      terms_and_conditions_snapshot: isHiring ? defaultHiringNotesText : defaultRentCarTerms,
+      bank_account_name_snapshot: isHiring
+        ? hiringBank.accountName
+        : template?.bank_account_name || 'Thennakoon Tours (Pvt) Ltd',
+      bank_name_snapshot: isHiring
+        ? hiringBank.bankName
+        : template?.bank_name || 'Nations Trust Bank',
+      bank_branch_snapshot: isHiring
+        ? hiringBank.branch
+        : template?.bank_branch || 'Nugegoda',
+      bank_account_number_snapshot: isHiring
+        ? hiringBank.accountNumber
+        : template?.bank_account_number || '100530013140',
+      bank_swift_code_snapshot: isHiring
+        ? hiringBank.swiftCode
+        : template?.bank_swift_code || 'NTBCLKLX',
+      payment_instructions_snapshot: isHiring
+        ? `WhatsApp the payment slip to ${hiringBank.whatsappNumber} as the reference.`
+        : normalizeNewlines(template?.payment_instructions) ||
+          'Kindly ensure payment is completed on or before due date.',
+    }))
+
+    const targetMode: ServiceRateMode = isHiring ? 'with_driver' : 'self_drive'
+    const targetRateType: RentalRateType = isHiring ? 'package' : 'daily'
+    setItems((prev) =>
+      prev.map((it) => {
+        const selected = it.vehicle_id ? vehicles.find((v) => v.id === it.vehicle_id) : null
+        const units = getBillableUnitsForRateType(rentalDuration, targetRateType)
+        if (selected) {
+          const baseRate = getSuggestedVehicleRate(selected, targetMode)
+          return {
+            ...it,
+            rental_mode: targetMode,
+            rate_type: targetRateType,
+            number_of_days: units,
+            is_manual_qty: false,
+            description: isHiring
+              ? `${selected.vehicle_name}`
+              : `${selected.vehicle_name} [${selected.registration_number}] — Self-Drive`,
+            unit_rate: deriveUnitRateForRateType(baseRate, targetRateType, Number(selected.monthly_rate || 0)),
+          }
+        }
+        return {
+          ...it,
+          rental_mode: targetMode,
+          rate_type: targetRateType,
+          number_of_days: units,
+          is_manual_qty: false,
+          description: isHiring ? 'Hiring Vehicle Service' : 'Vehicle Rental Service',
+        }
+      })
+    )
+  }
+
   // Auto-recalculate item durations whenever rental dates change (resets manual override)
   const handleDateChange = (field: string, val: string) => {
-    const nextFormData = { ...formData, [field]: val }
+    const nextStart = field === 'rental_start_date' ? val : formData.rental_start_date
+    const nextEnd = field === 'rental_end_date' ? val : formData.rental_end_date
+    const prevAutoLabel = formatDeliveryDateLabel(formData.rental_start_date, formData.rental_end_date)
+    const shouldSyncDeliveryLabel =
+      formData.business_division === 'hiring' &&
+      (!formData.delivery_date_label || formData.delivery_date_label === prevAutoLabel)
+    const nextFormData = {
+      ...formData,
+      [field]: val,
+      delivery_date_label: shouldSyncDeliveryLabel
+        ? formatDeliveryDateLabel(nextStart, nextEnd)
+        : formData.delivery_date_label,
+    }
     setFormData(nextFormData)
-    const nextDuration = calculateRentalDuration(
-      field === 'rental_start_date' ? val : formData.rental_start_date,
-      field === 'rental_end_date' ? val : formData.rental_end_date
-    )
+    const nextDuration = calculateRentalDuration(nextStart, nextEnd)
     setItems((prev) =>
       prev.map((it) => ({
         ...it,
@@ -267,16 +436,18 @@ export default function NewQuotationForm({ customers: initialCustomers, vehicles
   }
 
   const addItemRow = () => {
+    const isHiring = formData.business_division === 'hiring'
+    const defaultRateType: RentalRateType = isHiring ? 'package' : 'daily'
     setItems((prev) => [
       ...prev,
       {
         vehicle_id: '',
-        rental_mode: 'self_drive' as ServiceRateMode,
-        rate_type: 'daily' as RentalRateType,
+        rental_mode: (isHiring ? 'with_driver' : 'self_drive') as ServiceRateMode,
+        rate_type: defaultRateType,
         is_manual_qty: false,
-        description: 'Vehicle Rental Service',
+        description: isHiring ? 'Hiring Vehicle Service' : 'Vehicle Rental Service',
         quantity: 1,
-        number_of_days: rentalDays,
+        number_of_days: getBillableUnitsForRateType(rentalDuration, defaultRateType),
         unit_rate: 0,
         driver_charge: 0,
         additional_charge: 0,
@@ -399,6 +570,11 @@ export default function NewQuotationForm({ customers: initialCustomers, vehicles
 
     try {
       const payload = {
+        business_division: formData.business_division,
+        nature_of_quotation: formData.nature_of_quotation,
+        delivery_date_label: formData.delivery_date_label,
+        payment_terms: formData.payment_terms,
+        due_date: formData.due_date || null,
         customer_id: formData.customer_id,
         quotation_date: formData.quotation_date,
         rental_start_date: formData.rental_start_date,
@@ -546,6 +722,53 @@ export default function NewQuotationForm({ customers: initialCustomers, vehicles
       )}
 
       <form noValidate className="space-y-6">
+        {/* DIVISION & TEMPLATE SELECTOR */}
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 sm:px-6 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              Business Division &amp; Quotation Template
+            </p>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              {formData.business_division === 'hiring'
+                ? 'Hiring (With Driver / Tours) uses W/D sequential numbering & the Hiring Quotation layout (WD8119).'
+                : 'Rent-a-Car (Self-Drive) uses QT sequential numbering & the standard Self-Drive Quotation layout.'}
+            </p>
+          </div>
+          {divisionAccess === 'both' ? (
+            <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100/80 dark:bg-slate-800 p-1 gap-1">
+              {(['rent_a_car', 'hiring'] as const).map((div) => {
+                const active = formData.business_division === div
+                return (
+                  <button
+                    key={div}
+                    type="button"
+                    onClick={() => handleDivisionChange(div)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                      active
+                        ? div === 'hiring'
+                          ? 'bg-emerald-600 text-white shadow-xs'
+                          : 'bg-amber-400 text-slate-950 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-slate-700/60'
+                    }`}
+                  >
+                    {DIVISION_META[div].shortLabel}
+                  </button>
+                )
+              })}
+            </div>
+          ) : (
+            <span
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${
+                formData.business_division === 'hiring'
+                  ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                  : 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30'
+              }`}
+            >
+              {DIVISION_META[formData.business_division].label}
+            </span>
+          )}
+        </div>
+
         {/* SECTION 1: Customer Information */}
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-4 shadow-xs">
           <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
@@ -686,6 +909,58 @@ export default function NewQuotationForm({ customers: initialCustomers, vehicles
               />
             </div>
           </div>
+
+          {formData.business_division === 'hiring' && (
+            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-4 gap-4">
+              <div>
+                <label className="block text-xs font-bold text-emerald-700 dark:text-emerald-400 mb-1">
+                  Nature of Quotation
+                </label>
+                <input
+                  type="text"
+                  value={formData.nature_of_quotation}
+                  onChange={(e) => setFormData({ ...formData, nature_of_quotation: e.target.value })}
+                  placeholder="Hiring"
+                  className="w-full p-2.5 bg-emerald-50/40 dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl text-xs border border-emerald-200 dark:border-slate-700 focus:outline-none font-semibold"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-emerald-700 dark:text-emerald-400 mb-1">
+                  Delivery Date Display
+                </label>
+                <input
+                  type="text"
+                  value={formData.delivery_date_label}
+                  onChange={(e) => setFormData({ ...formData, delivery_date_label: e.target.value })}
+                  placeholder="e.g. April 18 - 20"
+                  className="w-full p-2.5 bg-emerald-50/40 dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl text-xs border border-emerald-200 dark:border-slate-700 focus:outline-none font-semibold"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-emerald-700 dark:text-emerald-400 mb-1">
+                  Payment Terms
+                </label>
+                <input
+                  type="text"
+                  value={formData.payment_terms}
+                  onChange={(e) => setFormData({ ...formData, payment_terms: e.target.value })}
+                  placeholder="ON DELIVERY"
+                  className="w-full p-2.5 bg-emerald-50/40 dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl text-xs border border-emerald-200 dark:border-slate-700 focus:outline-none font-semibold"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-emerald-700 dark:text-emerald-400 mb-1">
+                  Due Date (Optional)
+                </label>
+                <input
+                  type="date"
+                  value={formData.due_date}
+                  onChange={(e) => setFormData({ ...formData, due_date: e.target.value })}
+                  className="w-full p-2.5 bg-emerald-50/40 dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl text-xs border border-emerald-200 dark:border-slate-700 focus:outline-none"
+                />
+              </div>
+            </div>
+          )}
         </div>
 
         {/* SECTION 3: Vehicle and Pricing */}
@@ -722,7 +997,7 @@ export default function NewQuotationForm({ customers: initialCustomers, vehicles
             const itemAvailStatus = item.vehicle_id ? availabilityMap[item.vehicle_id] : undefined
             const itemConflictReason =
               itemAvailStatus && !itemAvailStatus.isAvailable ? itemAvailStatus.primaryReason : null
-            const unitLabel = currentRateType === 'monthly' ? 'Months (30d)' : currentRateType === 'yearly' ? 'Years (365d)' : currentRateType === 'hourly' ? 'Hours' : 'Days (24h)'
+            const unitLabel = currentRateType === 'package' ? 'Package' : currentRateType === 'monthly' ? 'Months (30d)' : currentRateType === 'yearly' ? 'Years (365d)' : currentRateType === 'hourly' ? 'Hours' : 'Days (24h)'
             const itemLineTotal =
               Number(item.number_of_days || 0) * Number(item.unit_rate || 0) * Number(item.quantity || 1) +
               Number(item.driver_charge || 0) +
@@ -761,6 +1036,7 @@ export default function NewQuotationForm({ customers: initialCustomers, vehicles
                     className="w-full p-2.5 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl text-xs border border-slate-200 dark:border-slate-700 focus:outline-none font-semibold"
                   >
                     <option value="daily">Daily (24h/day)</option>
+                    <option value="package">Package / Fixed Hire Total</option>
                     <option value="monthly">Monthly (30d/mo)</option>
                     <option value="yearly">Yearly (365d/yr)</option>
                     <option value="hourly">Hourly</option>
@@ -814,6 +1090,66 @@ export default function NewQuotationForm({ customers: initialCustomers, vehicles
                       })
                     }}
                     className="w-full p-2.5 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl text-xs border border-slate-200 dark:border-slate-700 focus:outline-none font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-6 gap-3">
+                <div className="sm:col-span-4">
+                  <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
+                    Line Item / Itinerary Description
+                  </label>
+                  <input
+                    type="text"
+                    value={item.description}
+                    onChange={(e) => {
+                      const val = e.target.value
+                      setItems((prev) => {
+                        const copy = [...prev]
+                        copy[idx] = { ...copy[idx], description: val }
+                        return copy
+                      })
+                    }}
+                    placeholder="e.g. Toyota Alphard (Airport Pickup to Colombo - Bentota - Galle)"
+                    className="w-full p-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl text-xs border border-slate-200 dark:border-slate-700 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
+                    Allowed KM
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={item.allowed_km ?? 0}
+                    onChange={(e) => {
+                      const val = Math.max(0, Number(e.target.value) || 0)
+                      setItems((prev) => {
+                        const copy = [...prev]
+                        copy[idx] = { ...copy[idx], allowed_km: val }
+                        return copy
+                      })
+                    }}
+                    className="w-full p-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl text-xs border border-slate-200 dark:border-slate-700 focus:outline-none font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
+                    Extra KM Rate ({formData.currency})
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={item.extra_km_charge ?? 0}
+                    onChange={(e) => {
+                      const val = Math.max(0, Number(e.target.value) || 0)
+                      setItems((prev) => {
+                        const copy = [...prev]
+                        copy[idx] = { ...copy[idx], extra_km_charge: val }
+                        return copy
+                      })
+                    }}
+                    className="w-full p-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl text-xs border border-slate-200 dark:border-slate-700 focus:outline-none font-mono"
                   />
                 </div>
               </div>

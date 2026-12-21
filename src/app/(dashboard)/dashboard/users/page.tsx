@@ -26,10 +26,25 @@ export default async function UsersPage() {
   }
 
   // Fetch all profiles for owner
-  const { data: profiles, error } = await supabase
+  let { data: profiles, error } = await supabase
     .from('profiles')
-    .select('id, full_name, email, role, is_active, phone, designation, signature_url, last_login_at, created_at')
+    .select(
+      'id, full_name, email, role, division_access, is_active, phone, designation, signature_url, last_login_at, created_at'
+    )
     .order('created_at', { ascending: true })
+
+  // Graceful fallback if the dual-division migration has not been applied on the live DB yet
+  if (error && (error.code === '42703' || error.message?.includes('division_access'))) {
+    const fallback = await supabase
+      .from('profiles')
+      .select('id, full_name, email, role, is_active, phone, designation, signature_url, last_login_at, created_at')
+      .order('created_at', { ascending: true })
+    error = fallback.error
+    profiles = (fallback.data ?? []).map((p) => ({
+      ...p,
+      division_access: 'both',
+    }))
+  }
 
   return (
     <div className="space-y-6">

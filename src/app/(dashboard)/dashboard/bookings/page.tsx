@@ -1,6 +1,8 @@
 import { createClient } from '@/lib/supabase/server'
 import Link from 'next/link'
 import { Plus, Calendar, Eye } from 'lucide-react'
+import { getServerDivisionContext, runDivisionScopedQuery } from '@/lib/divisions/division-server'
+import { DivisionBadge } from '@/components/divisions/division-badge'
 
 interface PageProps {
   searchParams: Promise<{ q?: string; status?: string }>
@@ -9,46 +11,52 @@ interface PageProps {
 export default async function BookingsPage({ searchParams }: PageProps) {
   const { q, status } = await searchParams
   const supabase = await createClient()
+  const divCtx = await getServerDivisionContext(supabase, { allowOverall: false })
+  const activeDivision = divCtx.concreteDivision
 
-  let query = supabase
-    .from('bookings')
-    .select(`
-      id,
-      booking_number,
-      status,
-      rental_start_at,
-      rental_end_at,
-      destination,
-      grand_total,
-      created_at,
-      is_archived,
-      customer:customers (
+  const { data: rawBookings, error: bErr } = await runDivisionScopedQuery(async (withDivision) => {
+    let query = supabase
+      .from('bookings')
+      .select(`
         id,
-        full_name,
-        mobile
-      ),
-      booking_vehicles (
-        id,
-        vehicle:vehicles (
+        booking_number,
+        business_division,
+        status,
+        rental_start_at,
+        rental_end_at,
+        destination,
+        grand_total,
+        created_at,
+        is_archived,
+        customer:customers (
           id,
-          vehicle_name,
-          registration_number
+          full_name,
+          mobile
+        ),
+        booking_vehicles (
+          id,
+          vehicle:vehicles (
+            id,
+            vehicle_name,
+            registration_number
+          )
         )
-      )
-    `)
-    .eq('is_archived', false)
-    .order('created_at', { ascending: false })
-    .limit(25)
+      `)
+      .eq('is_archived', false)
+      .order('created_at', { ascending: false })
+      .limit(25)
 
-  if (status) {
-    query = query.eq('status', status)
-  }
-
-  if (q) {
-    query = query.or(`booking_number.ilike.%${q}%`)
-  }
-
-  const { data: rawBookings, error: bErr } = await query
+    if (withDivision) {
+      query = query.eq('business_division', activeDivision)
+    }
+    if (status) {
+      query = query.eq('status', status)
+    }
+    if (q) {
+      query = query.or(`booking_number.ilike.%${q}%`)
+    }
+    return query
+  })
   if (bErr) {
     console.error('Bookings list load failed:', bErr)
   }
@@ -74,7 +82,10 @@ export default async function BookingsPage({ searchParams }: PageProps) {
     <div className="space-y-6 max-w-7xl mx-auto">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-black text-slate-900 dark:text-white">Booking Management</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl font-black text-slate-900 dark:text-white">Booking Management</h1>
+            <DivisionBadge division={activeDivision} />
+          </div>
           <p className="text-xs text-slate-500">Track vehicle reservations, schedules, driver assignments, and trip statuses.</p>
         </div>
         <div className="flex items-center gap-2">

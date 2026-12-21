@@ -1,4 +1,5 @@
 import { getColomboTodayString } from '@/lib/utils/colombo-date-utils'
+import { isMissingColumnError, type BusinessDivision } from '@/lib/divisions/division-config'
 
 export interface CustomerKPIs {
   totalCustomers: number
@@ -207,8 +208,14 @@ export async function getCustomer360Profile(supabase: any, customerId: string) {
   }
 }
 
-export async function getLeadPipelineKPIs(supabase: any): Promise<LeadKPIs> {
-  const { data: leads } = await supabase.from('crm_leads').select('status')
+export async function getLeadPipelineKPIs(supabase: any, division?: BusinessDivision): Promise<LeadKPIs> {
+  let res = division
+    ? await supabase.from('crm_leads').select('status').eq('business_division', division)
+    : await supabase.from('crm_leads').select('status')
+  if (res.error && isMissingColumnError(res.error)) {
+    res = await supabase.from('crm_leads').select('status')
+  }
+  const leads = res.data || []
   const leadList = leads || []
   const totalLeads = leadList.length
 

@@ -22,6 +22,11 @@ import { SearchableBookingCombobox } from '@/components/shared/searchable-bookin
 import { SearchableAgreementCombobox } from '@/components/shared/searchable-agreement-combobox'
 import { toast } from '@/components/ui/app-toast'
 import {
+  DIVISION_META,
+  type BusinessDivision,
+  type DivisionAccess,
+} from '@/lib/divisions/division-config'
+import {
   DEFAULT_CURRENCY_RATES,
   PAYMENT_FOR_MAP,
   PAYMENT_FOR_OPTIONS,
@@ -49,6 +54,8 @@ export interface NewPaymentModalProps {
   initialBookingId?: string
   initialCustomerId?: string
   initialPaymentFor?: PaymentForType
+  activeDivision?: BusinessDivision
+  divisionAccess?: DivisionAccess
 }
 
 export function NewPaymentModal(props: NewPaymentModalProps) {
@@ -84,6 +91,8 @@ function NewPaymentModalForm({
   initialBookingId = '',
   initialCustomerId = '',
   initialPaymentFor = 'invoice',
+  activeDivision = 'rent_a_car',
+  divisionAccess = 'both',
 }: NewPaymentModalProps) {
   const router = useRouter()
   const rateTable = useMemo(
@@ -113,6 +122,12 @@ function NewPaymentModalForm({
   )
   const [agreementId, setAgreementId] = useState('')
   const [extensionId, setExtensionId] = useState('')
+  const [businessDivision, setBusinessDivision] = useState<BusinessDivision>(() => {
+    if (divisionAccess === 'rent_a_car' || divisionAccess === 'hiring') return divisionAccess
+    if (preselectedInvoice?.business_division === 'hiring') return 'hiring'
+    if (preselectedBooking?.business_division === 'hiring') return 'hiring'
+    return activeDivision
+  })
   const [allocationLabel, setAllocationLabel] = useState(() => {
     if (preselectedInvoice) return `Invoice ${preselectedInvoice.invoice_number}`
     if (preselectedBooking) return `Booking ${preselectedBooking.booking_number} Advance`
@@ -278,6 +293,9 @@ function NewPaymentModalForm({
     }
     setCustomerId(inv.customer_id)
     setBookingId(inv.booking_id || '')
+    if (inv.business_division === 'hiring' || inv.business_division === 'rent_a_car') {
+      setBusinessDivision(inv.business_division)
+    }
     setAmount(Number(inv.balance_due) > 0 ? String(inv.balance_due) : '')
     applyCurrency(inv.currency || 'LKR', Number(inv.exchange_rate || 1))
     setAllocationLabel(`Invoice ${inv.invoice_number}`)
@@ -292,6 +310,9 @@ function NewPaymentModalForm({
       return
     }
     setCustomerId(bk.customer_id)
+    if (bk.business_division === 'hiring' || bk.business_division === 'rent_a_car') {
+      setBusinessDivision(bk.business_division)
+    }
     applyCurrency(bk.currency || 'LKR', Number(bk.exchange_rate || 1))
 
     if (paymentFor === 'security_deposit') {
@@ -403,6 +424,7 @@ function NewPaymentModalForm({
         receiptId?: string
         receiptNumber?: string
       }>('/api/payments', 'POST', {
+        business_division: businessDivision,
         customer_id: customerId,
         invoice_id: paymentFor === 'invoice' || invoiceId ? invoiceId || null : null,
         booking_id: bookingId || null,
@@ -555,6 +577,42 @@ function NewPaymentModalForm({
                 <span className="font-semibold">{errorMsg}</span>
               </div>
             )}
+
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 px-3 py-2">
+              <div>
+                <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Business Division Account
+                </span>
+                <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                  {DIVISION_META[businessDivision].label}
+                  {invoiceId || bookingId ? ' (Inherited from linked record)' : ''}
+                </span>
+              </div>
+              {divisionAccess === 'both' && !invoiceId && !bookingId ? (
+                <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-0.5">
+                  {(['rent_a_car', 'hiring'] as const).map((divKey) => (
+                    <button
+                      key={divKey}
+                      type="button"
+                      onClick={() => setBusinessDivision(divKey)}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-all cursor-pointer ${
+                        businessDivision === divKey
+                          ? divKey === 'hiring'
+                            ? 'bg-emerald-600 text-white shadow-xs'
+                            : 'bg-amber-400 text-slate-950 shadow-xs'
+                          : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      {DIVISION_META[divKey].shortLabel}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <span className={`px-2.5 py-1 rounded-md text-[10px] font-bold border ${DIVISION_META[businessDivision].badgeClasses}`}>
+                  {DIVISION_META[businessDivision].shortLabel}
+                </span>
+              )}
+            </div>
 
             {/* STEP 1: Select Customer */}
             <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800 space-y-2.5">

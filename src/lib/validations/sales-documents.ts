@@ -21,6 +21,9 @@ const RATE_TYPE_ALIASES: Record<string, string> = {
   annual: 'yearly',
   per_hour: 'hourly',
   hour: 'hourly',
+  fixed: 'package',
+  hire: 'package',
+  lump_sum: 'package',
 }
 
 // 1. Quotation Item Schema
@@ -35,7 +38,7 @@ export const quotationItemSchema = z.object({
   number_of_days: z.number().min(0.01, 'Duration units must be greater than 0').default(1),
   rate_type: z.preprocess(
     (val) => preprocessEnumValue(val, RATE_TYPE_ALIASES),
-    z.enum(['daily', 'monthly', 'yearly', 'hourly']).optional()
+    z.enum(['daily', 'monthly', 'yearly', 'hourly', 'package']).optional()
   ),
   unit_rate: z.number().min(0, 'Unit rate cannot be negative').default(0),
   allowed_km: z.preprocess(preprocessOptionalNumber, z.number().min(0).optional().nullable()),
@@ -48,6 +51,14 @@ export const quotationItemSchema = z.object({
 
 // 2. Quotation Schema (aligned with public.quotations CHECK constraints)
 export const quotationSchema = z.object({
+  business_division: z.preprocess(
+    (val) => preprocessEnumValue(val) ?? 'rent_a_car',
+    z.enum(['rent_a_car', 'hiring']).default('rent_a_car')
+  ),
+  nature_of_quotation: z.preprocess(emptyToNull, z.string().optional().nullable()),
+  delivery_date_label: z.preprocess(emptyToNull, z.string().optional().nullable()),
+  payment_terms: z.preprocess(emptyToNull, z.string().optional().nullable()),
+  due_date: z.preprocess(emptyToNull, z.string().optional().nullable()),
   customer_id: requiredUuidField('Customer'),
   quotation_date: z.string().trim().min(1, 'Quotation date is required'),
   valid_until: z.preprocess(emptyToNull, z.string().optional().nullable()),
@@ -110,6 +121,10 @@ export const bookingVehicleSchema = z.object({
 
 // 4. Booking Schema (aligned 1:1 with public.bookings check_booking_status)
 export const bookingSchema = z.object({
+  business_division: z.preprocess(
+    (val) => preprocessEnumValue(val),
+    z.enum(['rent_a_car', 'hiring']).optional()
+  ),
   quotation_id: optionalUuidField('Quotation'),
   customer_id: requiredUuidField('Customer'),
   booking_date: z.string().trim().min(1, 'Booking date is required'),
@@ -166,6 +181,10 @@ export const invoiceDeductionSchema = z.object({
 
 // 6. Invoice Schema (aligned with public.invoices check_invoice_status)
 export const invoiceSchema = z.object({
+  business_division: z.preprocess(
+    (val) => preprocessEnumValue(val),
+    z.enum(['rent_a_car', 'hiring']).optional()
+  ),
   invoice_number: z.preprocess(emptyToNull, z.string().optional().nullable()),
   booking_id: optionalUuidField('Booking'),
   quotation_id: optionalUuidField('Quotation'),
@@ -214,6 +233,10 @@ export const paymentForSchema = z.enum([
 ])
 
 export const paymentSchema = z.object({
+  business_division: z.preprocess(
+    (val) => preprocessEnumValue(val),
+    z.enum(['rent_a_car', 'hiring']).optional()
+  ),
   invoice_id: optionalUuidField('Invoice'),
   booking_id: optionalUuidField('Booking'),
   agreement_id: optionalUuidField('Agreement'),

@@ -1,6 +1,11 @@
 import { createClient } from '@/lib/supabase/server'
 import Link from 'next/link'
 import { CreditCard, Printer } from 'lucide-react'
+import {
+  getServerDivisionContext,
+  runDivisionScopedQuery,
+} from '@/lib/divisions/division-server'
+import { DivisionBadge } from '@/components/divisions/division-badge'
 import { RecordPaymentButton } from '@/components/finance/record-payment-button'
 import { PaymentFilters } from '@/components/finance/payment-filters'
 import {
@@ -30,57 +35,111 @@ interface PageProps {
 export default async function PaymentsPage({ searchParams }: PageProps) {
   const { q, method, purpose } = await searchParams
   const supabase = await createClient()
-
-  let paymentsQuery = supabase
-    .from('payments')
-    .select(
-      '*, customer:customers(full_name, mobile), invoice:invoices(invoice_number), booking:bookings(booking_number), agreement:rental_agreements(agreement_number), extension:agreement_extensions(extension_number), receipt:receipts(id, receipt_number)'
-    )
-    .order('payment_date', { ascending: false })
-    .order('created_at', { ascending: false })
-
-  if (method && method !== 'all') {
-    paymentsQuery = paymentsQuery.eq('payment_method', method)
-  }
-
-  if (purpose && purpose !== 'all') {
-    paymentsQuery = paymentsQuery.eq('payment_for', purpose)
-  }
+  const divCtx = await getServerDivisionContext(supabase, { allowOverall: true })
+  const lockedDiv = divCtx.divisionAccess !== 'both' ? divCtx.divisionAccess : null
 
   const [paymentsRes, customersRes, invoicesRes, bookingsRes, agreementsRes, extensionsRes, settingsRes] =
     await Promise.all([
-      paymentsQuery,
+      runDivisionScopedQuery(async (withDivision) => {
+        if (!withDivision && divCtx.activeView === 'hiring') {
+          return { data: [], error: null }
+        }
+        let pq = supabase
+          .from('payments')
+          .select(
+            '*, customer:customers(full_name, mobile), invoice:invoices(invoice_number), booking:bookings(booking_number), agreement:rental_agreements(agreement_number), extension:agreement_extensions(extension_number), receipt:receipts(id, receipt_number)'
+          )
+          .order('payment_date', { ascending: false })
+          .order('created_at', { ascending: false })
+
+        if (withDivision && divCtx.activeView !== 'overall') {
+          pq = pq.eq('business_division', divCtx.activeView)
+        }
+        if (method && method !== 'all') {
+          pq = pq.eq('payment_method', method)
+        }
+        if (purpose && purpose !== 'all') {
+          pq = pq.eq('payment_for', purpose)
+        }
+        return pq
+      }),
       supabase
         .from('customers')
         .select('id, full_name, mobile, customer_code, nic')
         .eq('is_archived', false)
         .order('full_name', { ascending: true })
         .limit(300),
-      supabase
-        .from('invoices')
-        .select(
-          'id, invoice_number, customer_id, booking_id, grand_total, amount_paid, balance_due, status, currency, exchange_rate, customer:customers(full_name)'
-        )
-        .eq('is_archived', false)
-        .neq('status', 'cancelled')
-        .gt('balance_due', 0)
-        .order('created_at', { ascending: false })
-        .limit(200),
-      supabase
-        .from('bookings')
-        .select(
-          'id, booking_number, customer_id, grand_total, advance_required, advance_paid, balance_due, refundable_deposit, status, currency, exchange_rate, customer:customers(full_name), booking_vehicles(vehicle:vehicles(vehicle_name, registration_number))'
-        )
-        .eq('is_archived', false)
-        .not('status', 'in', '(cancelled,no_show)')
-        .order('created_at', { ascending: false })
-        .limit(200),
-      supabase
-        .from('rental_agreements')
-        .select('id, agreement_number, booking_id, customer_id, status, vehicle_snapshot, customer:customers(full_name)')
-        .neq('status', 'cancelled')
-        .order('created_at', { ascending: false })
-        .limit(200),
+      runDivisionScopedQuery(async (withDivision) => {
+        let iq = withDivision
+          ? supabase
+              .from('invoices')
+              .select(
+                'id, business_division, invoice_number, customer_id, booking_id, grand_total, amount_paid, balance_due, status, currency, exchange_rate, customer:customers(full_name)'
+              )
+              .eq('is_archived', false)
+              .neq('status', 'cancelled')
+              .gt('balance_due', 0)
+              .order('created_at', { ascending: false })
+              .limit(200)
+          : supabase
+              .from('invoices')
+              .select(
+                'id, invoice_number, customer_id, booking_id, grand_total, amount_paid, balance_due, status, currency, exchange_rate, customer:customers(full_name)'
+              )
+              .eq('is_archived', false)
+              .neq('status', 'cancelled')
+              .gt('balance_due', 0)
+              .order('created_at', { ascending: false })
+              .limit(200)
+        if (withDivision && lockedDiv) {
+          iq = iq.eq('business_division', lockedDiv)
+        }
+        return iq
+      }),
+      runDivisionScopedQuery(async (withDivision) => {
+        let bq = withDivision
+          ? supabase
+              .from('bookings')
+              .select(
+                'id, business_division, booking_number, customer_id, grand_total, advance_required, advance_paid, balance_due, refundable_deposit, status, currency, exchange_rate, customer:customers(full_name), booking_vehicles(vehicle:vehicles(vehicle_name, registration_number))'
+              )
+              .eq('is_archived', false)
+              .not('status', 'in', '(cancelled,no_show)')
+              .order('created_at', { ascending: false })
+              .limit(200)
+          : supabase
+              .from('bookings')
+              .select(
+                'id, booking_number, customer_id, grand_total, advance_required, advance_paid, balance_due, refundable_deposit, status, currency, exchange_rate, customer:customers(full_name), booking_vehicles(vehicle:vehicles(vehicle_name, registration_number))'
+              )
+              .eq('is_archived', false)
+              .not('status', 'in', '(cancelled,no_show)')
+              .order('created_at', { ascending: false })
+              .limit(200)
+        if (withDivision && lockedDiv) {
+          bq = bq.eq('business_division', lockedDiv)
+        }
+        return bq
+      }),
+      runDivisionScopedQuery(async (withDivision) => {
+        let aq = withDivision
+          ? supabase
+              .from('rental_agreements')
+              .select('id, business_division, agreement_number, booking_id, customer_id, status, vehicle_snapshot, customer:customers(full_name)')
+              .neq('status', 'cancelled')
+              .order('created_at', { ascending: false })
+              .limit(200)
+          : supabase
+              .from('rental_agreements')
+              .select('id, agreement_number, booking_id, customer_id, status, vehicle_snapshot, customer:customers(full_name)')
+              .neq('status', 'cancelled')
+              .order('created_at', { ascending: false })
+              .limit(200)
+        if (withDivision && lockedDiv) {
+          aq = aq.eq('business_division', lockedDiv)
+        }
+        return aq
+      }),
       supabase
         .from('agreement_extensions')
         .select(
@@ -139,6 +198,7 @@ export default async function PaymentsPage({ searchParams }: PageProps) {
   const initialCustomers = (customersRes.data || []) as PaymentModalCustomerOption[]
   const initialInvoices: PaymentModalInvoiceOption[] = (invoicesRes.data || []).map((inv) => ({
     id: inv.id,
+    business_division: (inv as { business_division?: string | null }).business_division || 'rent_a_car',
     invoice_number: inv.invoice_number,
     customer_id: inv.customer_id,
     booking_id: inv.booking_id,
@@ -160,6 +220,7 @@ export default async function PaymentsPage({ searchParams }: PageProps) {
       : null
     return {
       id: bk.id,
+      business_division: (bk as { business_division?: string | null }).business_division || 'rent_a_car',
       booking_number: bk.booking_number,
       customer_id: bk.customer_id,
       grand_total: toSafeNumber(bk.grand_total),
@@ -179,6 +240,7 @@ export default async function PaymentsPage({ searchParams }: PageProps) {
     const snap = agr.vehicle_snapshot as { registration_number?: string } | null
     return {
       id: agr.id,
+      business_division: (agr as { business_division?: string | null }).business_division || 'rent_a_car',
       agreement_number: agr.agreement_number,
       booking_id: agr.booking_id,
       customer_id: agr.customer_id,
@@ -202,7 +264,10 @@ export default async function PaymentsPage({ searchParams }: PageProps) {
             <CreditCard size={22} />
           </div>
           <div>
-            <h1 className="text-2xl font-black text-slate-900 dark:text-white">Payments & Collections</h1>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-2xl font-black text-slate-900 dark:text-white">Payments & Collections</h1>
+              <DivisionBadge division={divCtx.activeView} />
+            </div>
             <p className="text-xs text-slate-500 mt-0.5">
               Record customer payments, allocate invoices/bookings/deposits, and issue official receipts.
             </p>
@@ -216,6 +281,8 @@ export default async function PaymentsPage({ searchParams }: PageProps) {
           initialAgreements={initialAgreements}
           initialExtensions={initialExtensions}
           defaultExchangeRates={defaultExchangeRates}
+          activeDivision={divCtx.concreteDivision}
+          divisionAccess={divCtx.divisionAccess}
         />
       </div>
 
@@ -295,8 +362,11 @@ export default async function PaymentsPage({ searchParams }: PageProps) {
                   return (
                     <tr key={p.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-850/50 transition-colors">
                       <td className="py-3.5 px-4">
-                        <div className="font-mono font-bold text-slate-900 dark:text-white">
-                          {p.payment_number || `PAY-${String(p.id).slice(0, 6).toUpperCase()}`}
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-mono font-bold text-slate-900 dark:text-white">
+                            {p.payment_number || `PAY-${String(p.id).slice(0, 6).toUpperCase()}`}
+                          </span>
+                          <DivisionBadge division={p.business_division} size="xs" />
                         </div>
                         <div className="text-[11px] text-slate-400 font-mono">
                           {toSafeDateString(p.payment_date)}

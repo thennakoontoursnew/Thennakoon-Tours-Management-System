@@ -1,7 +1,8 @@
 import { createClient } from '@/lib/supabase/server'
-import { notFound } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 import EditQuotationForm from './edit-quotation-form'
 import { fetchBlockingIntervalsFromDb } from '@/lib/fleet/vehicle-availability-server'
+import { getServerDivisionContext, isRecordDivisionAllowed } from '@/lib/divisions/division-server'
 
 interface PageProps {
   params: Promise<{ id: string }>
@@ -11,7 +12,7 @@ export default async function EditQuotationPage({ params }: PageProps) {
   const { id } = await params
   const supabase = await createClient()
 
-  const [{ data: quotation }, { data: customers }, { data: vehicles }, blockingIntervals, { data: companySettings }] = await Promise.all([
+  const [{ data: quotation }, { data: customers }, { data: vehicles }, blockingIntervals, { data: companySettings }, divCtx] = await Promise.all([
     supabase
       .from('quotations')
       .select('*, customer:customers(*), items:quotation_items(*)')
@@ -31,10 +32,15 @@ export default async function EditQuotationPage({ params }: PageProps) {
       .order('vehicle_name'),
     fetchBlockingIntervalsFromDb(supabase, { excludeQuotationId: id }),
     supabase.from('company_settings').select('*').limit(1).maybeSingle(),
+    getServerDivisionContext(supabase, { allowOverall: false }),
   ])
 
   if (!quotation) {
     notFound()
+  }
+
+  if (!isRecordDivisionAllowed(divCtx.divisionAccess, (quotation as { business_division?: string }).business_division)) {
+    redirect('/unauthorized')
   }
 
   return (
@@ -45,6 +51,7 @@ export default async function EditQuotationPage({ params }: PageProps) {
         vehicles={vehicles || []}
         initialBlockingIntervals={blockingIntervals}
         companySettings={companySettings || undefined}
+        divisionAccess={divCtx.divisionAccess}
       />
     </div>
   )

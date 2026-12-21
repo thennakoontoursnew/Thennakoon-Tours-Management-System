@@ -1,6 +1,11 @@
 import { createClient } from '@/lib/supabase/server'
 import { Filter, Search } from 'lucide-react'
-import { getFinanceSummaryKPIs } from '@/lib/finance/finance-service'
+import {
+  getServerDivisionContext,
+  runDivisionScopedQuery,
+} from '@/lib/divisions/division-server'
+import { getDivisionScopedFinanceSummary } from '@/lib/finance/division-finance-service'
+import { DivisionBadge } from '@/components/divisions/division-badge'
 import { ExpensesClientWrapper } from './expenses-client-wrapper'
 
 export const metadata = {
@@ -24,30 +29,43 @@ export default async function ExpensesPage({ searchParams }: PageProps) {
   const bookingNumberParam = params.booking_number || ''
 
   const supabase = await createClient()
+  const divCtx = await getServerDivisionContext(supabase, { allowOverall: true })
 
-  // Build query
-  let query = supabase
-    .from('expenses')
-    .select('*, vehicle:vehicles(id, vehicle_name, registration_number, owner:vehicle_owners(id, full_name, mobile, address, bank_name, bank_branch, bank_account_name, account_holder_name, bank_account_number, account_number))')
-    .order('expense_date', { ascending: false })
+  const [kpis, expensesRes] = await Promise.all([
+    getDivisionScopedFinanceSummary(supabase, 'this_month', divCtx.activeView),
+    runDivisionScopedQuery(async (withDivision) => {
+      let query = supabase
+        .from('expenses')
+        .select('*, vehicle:vehicles(id, vehicle_name, registration_number, owner:vehicle_owners(id, full_name, mobile, address, bank_name, bank_branch, bank_account_name, account_holder_name, bank_account_number, account_number))')
+        .order('expense_date', { ascending: false })
 
-  if (search) {
-    query = query.or(`description.ilike.%${search}%,expense_number.ilike.%${search}%,supplier_name.ilike.%${search}%`)
-  }
-
-  if (categoryFilter !== 'all') query = query.eq('category', categoryFilter)
-
-  const [kpis, { data: expenses }] = await Promise.all([
-    getFinanceSummaryKPIs(supabase, 'this_month'),
-    query,
+      if (withDivision && divCtx.activeView !== 'overall') {
+        query = query.eq('business_division', divCtx.concreteDivision)
+      }
+      if (search) {
+        query = query.or(`description.ilike.%${search}%,expense_number.ilike.%${search}%,supplier_name.ilike.%${search}%`)
+      }
+      if (categoryFilter !== 'all') query = query.eq('category', categoryFilter)
+      return query
+    }),
   ])
+  const expenses = expensesRes.data || []
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto pb-12">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-black text-slate-900 dark:text-white">Operating Expense Management</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl font-black text-slate-900 dark:text-white">Operating Expense Management</h1>
+            {divCtx.activeView !== 'overall' ? (
+              <DivisionBadge division={divCtx.activeView} />
+            ) : (
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/10 text-indigo-600 border border-indigo-500/20">
+                ALL DIVISIONS
+              </span>
+            )}
+          </div>
           <p className="text-slate-500 text-xs mt-1">Operational expense logging, vehicle cost attribution, and cash outflow ledger.</p>
         </div>
       </div>
@@ -120,6 +138,8 @@ export default async function ExpensesPage({ searchParams }: PageProps) {
         expenses={expenses || []}
         initialVehicleId={vehicleIdParam || undefined}
         initialBookingNumber={bookingNumberParam || undefined}
+        activeDivision={divCtx.concreteDivision}
+        divisionAccess={divCtx.divisionAccess}
       />
     </div>
   )

@@ -8,12 +8,19 @@ import { NewLeadModal } from '@/components/crm/new-lead-modal'
 import { normalizePhone } from '@/lib/crm/crm-service'
 import { apiRequestJson } from '@/lib/api/client-fetch'
 import { toast } from '@/components/ui/app-toast'
+import type { BusinessDivision, DivisionAccess } from '@/lib/divisions/division-config'
 
 interface LeadsClientWrapperProps {
   leads: any[]
+  activeDivision?: BusinessDivision
+  divisionAccess?: DivisionAccess
 }
 
-export function LeadsClientWrapper({ leads }: LeadsClientWrapperProps) {
+export function LeadsClientWrapper({
+  leads,
+  activeDivision = 'rent_a_car',
+  divisionAccess = 'both',
+}: LeadsClientWrapperProps) {
   const router = useRouter()
   const [isModalOpen, setIsModalOpen] = useState(false)
 
@@ -197,14 +204,14 @@ export function LeadsClientWrapper({ leads }: LeadsClientWrapperProps) {
                             </button>
                           )}
                           <Link
-                            href={`/dashboard/quotations/new?lead_id=${l.id}&customer_id=${l.customer_id || ''}`}
+                            href={`/dashboard/quotations/new?lead_id=${l.id}&customer_id=${l.customer_id || ''}&division=${l.business_division || activeDivision}`}
                             className="h-8 px-2.5 text-xs font-bold text-amber-700 dark:text-amber-300 bg-amber-500/10 border border-amber-400/30 hover:bg-amber-500/20 rounded-lg transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
                           >
                             <FileText size={13} />
                             <span>Create Quotation</span>
                           </Link>
                           <Link
-                            href={`/dashboard/bookings/new?lead_id=${l.id}&customer_id=${l.customer_id || ''}`}
+                            href={`/dashboard/bookings/new?lead_id=${l.id}&customer_id=${l.customer_id || ''}&division=${l.business_division || activeDivision}`}
                             className="h-8 px-2.5 text-xs font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 hover:bg-emerald-500/20 rounded-lg transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
                             title="Directly convert Lead into a Booking"
                           >
@@ -231,6 +238,8 @@ export function LeadsClientWrapper({ leads }: LeadsClientWrapperProps) {
       <NewLeadModal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
+        activeDivision={activeDivision}
+        divisionAccess={divisionAccess}
         onSubmit={async (leadData) => {
           const res = await apiRequestJson<{ lead?: { lead_number?: string } }>('/api/leads', 'POST', leadData)
           if (!res?.success) {

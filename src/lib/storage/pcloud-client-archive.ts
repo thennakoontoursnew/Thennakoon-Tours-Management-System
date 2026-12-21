@@ -2,6 +2,7 @@
 
 import { toast } from '@/components/ui/app-toast'
 import { logClientPdfDownload } from '@/lib/audit/audit-client'
+import type { ActiveDivisionView, BusinessDivision } from '@/lib/divisions/division-config'
 
 export type PcloudPdfCategory =
   | 'Invoices'
@@ -79,6 +80,7 @@ export async function archiveBlobToPcloudInBackground({
   filename,
   subfolder,
   category,
+  businessDivision,
   contentType = 'application/pdf',
   logDownload = false,
   entityId = null,
@@ -89,6 +91,7 @@ export async function archiveBlobToPcloudInBackground({
   filename: string
   subfolder?: string
   category?: PcloudPdfCategory
+  businessDivision?: ActiveDivisionView | BusinessDivision | string | null
   contentType?: string
   logDownload?: boolean
   entityId?: string | null
@@ -114,6 +117,7 @@ export async function archiveBlobToPcloudInBackground({
   fd.append('content_type', contentType)
   if (subfolder) fd.append('subfolder', subfolder)
   if (category) fd.append('category', category)
+  if (businessDivision) fd.append('business_division', String(businessDivision))
 
   try {
     const response = await fetch('/api/storage/pcloud-archive', {
@@ -158,6 +162,7 @@ export function archiveJsPdfInBackground(
   options: {
     filename: string
     category: PcloudPdfCategory
+    businessDivision?: ActiveDivisionView | BusinessDivision | string | null
     logDownload?: boolean
     entityId?: string | null
     referenceCode?: string | null
@@ -174,6 +179,7 @@ export function archiveJsPdfInBackground(
       blob: pdfBlob,
       filename: options.filename.endsWith('.pdf') ? options.filename : `${options.filename}.pdf`,
       category: options.category,
+      businessDivision: options.businessDivision,
       contentType: 'application/pdf',
       logDownload: options.logDownload,
       entityId: options.entityId,

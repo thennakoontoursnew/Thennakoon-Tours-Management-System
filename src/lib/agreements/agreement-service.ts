@@ -1,4 +1,5 @@
 import { getColomboTodayString } from '@/lib/utils/colombo-date-utils'
+import { isMissingColumnError, type BusinessDivision } from '@/lib/divisions/division-config'
 import { getInitialUserAgreementFormData } from './user-agreement-service'
 import { USER_AGREEMENT_VERSION, USER_AGREEMENT_COMPANY_REG_NO } from './templates/user-agreement-v1'
 
@@ -10,12 +11,25 @@ export interface AgreementsKPIs {
   expiringSoonCount: number
 }
 
-export async function getAgreementsKPIs(supabase: any): Promise<AgreementsKPIs> {
+export async function getAgreementsKPIs(
+  supabase: any,
+  division?: BusinessDivision
+): Promise<AgreementsKPIs> {
   const todayStr = getColomboTodayString()
   const d30Future = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
 
+  const fetchUserAgreementsSummary = async () => {
+    const res = division
+      ? await supabase.from('rental_agreements').select('id, status, rental_end_at').eq('business_division', division)
+      : await supabase.from('rental_agreements').select('id, status, rental_end_at')
+    if (res.error && isMissingColumnError(res.error)) {
+      return supabase.from('rental_agreements').select('id, status, rental_end_at')
+    }
+    return res
+  }
+
   const [userRes, ownerRes] = await Promise.all([
-    supabase.from('rental_agreements').select('id, status, rental_end_at'),
+    fetchUserAgreementsSummary(),
     supabase.from('owner_agreements').select('id, status, agreement_end_date').eq('is_archived', false),
   ])
 
@@ -59,15 +73,31 @@ export async function getAgreementsKPIs(supabase: any): Promise<AgreementsKPIs> 
   }
 }
 
-export async function getUserAgreements(supabase: any) {
-  const { data } = await supabase
+export async function getUserAgreements(supabase: any, division?: BusinessDivision) {
+  let res = await supabase
     .from('rental_agreements')
     .select(
-      '*, customer:customers(id, full_name, company_name, mobile, email, signature_url), booking:bookings(id, booking_number, pickup_location, dropoff_location, vehicles:booking_vehicles(vehicle_rate, vehicle:vehicles(id, vehicle_name, registration_number, daily_rate, monthly_rate))), extensions:agreement_extensions(id, extension_number, issue_date, extension_period_type, extension_duration_label, new_end_date, renewal_amount, currency, custom_notes, created_at)'
+      '*, customer:customers(id, full_name, company_name, mobile, email, signature_url), booking:bookings(id, booking_number, business_division, pickup_location, dropoff_location, vehicles:booking_vehicles(vehicle_rate, vehicle:vehicles(id, vehicle_name, registration_number, daily_rate, monthly_rate))), extensions:agreement_extensions(id, extension_number, issue_date, extension_period_type, extension_duration_label, new_end_date, renewal_amount, currency, custom_notes, created_at)'
     )
     .order('created_at', { ascending: false })
 
-  return data || []
+  if (division && res.error && isMissingColumnError(res.error)) {
+    res = await supabase
+      .from('rental_agreements')
+      .select(
+        '*, customer:customers(id, full_name, company_name, mobile, email, signature_url), booking:bookings(id, booking_number, pickup_location, dropoff_location, vehicles:booking_vehicles(vehicle_rate, vehicle:vehicles(id, vehicle_name, registration_number, daily_rate, monthly_rate))), extensions:agreement_extensions(id, extension_number, issue_date, extension_period_type, extension_duration_label, new_end_date, renewal_amount, currency, custom_notes, created_at)'
+      )
+      .order('created_at', { ascending: false })
+  }
+
+  const rows = (res.data || []) as Array<Record<string, unknown> & { business_division?: string | null; booking?: { business_division?: string | null } | null }>
+  if (!division) return rows
+
+  // Apply filter gracefully (handles rows before migration cleanly too)
+  return rows.filter((row) => {
+    const rowDiv = row.business_division || row.booking?.business_division || 'rent_a_car'
+    return rowDiv === division
+  })
 }
 
 export async function getUserAgreementById(supabase: any, id: string) {

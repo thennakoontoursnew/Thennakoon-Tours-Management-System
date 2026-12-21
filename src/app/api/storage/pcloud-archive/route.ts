@@ -27,10 +27,49 @@ const PDF_CATEGORIES = new Map<string, string>([
   ['report', 'Reports'],
 ])
 
-function resolveTargetSubfolder(subfolder?: string | null, category?: string | null): string {
+const DIVISION_SCOPED_CATEGORIES = new Set<string>([
+  'Invoices',
+  'Receipts',
+  'Quotations',
+  'Bookings',
+  'Agreements/User',
+  'Vouchers',
+  'Reports',
+])
+
+function resolveDivisionSegment(rawDivision?: string | null): 'Rent_a_Car' | 'Hiring' | 'Overall' | null {
+  const clean = String(rawDivision || '').trim().toLowerCase()
+  if (clean === 'hiring' || clean === 'with_driver' || clean === 'wd' || clean === 'w/d') {
+    return 'Hiring'
+  }
+  if (clean === 'rent_a_car' || clean === 'self_drive' || clean === 'rental') {
+    return 'Rent_a_Car'
+  }
+  if (clean === 'overall' || clean === 'combined' || clean === 'all') {
+    return 'Overall'
+  }
+  return null
+}
+
+function resolveTargetSubfolder(
+  subfolder?: string | null,
+  category?: string | null,
+  businessDivision?: string | null
+): string {
   const normalizedCategory = category?.trim().toLowerCase() || ''
   if (normalizedCategory && PDF_CATEGORIES.has(normalizedCategory)) {
-    return PDF_CATEGORIES.get(normalizedCategory) as string
+    const baseCategory = PDF_CATEGORIES.get(normalizedCategory) as string
+    if (DIVISION_SCOPED_CATEGORIES.has(baseCategory)) {
+      const divSeg = resolveDivisionSegment(businessDivision)
+      if (baseCategory === 'Reports') {
+        if (divSeg === 'Hiring') return 'Hiring/Reports'
+        if (divSeg === 'Rent_a_Car') return 'Rent_a_Car/Reports'
+        return 'Reports'
+      }
+      const effectiveDiv = divSeg === 'Hiring' ? 'Hiring' : 'Rent_a_Car'
+      return `${effectiveDiv}/${baseCategory}`
+    }
+    return baseCategory
   }
   if (subfolder && subfolder.trim().length > 0) {
     return subfolder.trim()
@@ -75,6 +114,8 @@ export async function POST(request: Request) {
         filename?: string
         subfolder?: string
         category?: string
+        business_division?: string
+        businessDivision?: string
         contentType?: string
       } | null
 
@@ -88,13 +129,21 @@ export async function POST(request: Request) {
       const rawBase64 = body.base64.includes(',') ? body.base64.split(',').pop() || '' : body.base64
       buffer = Buffer.from(rawBase64, 'base64')
       filename = body.filename.trim()
-      subfolder = resolveTargetSubfolder(body.subfolder, body.category)
+      subfolder = resolveTargetSubfolder(
+        body.subfolder,
+        body.category,
+        body.business_division || body.businessDivision || null
+      )
       fileContentType = body.contentType || 'application/pdf'
     } else {
       const formData = await request.formData()
       const file = formData.get('file') as File | null
       const category = formData.get('category')?.toString() || null
       const rawSubfolder = formData.get('subfolder')?.toString() || null
+      const businessDivision =
+        formData.get('business_division')?.toString() ||
+        formData.get('businessDivision')?.toString() ||
+        null
       const explicitFilename = formData.get('filename')?.toString()?.trim() || ''
 
       if (!file || typeof file === 'string' || typeof file.arrayBuffer !== 'function') {
@@ -103,7 +152,7 @@ export async function POST(request: Request) {
 
       buffer = Buffer.from(await file.arrayBuffer())
       filename = explicitFilename || file.name || `document-${Date.now()}.pdf`
-      subfolder = resolveTargetSubfolder(rawSubfolder, category)
+      subfolder = resolveTargetSubfolder(rawSubfolder, category, businessDivision)
       fileContentType = formData.get('content_type')?.toString() || file.type || 'application/pdf'
     }
 

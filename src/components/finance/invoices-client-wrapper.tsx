@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { FileSpreadsheet, Car } from 'lucide-react'
 import { toSafeDateString, toSafeNumber } from '@/lib/utils/relation-utils'
+import { DivisionBadge } from '@/components/divisions/division-badge'
 import {
   extractInvoiceCustomerInfo,
   extractInvoiceVehicleInfo,
@@ -72,12 +73,15 @@ export function InvoicesClientWrapper({ invoices }: InvoicesClientWrapperProps) 
                       className="hover:bg-slate-50/90 transition-colors align-middle"
                     >
                       <td className="py-3.5 px-4 whitespace-nowrap">
-                        <Link
-                          href={`/dashboard/invoices/${item.id}`}
-                          className="inline-flex items-center px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200/80 hover:bg-amber-100 font-mono font-bold text-xs transition-colors"
-                        >
-                          {item.invoice_number || 'INV'}
-                        </Link>
+                        <div className="flex flex-col items-start gap-1">
+                          <Link
+                            href={`/dashboard/invoices/${item.id}`}
+                            className="inline-flex items-center px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200/80 hover:bg-amber-100 font-mono font-bold text-xs transition-colors"
+                          >
+                            {item.invoice_number || 'INV'}
+                          </Link>
+                          <DivisionBadge division={item.business_division} size="xs" />
+                        </div>
                       </td>
 
                       <td className="py-3.5 px-4 min-w-[170px]">

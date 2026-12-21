@@ -1,8 +1,9 @@
 import { createClient } from '@/lib/supabase/server'
-import Link from 'next/link'
-import { Filter, Search, Plus, MessageSquare } from 'lucide-react'
+import { Filter, Search } from 'lucide-react'
 import { getLeadPipelineKPIs } from '@/lib/crm/crm-service'
 import { LeadsClientWrapper } from './leads-client-wrapper'
+import { getServerDivisionContext, runDivisionScopedQuery } from '@/lib/divisions/division-server'
+import { DivisionBadge } from '@/components/divisions/division-badge'
 
 export const metadata = {
   title: 'Leads & Enquiries Pipeline — Thennakoon Tours',
@@ -25,29 +26,40 @@ export default async function LeadsPage({ searchParams }: PageProps) {
   const priorityFilter = params.priority || 'all'
 
   const supabase = await createClient()
+  const divCtx = await getServerDivisionContext(supabase, { allowOverall: false })
+  const activeDivision = divCtx.concreteDivision
 
-  // Fetch Lead Pipeline KPIs
-  const kpis = await getLeadPipelineKPIs(supabase)
+  const [kpis, leadsRes] = await Promise.all([
+    getLeadPipelineKPIs(supabase, activeDivision),
+    runDivisionScopedQuery(async (withDivision) => {
+      let query = supabase.from('crm_leads').select('*').order('created_at', { ascending: false })
 
-  // Build query
-  let query = supabase.from('crm_leads').select('*').order('created_at', { ascending: false })
+      if (withDivision) {
+        query = query.eq('business_division', activeDivision)
+      }
+      if (search) {
+        query = query.or(
+          `prospect_name.ilike.%${search}%,mobile.ilike.%${search}%,lead_number.ilike.%${search}%`
+        )
+      }
+      if (sourceFilter !== 'all') query = query.eq('source', sourceFilter)
+      if (statusFilter !== 'all') query = query.eq('status', statusFilter)
+      if (priorityFilter !== 'all') query = query.eq('priority', priorityFilter)
+      return query
+    }),
+  ])
 
-  if (search) {
-    query = query.or(`prospect_name.ilike.%${search}%,mobile.ilike.%${search}%,lead_number.ilike.%${search}%`)
-  }
-
-  if (sourceFilter !== 'all') query = query.eq('source', sourceFilter)
-  if (statusFilter !== 'all') query = query.eq('status', statusFilter)
-  if (priorityFilter !== 'all') query = query.eq('priority', priorityFilter)
-
-  const { data: leads } = await query
+  const leads = leadsRes.data || []
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto pb-12">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-black text-slate-900 dark:text-white">Leads & Enquiries Pipeline</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl font-black text-slate-900 dark:text-white">Leads & Enquiries Pipeline</h1>
+            <DivisionBadge division={activeDivision} />
+          </div>
           <p className="text-slate-500 text-xs mt-1">CRM enquiry intake, lead qualification, quotation generation, and conversion analytics.</p>
         </div>
       </div>
@@ -145,7 +157,11 @@ export default async function LeadsPage({ searchParams }: PageProps) {
       </div>
 
       {/* Leads Table Client Wrapper */}
-      <LeadsClientWrapper leads={leads || []} />
+      <LeadsClientWrapper
+        leads={leads}
+        activeDivision={activeDivision}
+        divisionAccess={divCtx.divisionAccess}
+      />
     </div>
   )
 }

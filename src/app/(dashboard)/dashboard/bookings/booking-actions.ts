@@ -3,7 +3,12 @@
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { bookingSchema, formatZodIssueError, sanitizePayload } from '@/lib/validations/sales-documents'
-import { resyncDocumentCounterSafe } from '@/lib/utils/document-numbering'
+import { getDivisionSequenceEntityKey, resyncDocumentCounterSafe } from '@/lib/utils/document-numbering'
+import {
+  getServerDivisionContext,
+  isRecordDivisionAllowed,
+  resolveDivisionForMutation,
+} from '@/lib/divisions/division-server'
 import { getErrorMessage } from '@/lib/validations/zod-helpers'
 import { z } from 'zod'
 
@@ -44,7 +49,17 @@ export async function createBooking(values: BookingInput) {
 
     const { vehicles, ...headerData } = parsed.data
 
-    // Check availability for each assigned vehicle
+    const divCtx = await getServerDivisionContext(supabase, { userId: user.id, allowOverall: false })
+    const divRes = await resolveDivisionForMutation({
+      divisionAccess: divCtx.divisionAccess,
+      requestedDivision: headerData.business_division,
+    })
+    if (!divRes.ok) {
+      return { success: false, error: divRes.error }
+    }
+    const resolvedDivision = divRes.division
+
+    // Check availability for each assigned vehicle (shared fleet across both divisions)
     for (const v of vehicles) {
       const avail = await checkAvailabilityAction(v.vehicle_id, v.rental_start_at, v.rental_end_at)
       if (!avail.isAvailable) {
@@ -68,6 +83,7 @@ export async function createBooking(values: BookingInput) {
     const sanitizedHeader = sanitizePayload(headerData)
     const payload = {
       ...sanitizedHeader,
+      business_division: resolvedDivision,
       subtotal,
       refundable_deposit: deposit,
       grand_total: grandTotal,
@@ -97,7 +113,10 @@ export async function createBooking(values: BookingInput) {
     const { error: vError } = await supabase.from('booking_vehicles').insert(vRows)
     if (vError) {
       await supabase.from('bookings').delete().eq('id', booking.id)
-      await resyncDocumentCounterSafe(supabase, 'booking')
+      await resyncDocumentCounterSafe(
+        supabase,
+        getDivisionSequenceEntityKey('booking', resolvedDivision)
+      )
       return { success: false, error: `Failed to insert booking vehicles: ${vError.message}` }
     }
 
@@ -135,11 +154,16 @@ export async function updateBookingStatus(id: string, newStatus: string, reason?
 
     const { data: currentB, error: curErr } = await supabase
       .from('bookings')
-      .select('status, booking_number')
+      .select('status, booking_number, business_division')
       .eq('id', id)
       .single()
 
     if (curErr || !currentB) return { success: false, error: 'Booking not found.' }
+
+    const divCtx = await getServerDivisionContext(supabase, { userId: user.id, allowOverall: false })
+    if (!isRecordDivisionAllowed(divCtx.divisionAccess, (currentB as { business_division?: string }).business_division)) {
+      return { success: false, error: 'Access denied: cannot modify bookings from another division.' }
+    }
 
     const oldStatus = currentB.status
     const allowed = VALID_TRANSITIONS[oldStatus] || []

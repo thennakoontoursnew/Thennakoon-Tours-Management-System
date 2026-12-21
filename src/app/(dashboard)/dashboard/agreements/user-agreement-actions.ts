@@ -25,6 +25,11 @@ import {
   formatPermittedDriversBlockHtml,
   normalizePermittedDrivers,
 } from '@/lib/agreements/schedule-utils'
+import {
+  getServerDivisionContext,
+  isRecordDivisionAllowed,
+} from '@/lib/divisions/division-server'
+import { normalizeBusinessDivision } from '@/lib/divisions/division-config'
 
 async function resolveUserAgreementSnapshots(
   supabase: Awaited<ReturnType<typeof createClient>>,
@@ -208,7 +213,29 @@ export async function createOrUpdateUserAgreementDraft(formData: UserAgreementFo
       },
     }
 
+    // Inherit business_division from the parent booking & enforce user division access
+    let bookingDivision = normalizeBusinessDivision(
+      (formData as { business_division?: string | null }).business_division
+    )
+    if (formData.booking_id) {
+      const { data: bkMeta } = await supabase
+        .from('bookings')
+        .select('business_division')
+        .eq('id', formData.booking_id)
+        .maybeSingle()
+      if (bkMeta && (bkMeta as { business_division?: string | null }).business_division) {
+        bookingDivision = normalizeBusinessDivision(
+          (bkMeta as { business_division?: string | null }).business_division
+        )
+      }
+    }
+    const divCtx = await getServerDivisionContext(supabase, { userId: user.id, allowOverall: false })
+    if (!isRecordDivisionAllowed(divCtx.divisionAccess, bookingDivision)) {
+      return { success: false, error: 'Access denied: cannot create agreement for another division.' }
+    }
+
     const payload: any = {
+      business_division: bookingDivision,
       booking_id: formData.booking_id,
       customer_id: formData.customer_id,
       agreement_date: formData.agreement_date,

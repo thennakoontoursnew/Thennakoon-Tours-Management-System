@@ -69,13 +69,27 @@ export async function recordPaymentAction(values: PaymentInput) {
     }
 
     let agreementLabel = ''
+    let agreementDivision: string | null = null
     if (resolvedAgreementId) {
-      const { data: agr, error: agrErr } = await supabase
+      let agrRes = await supabase
         .from('rental_agreements')
-        .select('id, agreement_number, booking_id, customer_id')
+        .select('id, agreement_number, booking_id, customer_id, business_division')
         .eq('id', resolvedAgreementId)
         .single()
 
+      if (agrRes.error && /business_division|42703|schema cache/i.test(agrRes.error.message || '')) {
+        const legacyAgrRes = await supabase
+          .from('rental_agreements')
+          .select('id, agreement_number, booking_id, customer_id')
+          .eq('id', resolvedAgreementId)
+          .single()
+        agrRes = {
+          ...legacyAgrRes,
+          data: legacyAgrRes.data ? { ...legacyAgrRes.data, business_division: 'rent_a_car' } : null,
+        } as typeof agrRes
+      }
+
+      const { data: agr, error: agrErr } = agrRes
       if (agrErr || !agr) {
         return { success: false, error: 'Selected Rental Agreement was not found.' }
       }
@@ -86,6 +100,7 @@ export async function recordPaymentAction(values: PaymentInput) {
         resolvedCustomerId = agr.customer_id
       }
       agreementLabel = agr.agreement_number || ''
+      agreementDivision = (agr as { business_division?: string | null }).business_division || null
     }
 
     // 2. Resolve & Validate Invoice if linked
@@ -94,6 +109,7 @@ export async function recordPaymentAction(values: PaymentInput) {
       invoice_number: string
       customer_id: string
       booking_id: string | null
+      business_division?: string | null
       grand_total: number
       amount_paid: number
       balance_due: number
@@ -107,11 +123,25 @@ export async function recordPaymentAction(values: PaymentInput) {
     }
 
     if (payload.invoice_id) {
-      const { data: inv, error: invErr } = await supabase
+      let invRes = await supabase
         .from('invoices')
-        .select('id, invoice_number, customer_id, booking_id, grand_total, amount_paid, balance_due, status, currency, exchange_rate')
+        .select('id, invoice_number, customer_id, booking_id, business_division, grand_total, amount_paid, balance_due, status, currency, exchange_rate')
         .eq('id', payload.invoice_id)
         .single()
+
+      if (invRes.error && /business_division|42703|schema cache/i.test(invRes.error.message || '')) {
+        const legacyInvRes = await supabase
+          .from('invoices')
+          .select('id, invoice_number, customer_id, booking_id, grand_total, amount_paid, balance_due, status, currency, exchange_rate')
+          .eq('id', payload.invoice_id)
+          .single()
+        invRes = {
+          ...legacyInvRes,
+          data: legacyInvRes.data ? { ...legacyInvRes.data, business_division: 'rent_a_car' } : null,
+        } as typeof invRes
+      }
+
+      const { data: inv, error: invErr } = invRes
 
       if (invErr || !inv) {
         return { success: false, error: 'Target invoice not found.' }
@@ -171,11 +201,25 @@ export async function recordPaymentAction(values: PaymentInput) {
     } | null = null
 
     if (resolvedBookingId) {
-      const { data: booking, error: bErr } = await supabase
+      let bRes = await supabase
         .from('bookings')
-        .select('id, booking_number, customer_id, grand_total, advance_paid, balance_due, status, currency, exchange_rate')
+        .select('id, booking_number, customer_id, business_division, grand_total, advance_paid, balance_due, status, currency, exchange_rate')
         .eq('id', resolvedBookingId)
         .single()
+
+      if (bRes.error && /business_division|42703|schema cache/i.test(bRes.error.message || '')) {
+        const legacyBRes = await supabase
+          .from('bookings')
+          .select('id, booking_number, customer_id, grand_total, advance_paid, balance_due, status, currency, exchange_rate')
+          .eq('id', resolvedBookingId)
+          .single()
+        bRes = {
+          ...legacyBRes,
+          data: legacyBRes.data ? { ...legacyBRes.data, business_division: 'rent_a_car' } : null,
+        } as typeof bRes
+      }
+
+      const { data: booking, error: bErr } = bRes
 
       if (bErr || !booking) {
         return { success: false, error: 'Linked booking record not found.' }
@@ -193,6 +237,26 @@ export async function recordPaymentAction(values: PaymentInput) {
     if (!resolvedCustomerId) {
       return { success: false, error: 'Please select a customer (or pick a customer invoice/booking).' }
     }
+
+    const { getServerDivisionContext, resolveDivisionForMutation, isRecordDivisionAllowed } = await import('@/lib/divisions/division-server')
+    const divCtx = await getServerDivisionContext(supabase, { userId: user.id, allowOverall: false })
+    const inheritedDiv =
+      currentInvoice?.business_division ||
+      (currentBooking as { business_division?: string | null } | null)?.business_division ||
+      agreementDivision ||
+      (values as { business_division?: string | null }).business_division ||
+      null
+    if (inheritedDiv && !isRecordDivisionAllowed(divCtx.divisionAccess, inheritedDiv)) {
+      return { success: false, error: 'Access denied: cannot record payment for another division.' }
+    }
+    const divRes = await resolveDivisionForMutation({
+      divisionAccess: divCtx.divisionAccess,
+      requestedDivision: inheritedDiv,
+    })
+    if (!divRes.ok) {
+      return { success: false, error: divRes.error }
+    }
+    const paymentDivision = divRes.division
 
     // 4. Construct Default Allocation Label if blank
     let finalAllocationLabel = payload.allocation_label ? String(payload.allocation_label).trim() : ''
@@ -216,29 +280,40 @@ export async function recordPaymentAction(values: PaymentInput) {
     const paymentTimestamp = normalizePaymentTimestamp(payload.payment_date)
 
     // 5. Insert Payment Record
-    const { data: payment, error: pError } = await supabase
+    const paymentInsertPayload = {
+      business_division: paymentDivision,
+      invoice_id: payload.invoice_id || null,
+      booking_id: resolvedBookingId,
+      agreement_id: resolvedAgreementId,
+      extension_id: resolvedExtensionId,
+      customer_id: resolvedCustomerId,
+      payment_for: paymentFor,
+      allocation_label: finalAllocationLabel,
+      payment_date: paymentTimestamp,
+      amount: Number(payload.amount),
+      currency: resolvedCurrency,
+      exchange_rate: resolvedExchangeRate,
+      payment_method: payload.payment_method,
+      reference_number: payload.reference_number || null,
+      bank_name: payload.bank_name || null,
+      notes: payload.notes || null,
+      status: payload.status || 'completed',
+      recorded_by: user.id,
+    }
+
+    let { data: payment, error: pError } = await supabase
       .from('payments')
-      .insert({
-        invoice_id: payload.invoice_id || null,
-        booking_id: resolvedBookingId,
-        agreement_id: resolvedAgreementId,
-        extension_id: resolvedExtensionId,
-        customer_id: resolvedCustomerId,
-        payment_for: paymentFor,
-        allocation_label: finalAllocationLabel,
-        payment_date: paymentTimestamp,
-        amount: Number(payload.amount),
-        currency: resolvedCurrency,
-        exchange_rate: resolvedExchangeRate,
-        payment_method: payload.payment_method,
-        reference_number: payload.reference_number || null,
-        bank_name: payload.bank_name || null,
-        notes: payload.notes || null,
-        status: payload.status || 'completed',
-        recorded_by: user.id,
-      })
+      .insert(paymentInsertPayload)
       .select()
       .single()
+
+    if (pError && /business_division|42703|schema cache/i.test(pError.message || '')) {
+      const { business_division: _omitDiv, ...legacyPayPayload } = paymentInsertPayload
+      void _omitDiv
+      const retry = await supabase.from('payments').insert(legacyPayPayload).select().single()
+      payment = retry.data
+      pError = retry.error
+    }
 
     if (pError || !payment) {
       return { success: false, error: pError?.message || 'Failed to record payment into database.' }
@@ -354,25 +429,40 @@ export async function recordPaymentAction(values: PaymentInput) {
     }
 
     // 8. Auto-Generate Official Payment Receipt
-    const { data: receipt, error: rError } = await supabase
+    const receiptInsertPayload = {
+      business_division: paymentDivision,
+      payment_id: payment.id,
+      invoice_id: payment.invoice_id,
+      booking_id: payment.booking_id,
+      customer_id: payment.customer_id,
+      receipt_date: payment.payment_date,
+      amount: payment.amount,
+      currency: payment.currency || 'LKR',
+      exchange_rate: payment.exchange_rate || 1.0,
+      payment_method: payment.payment_method,
+      reference_number: payment.reference_number,
+      payment_reason: finalAllocationLabel,
+      notes: payment.notes || finalAllocationLabel,
+      prepared_by: user.id,
+    }
+
+    let { data: receipt, error: rError } = await supabase
       .from('receipts')
-      .insert({
-        payment_id: payment.id,
-        invoice_id: payment.invoice_id,
-        booking_id: payment.booking_id,
-        customer_id: payment.customer_id,
-        receipt_date: payment.payment_date,
-        amount: payment.amount,
-        currency: payment.currency || 'LKR',
-        exchange_rate: payment.exchange_rate || 1.0,
-        payment_method: payment.payment_method,
-        reference_number: payment.reference_number,
-        payment_reason: finalAllocationLabel,
-        notes: payment.notes || finalAllocationLabel,
-        prepared_by: user.id,
-      })
+      .insert(receiptInsertPayload)
       .select('id, receipt_number')
       .single()
+
+    if (rError && /business_division|42703|schema cache/i.test(rError.message || '')) {
+      const { business_division: _omitRcptDiv, ...legacyRcptPayload } = receiptInsertPayload
+      void _omitRcptDiv
+      const retry = await supabase
+        .from('receipts')
+        .insert(legacyRcptPayload)
+        .select('id, receipt_number')
+        .single()
+      receipt = retry.data
+      rError = retry.error
+    }
 
     if (rError || !receipt) {
       return {

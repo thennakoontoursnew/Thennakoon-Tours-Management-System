@@ -3,6 +3,7 @@ import { notFound, redirect } from 'next/navigation'
 import { getInitialUserAgreementFormData } from '@/lib/agreements/user-agreement-service'
 import { UserAgreementWizard } from '@/components/agreements/user-agreement-wizard'
 import { fetchBlockingIntervalsFromDb } from '@/lib/fleet/vehicle-availability-server'
+import { getServerDivisionContext, isRecordDivisionAllowed } from '@/lib/divisions/division-server'
 
 export const metadata = {
   title: 'Generate User Agreement — Thennakoon Tours',
@@ -25,6 +26,12 @@ export default async function NewUserAgreementPage({
     initialData = await getInitialUserAgreementFormData(supabase, booking_id)
   } catch (err) {
     notFound()
+  }
+
+  const divCtx = await getServerDivisionContext(supabase, { allowOverall: false })
+  const bookingDiv = (initialData as { business_division?: string | null })?.business_division
+  if (bookingDiv && !isRecordDivisionAllowed(divCtx.divisionAccess, bookingDiv)) {
+    redirect('/unauthorized')
   }
 
   const [{ data: customers }, { data: vehicles }, blockingIntervals, { data: companySettings }] = await Promise.all([

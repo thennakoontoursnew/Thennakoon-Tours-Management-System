@@ -160,6 +160,15 @@ export async function createExpenseAction(expenseData: Record<string, any>) {
     const resolvedResponsibleParty = ['company', 'owner', 'customer'].includes(rawRespParty)
       ? rawRespParty
       : 'company'
+    const { getServerDivisionContext, resolveDivisionForMutation } = await import('@/lib/divisions/division-server')
+    const divCtx = await getServerDivisionContext(supabase, { userId: user.id, allowOverall: false })
+    const divRes = await resolveDivisionForMutation({
+      divisionAccess: divCtx.divisionAccess,
+      requestedDivision: typeof expenseData.business_division === 'string' ? expenseData.business_division : null,
+    })
+    if (!divRes.ok) {
+      return { success: false, error: divRes.error }
+    }
     const validPayMethods = ['cash', 'bank_transfer', 'card', 'online', 'cheque', 'other']
     const rawPayMethod = String(expenseData.payment_method || 'cash').trim().toLowerCase()
     const resolvedPaymentMethod = validPayMethods.includes(rawPayMethod) ? rawPayMethod : 'cash'
@@ -169,48 +178,59 @@ export async function createExpenseAction(expenseData: Record<string, any>) {
 
     const customVoucher = typeof expenseData.voucher_number === 'string' && expenseData.voucher_number.trim() ? expenseData.voucher_number.trim() : null
 
-    const { data: expense, error } = await supabase
+    const insertExpensePayload = {
+      business_division: divRes.division,
+      expense_date: resolvedDate,
+      billing_month: resolvedBillingMonth,
+      category: String(expenseData.category || '').trim() || 'other',
+      responsible_party: resolvedResponsibleParty,
+      description: String(expenseData.description).trim(),
+      amount: numericAmount,
+      payment_method: resolvedPaymentMethod,
+      supplier_name: expenseData.supplier_name || null,
+      reference_number: expenseData.reference_number || null,
+      vehicle_id: expenseData.vehicle_id || null,
+      driver_id: expenseData.driver_id || null,
+      booking_id: expenseData.booking_id || null,
+      receipt_url: expenseData.receipt_url || null,
+      voucher_number: customVoucher,
+      bill_name: expenseData.bill_name || null,
+      customer_name: expenseData.customer_name || null,
+      customer_phone: expenseData.customer_phone || null,
+      owner_address: expenseData.owner_address || null,
+      account_name: expenseData.account_name || null,
+      account_number: expenseData.account_number || null,
+      bank_name: expenseData.bank_name || null,
+      branch_name: expenseData.branch_name || null,
+      rental_period: expenseData.rental_period || null,
+      add_payments_breakdown: expenseData.add_payments_breakdown || null,
+      deduction_breakdown: expenseData.deduction_breakdown || null,
+      settled_deduction_expense_ids: settledIds,
+      net_balance:
+        expenseData.net_balance !== undefined && expenseData.net_balance !== null
+          ? Number(expenseData.net_balance)
+          : numericAmount,
+      remark: expenseData.remark || null,
+      special_notice: expenseData.special_notice || null,
+      prepared_by: expenseData.prepared_by || null,
+      approved_by: expenseData.approved_by || null,
+      status: expenseData.approved_by && expenseData.approved_by !== 'Pending Approval' ? 'approved' : 'pending',
+      created_by: user.id,
+    }
+
+    let { data: expense, error } = await supabase
       .from('expenses')
-      .insert({
-        expense_date: resolvedDate,
-        billing_month: resolvedBillingMonth,
-        category: String(expenseData.category || '').trim() || 'other',
-        responsible_party: resolvedResponsibleParty,
-        description: String(expenseData.description).trim(),
-        amount: numericAmount,
-        payment_method: resolvedPaymentMethod,
-        supplier_name: expenseData.supplier_name || null,
-        reference_number: expenseData.reference_number || null,
-        vehicle_id: expenseData.vehicle_id || null,
-        driver_id: expenseData.driver_id || null,
-        booking_id: expenseData.booking_id || null,
-        receipt_url: expenseData.receipt_url || null,
-        voucher_number: customVoucher,
-        bill_name: expenseData.bill_name || null,
-        customer_name: expenseData.customer_name || null,
-        customer_phone: expenseData.customer_phone || null,
-        owner_address: expenseData.owner_address || null,
-        account_name: expenseData.account_name || null,
-        account_number: expenseData.account_number || null,
-        bank_name: expenseData.bank_name || null,
-        branch_name: expenseData.branch_name || null,
-        rental_period: expenseData.rental_period || null,
-        add_payments_breakdown: expenseData.add_payments_breakdown || null,
-        deduction_breakdown: expenseData.deduction_breakdown || null,
-        settled_deduction_expense_ids: settledIds,
-        net_balance:
-          expenseData.net_balance !== undefined && expenseData.net_balance !== null
-            ? Number(expenseData.net_balance)
-            : numericAmount,
-        remark: expenseData.remark || null,
-        special_notice: expenseData.special_notice || null,
-        prepared_by: expenseData.prepared_by || null,
-        approved_by: expenseData.approved_by || null,
-        status: expenseData.approved_by && expenseData.approved_by !== 'Pending Approval' ? 'approved' : 'pending',
-        created_by: user.id,
-      })
+      .insert(insertExpensePayload)
       .select()
       .single()
+
+    if (error && /business_division|42703|schema cache/i.test(error.message || '')) {
+      const { business_division: _omit, ...legacyInsertPayload } = insertExpensePayload
+      void _omit
+      const retry = await supabase.from('expenses').insert(legacyInsertPayload).select().single()
+      expense = retry.data
+      error = retry.error
+    }
 
     if (error || !expense) {
       return { success: false, error: `Failed to record expense: ${error?.message || 'Unknown error'}` }
@@ -270,6 +290,30 @@ export async function updateExpenseAction(expenseId: string, expenseData: Record
     const resolvedResponsibleParty = ['company', 'owner', 'customer'].includes(rawRespParty)
       ? rawRespParty
       : 'company'
+    const {
+      getServerDivisionContext,
+      isRecordDivisionAllowed,
+      resolveDivisionForMutation,
+    } = await import('@/lib/divisions/division-server')
+    const divCtx = await getServerDivisionContext(supabase, { userId: user.id, allowOverall: false })
+    const { data: existingExp } = await supabase
+      .from('expenses')
+      .select('id, business_division')
+      .eq('id', expenseId)
+      .maybeSingle()
+    if (existingExp && !isRecordDivisionAllowed(divCtx.divisionAccess, (existingExp as { business_division?: string | null }).business_division)) {
+      return { success: false, error: 'Access denied: this expense belongs to another business division.' }
+    }
+    const divRes = await resolveDivisionForMutation({
+      divisionAccess: divCtx.divisionAccess,
+      requestedDivision:
+        typeof expenseData.business_division === 'string'
+          ? expenseData.business_division
+          : ((existingExp as { business_division?: string | null } | null)?.business_division ?? null),
+    })
+    if (!divRes.ok) {
+      return { success: false, error: divRes.error }
+    }
     const validPayMethods = ['cash', 'bank_transfer', 'card', 'online', 'cheque', 'other']
     const rawPayMethod = String(expenseData.payment_method || 'cash').trim().toLowerCase()
     const resolvedPaymentMethod = validPayMethods.includes(rawPayMethod) ? rawPayMethod : 'cash'
@@ -277,48 +321,64 @@ export async function updateExpenseAction(expenseId: string, expenseData: Record
       ? expenseData.settled_deduction_expense_ids.map(String).filter(Boolean)
       : []
 
-    const { data: expense, error } = await supabase
+    const updateExpensePayload = {
+      business_division: divRes.division,
+      expense_date: resolvedDate,
+      billing_month: resolvedBillingMonth,
+      category: String(expenseData.category || '').trim() || 'other',
+      responsible_party: resolvedResponsibleParty,
+      description: String(expenseData.description).trim(),
+      amount: numericAmount,
+      payment_method: resolvedPaymentMethod,
+      supplier_name: expenseData.supplier_name || null,
+      reference_number: expenseData.reference_number || null,
+      vehicle_id: expenseData.vehicle_id || null,
+      driver_id: expenseData.driver_id || null,
+      booking_id: expenseData.booking_id || null,
+      receipt_url: expenseData.receipt_url || null,
+      voucher_number: expenseData.voucher_number || undefined,
+      bill_name: expenseData.bill_name || null,
+      customer_name: expenseData.customer_name || null,
+      customer_phone: expenseData.customer_phone || null,
+      owner_address: expenseData.owner_address || null,
+      account_name: expenseData.account_name || null,
+      account_number: expenseData.account_number || null,
+      bank_name: expenseData.bank_name || null,
+      branch_name: expenseData.branch_name || null,
+      rental_period: expenseData.rental_period || null,
+      add_payments_breakdown: expenseData.add_payments_breakdown || null,
+      deduction_breakdown: expenseData.deduction_breakdown || null,
+      settled_deduction_expense_ids: settledIds,
+      net_balance:
+        expenseData.net_balance !== undefined && expenseData.net_balance !== null
+          ? Number(expenseData.net_balance)
+          : numericAmount,
+      remark: expenseData.remark || null,
+      special_notice: expenseData.special_notice || null,
+      prepared_by: expenseData.prepared_by || null,
+      approved_by: expenseData.approved_by || null,
+      status: expenseData.approved_by && expenseData.approved_by !== 'Pending Approval' ? 'approved' : 'pending',
+    }
+
+    let { data: expense, error } = await supabase
       .from('expenses')
-      .update({
-        expense_date: resolvedDate,
-        billing_month: resolvedBillingMonth,
-        category: String(expenseData.category || '').trim() || 'other',
-        responsible_party: resolvedResponsibleParty,
-        description: String(expenseData.description).trim(),
-        amount: numericAmount,
-        payment_method: resolvedPaymentMethod,
-        supplier_name: expenseData.supplier_name || null,
-        reference_number: expenseData.reference_number || null,
-        vehicle_id: expenseData.vehicle_id || null,
-        driver_id: expenseData.driver_id || null,
-        booking_id: expenseData.booking_id || null,
-        receipt_url: expenseData.receipt_url || null,
-        voucher_number: expenseData.voucher_number || undefined,
-        bill_name: expenseData.bill_name || null,
-        customer_name: expenseData.customer_name || null,
-        customer_phone: expenseData.customer_phone || null,
-        owner_address: expenseData.owner_address || null,
-        account_name: expenseData.account_name || null,
-        account_number: expenseData.account_number || null,
-        bank_name: expenseData.bank_name || null,
-        branch_name: expenseData.branch_name || null,
-        rental_period: expenseData.rental_period || null,
-        add_payments_breakdown: expenseData.add_payments_breakdown || null,
-        deduction_breakdown: expenseData.deduction_breakdown || null,
-        settled_deduction_expense_ids: settledIds,
-        net_balance:
-          expenseData.net_balance !== undefined && expenseData.net_balance !== null
-            ? Number(expenseData.net_balance)
-            : numericAmount,
-        remark: expenseData.remark || null,
-        special_notice: expenseData.special_notice || null,
-        prepared_by: expenseData.prepared_by || null,
-        approved_by: expenseData.approved_by || null,
-        status: expenseData.approved_by && expenseData.approved_by !== 'Pending Approval' ? 'approved' : 'pending',
-      })
+      .update(updateExpensePayload)
       .eq('id', expenseId)
       .select()
       .single()
+
+    if (error && /business_division|42703|schema cache/i.test(error.message || '')) {
+      const { business_division: _omit, ...legacyUpdatePayload } = updateExpensePayload
+      void _omit
+      const retry = await supabase
+        .from('expenses')
+        .update(legacyUpdatePayload)
+        .eq('id', expenseId)
+        .select()
+        .single()
+      expense = retry.data
+      error = retry.error
+    }
 
     if (error || !expense) {
       return { success: false, error: `Failed to update expense: ${error?.message || 'Unknown error'}` }

@@ -1,6 +1,8 @@
 import { createClient } from '@/lib/supabase/server'
 import Link from 'next/link'
-import { Plus, Search, FileText, CheckCircle2, Clock, XCircle, FileSpreadsheet, Eye, Printer, Copy } from 'lucide-react'
+import { Plus, Search, FileSpreadsheet, Eye, Printer } from 'lucide-react'
+import { getServerDivisionContext, runDivisionScopedQuery } from '@/lib/divisions/division-server'
+import { DivisionBadge } from '@/components/divisions/division-badge'
 
 interface PageProps {
   searchParams: Promise<{ q?: string; status?: string }>
@@ -9,22 +11,27 @@ interface PageProps {
 export default async function QuotationsPage({ searchParams }: PageProps) {
   const { q, status } = await searchParams
   const supabase = await createClient()
+  const divCtx = await getServerDivisionContext(supabase, { allowOverall: false })
+  const activeDivision = divCtx.concreteDivision
 
-  let query = supabase
-    .from('quotations')
-    .select('*, customer:customers(full_name, mobile, company_name)')
-    .eq('is_archived', false)
-    .order('created_at', { ascending: false })
+  const { data: quotations } = await runDivisionScopedQuery(async (withDivision) => {
+    let query = supabase
+      .from('quotations')
+      .select('*, customer:customers(full_name, mobile, company_name)')
+      .eq('is_archived', false)
+      .order('created_at', { ascending: false })
 
-  if (status) {
-    query = query.eq('status', status)
-  }
-
-  if (q) {
-    query = query.or(`quotation_number.ilike.%${q}%`)
-  }
-
-  const { data: quotations } = await query
+    if (withDivision) {
+      query = query.eq('business_division', activeDivision)
+    }
+    if (status) {
+      query = query.eq('status', status)
+    }
+    if (q) {
+      query = query.or(`quotation_number.ilike.%${q}%`)
+    }
+    return query
+  })
 
   const getStatusBadge = (st: string) => {
     switch (st) {
@@ -45,8 +52,15 @@ export default async function QuotationsPage({ searchParams }: PageProps) {
     <div className="space-y-6 max-w-7xl mx-auto">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-black text-slate-900 dark:text-white">Quotations</h1>
-          <p className="text-xs text-slate-500">Manage vehicle rental price quotes, PDFs, and customer conversions.</p>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl font-black text-slate-900 dark:text-white">Quotations</h1>
+            <DivisionBadge division={activeDivision} />
+          </div>
+          <p className="text-xs text-slate-500">
+            {activeDivision === 'hiring'
+              ? 'Manage Hiring (With Driver / W/D) price quotes, PDFs, and booking conversions.'
+              : 'Manage Rent-a-Car (Self-Drive / QT) price quotes, PDFs, and booking conversions.'}
+          </p>
         </div>
         <Link
           href="/dashboard/quotations/new"

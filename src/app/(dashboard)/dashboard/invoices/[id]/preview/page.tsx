@@ -120,6 +120,9 @@ export default function InvoicePreviewPage({ params }: PageProps) {
               blob,
               filename: archiveFilename,
               category: 'Invoices',
+              businessDivision:
+                (bundle.invoice as { business_division?: string | null }).business_division ||
+                'rent_a_car',
               logDownload: true,
               entityId: String(bundle.invoice.id || id),
               referenceCode: bundle.invoice.invoice_number || filename,
@@ -139,6 +142,9 @@ export default function InvoicePreviewPage({ params }: PageProps) {
         archiveJsPdfInBackground(pdfDoc, {
           filename: archiveFilename,
           category: 'Invoices',
+          businessDivision:
+            (bundle.invoice as { business_division?: string | null }).business_division ||
+            'rent_a_car',
           logDownload: true,
           entityId: String(bundle.invoice.id || id),
           referenceCode: bundle.invoice.invoice_number || filename,

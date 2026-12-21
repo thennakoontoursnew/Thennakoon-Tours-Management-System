@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { isPrimarySystemOwner } from '@/lib/auth/owner-guard'
+import { getServerDivisionContext } from '@/lib/divisions/division-server'
 import { Sidebar } from '@/components/layout/sidebar'
 import { Navbar } from '@/components/layout/navbar'
 import { AppToaster } from '@/components/ui/app-toast'
@@ -21,12 +22,22 @@ export default async function DashboardLayout({
     redirect('/login')
   }
 
-  // Get user profile details
-  const { data: profile } = await supabase
+  // Get user profile details (including division_access with graceful fallback before migration)
+  const { data: initialProfile, error: profErr } = await supabase
     .from('profiles')
-    .select('id, full_name, role, is_active')
+    .select('id, full_name, role, is_active, division_access')
     .eq('id', user.id)
     .maybeSingle()
+
+  let profile = initialProfile
+  if (profErr && profErr.code === '42703') {
+    const legacy = await supabase
+      .from('profiles')
+      .select('id, full_name, role, is_active')
+      .eq('id', user.id)
+      .maybeSingle()
+    profile = legacy.data ? { ...legacy.data, division_access: 'both' } : null
+  }
 
   if (!profile) {
     redirect('/login?error=profile_missing')
@@ -35,6 +46,12 @@ export default async function DashboardLayout({
   if (!profile.is_active) {
     redirect('/login?error=inactive')
   }
+
+  const divisionContext = await getServerDivisionContext(supabase, {
+    userId: profile.id,
+    role: profile.role,
+    divisionAccess: profile.division_access,
+  })
 
   return (
     <div className="dashboard-canvas min-h-screen flex bg-slate-50 dark:bg-slate-950 print:bg-white print:block">
@@ -54,6 +71,8 @@ export default async function DashboardLayout({
             role={profile.role}
             fullName={profile.full_name}
             isPrimaryOwner={isPrimarySystemOwner(profile, user)}
+            divisionAccess={divisionContext.divisionAccess}
+            initialActiveDivision={divisionContext.activeView}
           />
         </div>
         <main className="dashboard-main flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto print:p-0 print:overflow-visible">

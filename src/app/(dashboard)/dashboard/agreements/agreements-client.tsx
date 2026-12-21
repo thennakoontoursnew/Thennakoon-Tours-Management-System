@@ -18,6 +18,8 @@ import {
 import { SelectBookingModal } from '@/components/agreements/select-booking-modal'
 import { apiRequestJson } from '@/lib/api/client-fetch'
 import { toast } from '@/components/ui/app-toast'
+import { DivisionBadge } from '@/components/divisions/division-badge'
+import type { BusinessDivision } from '@/lib/divisions/division-config'
 
 import type {
   AgreementExtensionListItem,
@@ -29,7 +31,7 @@ import {
 } from '@/components/agreements/agreement-extensions-panel'
 import { buildExtensionModalDefaults } from '@/lib/agreements/extension-defaults'
 
-interface UserAgreementListItem {
+export interface UserAgreementListItem {
   id: string
   booking_id: string
   agreement_number: string
@@ -92,6 +94,7 @@ interface AgreementsClientProps {
   initialOpenOwnerModal?: boolean
   initialOwnerId?: string
   initialVehicleId?: string
+  activeDivision?: BusinessDivision
 }
 
 export function AgreementsClient({
@@ -108,6 +111,7 @@ export function AgreementsClient({
   initialOpenOwnerModal = false,
   initialOwnerId,
   initialVehicleId,
+  activeDivision = 'rent_a_car',
 }: AgreementsClientProps) {
   const router = useRouter()
   const [activeTab, setActiveTab] = useState<'user' | 'owner'>(initialTab)
@@ -183,6 +187,7 @@ export function AgreementsClient({
         <div>
           <h1 className="text-2xl font-black text-slate-900 dark:text-white flex items-center gap-2">
             <FileText size={24} className="text-amber-500" /> Agreements Center
+            <DivisionBadge division={activeDivision} />
           </h1>
           <p className="text-xs text-slate-500 mt-1">
             Centralized repository for User Agreements and Owner Agreements.

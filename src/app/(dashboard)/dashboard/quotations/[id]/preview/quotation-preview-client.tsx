@@ -18,6 +18,8 @@ import {
 } from '@/lib/documents/client-document-actions'
 import { normalizeCommercialDocument } from '@/lib/documents/commercial-letterhead-utils'
 import { CommercialDocumentSheet } from '@/components/documents/commercial-document-sheet'
+import { HiringQuotationSheet } from '@/components/documents/hiring-quotation-sheet'
+import { isHiringQuotationDocument } from '@/lib/divisions/hiring-quotation-defaults'
 import { generateQuotationPDF } from '@/lib/documents/quotation-pdf'
 import {
   archiveBlobToPcloudInBackground,
@@ -31,11 +33,7 @@ function buildQuotationFilename(quotation: FullQuotationBundle['quotation'] | nu
   if (!quotation) return 'QT-10001.pdf'
   const qNum = quotation.quotation_number ? String(quotation.quotation_number).trim().toUpperCase() : ''
   if (qNum) {
-    const digitsMatch = qNum.match(/(\d+)/g)
-    if (digitsMatch && digitsMatch.length > 0) {
-      return `QT-${digitsMatch[digitsMatch.length - 1]}.pdf`
-    }
-    return `${qNum}.pdf`
+    return `${qNum.replace(/[\\/:*?"<>|]+/g, '-')}.pdf`
   }
   return `QT-${quotation.id.slice(0, 5).toUpperCase()}.pdf`
 }
@@ -118,6 +116,9 @@ export function QuotationPreviewClient({ quotationId }: { quotationId: string })
             blob,
             filename: archiveFilename,
             category: 'Quotations',
+            businessDivision:
+              (bundle.quotation as { business_division?: string | null }).business_division ||
+              'rent_a_car',
             logDownload: true,
             entityId: bundle.quotation.id,
             referenceCode: bundle.quotation.quotation_number || filename,
@@ -134,6 +135,9 @@ export function QuotationPreviewClient({ quotationId }: { quotationId: string })
       archiveJsPdfInBackground(pdfDoc, {
         filename: archiveFilename,
         category: 'Quotations',
+        businessDivision:
+          (bundle.quotation as { business_division?: string | null }).business_division ||
+          'rent_a_car',
         logDownload: true,
         entityId: bundle.quotation.id,
         referenceCode: bundle.quotation.quotation_number || filename,
@@ -219,11 +223,22 @@ export function QuotationPreviewClient({ quotationId }: { quotationId: string })
   }
 
   const quotation = bundle.quotation
-  const normalizedDoc = normalizeCommercialDocument({
-    kind: 'quotation',
-    record: quotation,
-    companySettings: bundle.companySettings,
+  const isHiringTemplate = isHiringQuotationDocument({
+    businessDivision:
+      typeof quotation.business_division === 'string' ? quotation.business_division : null,
+    quotationNumber: quotation.quotation_number,
+    configuredHiringPrefix:
+      typeof bundle.companySettings?.hiring_quotation_prefix === 'string'
+        ? bundle.companySettings.hiring_quotation_prefix
+        : null,
   })
+  const normalizedDoc = isHiringTemplate
+    ? null
+    : normalizeCommercialDocument({
+        kind: 'quotation',
+        record: quotation,
+        companySettings: bundle.companySettings,
+      })
 
   return (
     <div className="space-y-5 max-w-5xl mx-auto pb-12">
@@ -335,7 +350,14 @@ export function QuotationPreviewClient({ quotationId }: { quotationId: string })
       {/* Soft Slate Document Container */}
       {viewMode === 'document' ? (
         <div className="rounded-2xl bg-slate-200/70 dark:bg-slate-900/75 border border-slate-300/80 dark:border-slate-800 p-3 sm:p-6 md:p-8 print:bg-white print:border-0 print:p-0 print:rounded-none">
-          <CommercialDocumentSheet document={normalizedDoc} />
+          {isHiringTemplate || !normalizedDoc ? (
+            <HiringQuotationSheet
+              quotation={quotation}
+              companySettings={bundle.companySettings}
+            />
+          ) : (
+            <CommercialDocumentSheet document={normalizedDoc} />
+          )}
         </div>
       ) : (
         <div className="bg-slate-800 p-2 rounded-2xl border border-slate-700 shadow-xl overflow-hidden min-h-[700px] no-print app-shell-ui">

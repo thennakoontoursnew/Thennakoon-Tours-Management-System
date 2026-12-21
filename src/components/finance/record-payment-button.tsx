@@ -5,7 +5,7 @@ import { Loader2, Plus } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { getCustomerName, toSafeNumber, unwrapSingleRelation } from '@/lib/utils/relation-utils'
 import { NewPaymentModal } from './new-payment-modal'
-import type {
+import {
   PaymentForType,
   PaymentModalAgreementOption,
   PaymentModalBookingOption,
@@ -13,6 +13,7 @@ import type {
   PaymentModalExtensionOption,
   PaymentModalInvoiceOption,
 } from '@/lib/finance/payment-constants'
+import type { BusinessDivision, DivisionAccess } from '@/lib/divisions/division-config'
 
 export interface RecordPaymentButtonProps {
   initialCustomers?: PaymentModalCustomerOption[]
@@ -25,6 +26,8 @@ export interface RecordPaymentButtonProps {
   initialBookingId?: string
   initialCustomerId?: string
   initialPaymentFor?: PaymentForType
+  activeDivision?: BusinessDivision
+  divisionAccess?: DivisionAccess
   label?: string
   className?: string
 }
@@ -40,6 +43,8 @@ export function RecordPaymentButton({
   initialBookingId,
   initialCustomerId,
   initialPaymentFor,
+  activeDivision = 'rent_a_car',
+  divisionAccess = 'both',
   label = '+ Record Payment',
   className,
 }: RecordPaymentButtonProps) {
@@ -69,6 +74,35 @@ export function RecordPaymentButton({
     setLoadingOptions(true)
     try {
       const supabase = createClient()
+      const lockedDiv = divisionAccess !== 'both' ? divisionAccess : null
+
+      let invQ = supabase
+        .from('invoices')
+        .select('id, business_division, invoice_number, customer_id, booking_id, grand_total, amount_paid, balance_due, status, currency, exchange_rate, customer:customers(full_name)')
+        .eq('is_archived', false)
+        .neq('status', 'cancelled')
+        .gt('balance_due', 0)
+        .order('created_at', { ascending: false })
+        .limit(200)
+      if (lockedDiv) invQ = invQ.eq('business_division', lockedDiv)
+
+      let bkgQ = supabase
+        .from('bookings')
+        .select('id, business_division, booking_number, customer_id, grand_total, advance_required, advance_paid, balance_due, refundable_deposit, status, currency, exchange_rate, customer:customers(full_name), booking_vehicles(vehicle:vehicles(vehicle_name, registration_number))')
+        .eq('is_archived', false)
+        .not('status', 'in', '(cancelled,no_show)')
+        .order('created_at', { ascending: false })
+        .limit(200)
+      if (lockedDiv) bkgQ = bkgQ.eq('business_division', lockedDiv)
+
+      let agrQ = supabase
+        .from('rental_agreements')
+        .select('id, business_division, agreement_number, booking_id, customer_id, status, vehicle_snapshot, customer:customers(full_name)')
+        .neq('status', 'cancelled')
+        .order('created_at', { ascending: false })
+        .limit(200)
+      if (lockedDiv) agrQ = agrQ.eq('business_division', lockedDiv)
+
       const [custRes, invRes, bkgRes, agrRes, extRes, settingsRes] = await Promise.all([
         supabase
           .from('customers')
@@ -76,27 +110,9 @@ export function RecordPaymentButton({
           .eq('is_archived', false)
           .order('full_name', { ascending: true })
           .limit(300),
-        supabase
-          .from('invoices')
-          .select('id, invoice_number, customer_id, booking_id, grand_total, amount_paid, balance_due, status, currency, exchange_rate, customer:customers(full_name)')
-          .eq('is_archived', false)
-          .neq('status', 'cancelled')
-          .gt('balance_due', 0)
-          .order('created_at', { ascending: false })
-          .limit(200),
-        supabase
-          .from('bookings')
-          .select('id, booking_number, customer_id, grand_total, advance_required, advance_paid, balance_due, refundable_deposit, status, currency, exchange_rate, customer:customers(full_name), booking_vehicles(vehicle:vehicles(vehicle_name, registration_number))')
-          .eq('is_archived', false)
-          .not('status', 'in', '(cancelled,no_show)')
-          .order('created_at', { ascending: false })
-          .limit(200),
-        supabase
-          .from('rental_agreements')
-          .select('id, agreement_number, booking_id, customer_id, status, vehicle_snapshot, customer:customers(full_name)')
-          .neq('status', 'cancelled')
-          .order('created_at', { ascending: false })
-          .limit(200),
+        invQ,
+        bkgQ,
+        agrQ,
         supabase
           .from('agreement_extensions')
           .select('id, extension_number, agreement_type, user_agreement_id, vehicle_reg_no, recipient_name, renewal_amount, currency, extension_duration_label')
@@ -108,6 +124,7 @@ export function RecordPaymentButton({
 
       interface RawInvoiceRow {
         id: string
+        business_division?: string | null
         invoice_number: string
         customer_id: string
         booking_id: string | null
@@ -122,6 +139,7 @@ export function RecordPaymentButton({
 
       interface RawBookingRow {
         id: string
+        business_division?: string | null
         booking_number: string
         customer_id: string
         grand_total: number | null
@@ -138,6 +156,7 @@ export function RecordPaymentButton({
 
       interface RawAgreementRow {
         id: string
+        business_division?: string | null
         agreement_number: string
         booking_id: string | null
         customer_id: string
@@ -149,6 +168,7 @@ export function RecordPaymentButton({
       const mappedCustomers = (custRes.data || []) as PaymentModalCustomerOption[]
       const mappedInvoices: PaymentModalInvoiceOption[] = ((invRes.data || []) as RawInvoiceRow[]).map((row) => ({
         id: row.id,
+        business_division: row.business_division || 'rent_a_car',
         invoice_number: row.invoice_number,
         customer_id: row.customer_id,
         booking_id: row.booking_id,
@@ -171,6 +191,7 @@ export function RecordPaymentButton({
           : null
         return {
           id: row.id,
+          business_division: row.business_division || 'rent_a_car',
           booking_number: row.booking_number,
           customer_id: row.customer_id,
           grand_total: toSafeNumber(row.grand_total),
@@ -189,6 +210,7 @@ export function RecordPaymentButton({
       const mappedAgreements: PaymentModalAgreementOption[] = ((agrRes.data || []) as RawAgreementRow[]).map(
         (row) => ({
           id: row.id,
+          business_division: row.business_division || 'rent_a_car',
           agreement_number: row.agreement_number,
           booking_id: row.booking_id,
           customer_id: row.customer_id,
@@ -245,6 +267,8 @@ export function RecordPaymentButton({
         initialBookingId={initialBookingId}
         initialCustomerId={initialCustomerId}
         initialPaymentFor={initialPaymentFor}
+        activeDivision={activeDivision}
+        divisionAccess={divisionAccess}
       />
     </>
   )

@@ -3,17 +3,29 @@
 import { useRef, useState } from 'react'
 import { Plus, X, AlertTriangle } from 'lucide-react'
 import { toast } from '@/components/ui/app-toast'
+import { DIVISION_META, type BusinessDivision, type DivisionAccess } from '@/lib/divisions/division-config'
 
 interface NewLeadModalProps {
   isOpen: boolean
   onClose: () => void
+  activeDivision?: BusinessDivision
+  divisionAccess?: DivisionAccess
   onSubmit: (leadData: Record<string, unknown>) => Promise<{ success?: boolean; error?: string } | void>
 }
 
-export function NewLeadModal({ isOpen, onClose, onSubmit }: NewLeadModalProps) {
+export function NewLeadModal({
+  isOpen,
+  onClose,
+  activeDivision = 'rent_a_car',
+  divisionAccess = 'both',
+  onSubmit,
+}: NewLeadModalProps) {
   const [loading, setLoading] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
+  const [businessDivision, setBusinessDivision] = useState<BusinessDivision>(
+    divisionAccess === 'rent_a_car' || divisionAccess === 'hiring' ? divisionAccess : activeDivision
+  )
   const [prospectName, setProspectName] = useState('')
   const [mobile, setMobile] = useState('')
   const [whatsapp, setWhatsapp] = useState('')
@@ -96,6 +108,7 @@ export function NewLeadModal({ isOpen, onClose, onSubmit }: NewLeadModalProps) {
     setLoading(true)
     try {
       const result = await onSubmit({
+        business_division: businessDivision,
         prospect_name: trimmedName,
         mobile: trimmedMobile,
         whatsapp: whatsapp.trim() || trimmedMobile,
@@ -142,6 +155,33 @@ export function NewLeadModal({ isOpen, onClose, onSubmit }: NewLeadModalProps) {
         </div>
 
         <form noValidate onSubmit={handleSubmit} className="p-6 space-y-4 text-xs">
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Division</span>
+            {divisionAccess === 'both' ? (
+              <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 p-0.5 gap-1">
+                {(['rent_a_car', 'hiring'] as const).map((div) => (
+                  <button
+                    key={div}
+                    type="button"
+                    onClick={() => setBusinessDivision(div)}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
+                      businessDivision === div
+                        ? div === 'hiring'
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-amber-400 text-slate-950'
+                        : 'text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {DIVISION_META[div].shortLabel}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                {DIVISION_META[businessDivision].shortLabel}
+              </span>
+            )}
+          </div>
           {errorMsg && (
             <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/60 text-rose-700 dark:text-rose-300 flex items-start gap-2">
               <AlertTriangle size={15} className="shrink-0 mt-0.5" />

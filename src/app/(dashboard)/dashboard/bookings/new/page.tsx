@@ -2,9 +2,10 @@ import { createClient } from '@/lib/supabase/server'
 import NewBookingForm from './new-booking-form'
 import { convertLeadToCustomerDirect } from '@/lib/crm/lead-conversion'
 import { fetchBlockingIntervalsFromDb } from '@/lib/fleet/vehicle-availability-server'
+import { getServerDivisionContext } from '@/lib/divisions/division-server'
 
 interface PageProps {
-  searchParams: Promise<{ lead_id?: string; leadId?: string; customer_id?: string }>
+  searchParams: Promise<{ lead_id?: string; leadId?: string; customer_id?: string; division?: string }>
 }
 
 export default async function NewBookingPage({ searchParams }: PageProps) {
@@ -14,6 +15,8 @@ export default async function NewBookingPage({ searchParams }: PageProps) {
   const {
     data: { user },
   } = await supabase.auth.getUser()
+
+  const divCtx = await getServerDivisionContext(supabase, { userId: user?.id, allowOverall: false })
 
   let initialLead: any = null
   let preselectedCustomerId = params.customer_id || ''
@@ -60,6 +63,12 @@ export default async function NewBookingPage({ searchParams }: PageProps) {
         initialBlockingIntervals={blockingIntervals}
         initialCustomerId={preselectedCustomerId}
         initialLead={initialLead}
+        initialDivision={
+          params.division === 'hiring' || params.division === 'rent_a_car'
+            ? params.division
+            : divCtx.concreteDivision
+        }
+        divisionAccess={divCtx.divisionAccess}
       />
     </div>
   )

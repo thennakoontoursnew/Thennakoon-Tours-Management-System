@@ -3,15 +3,15 @@ import { createClient } from '@/lib/supabase/server'
 import Link from 'next/link'
 import {
   getDashboardHeaderData,
-  getDashboardKPIs,
-  getRevenueSeries,
-  getFleetStatus,
-  getTodayOperations,
-  getBookingCalendar,
-  getDashboardAlerts,
-  getRecentBookings,
   getRecentActivity,
 } from '@/lib/dashboard/dashboard-service'
+import { getServerDivisionContext } from '@/lib/divisions/division-server'
+import {
+  getDivisionScopedDashboardBundle,
+  getDualDivisionFinanceComparison,
+} from '@/lib/finance/division-finance-service'
+import { DivisionBadge } from '@/components/divisions/division-badge'
+import { OverallDivisionSummaryCard } from '@/components/finance/overall-division-summary-card'
 import { getSanitizedContextForPeriod, generateDeterministicExecutiveBrief } from '@/lib/ai/management-intelligence-service'
 import { calculateDeterministicForecast } from '@/lib/ai/ai-forecast-service'
 import { RevenueOverviewChart } from '@/components/dashboard/revenue-overview-chart'
@@ -90,74 +90,56 @@ export default async function DashboardPage() {
     data: { user },
   } = await supabase.auth.getUser()
 
-  // Fetch Header + All Dashboard Data in parallel (avoid waterfall roundtrip)
+  // Fetch Header + Division Context + All Scoped Dashboard Data in parallel
   const headerPromise = getDashboardHeaderData(user?.id)
+  const divCtxPromise = headerPromise.then((hdr) =>
+    getServerDivisionContext(supabase, {
+      userId: user?.id,
+      role: hdr.role,
+      allowOverall: true,
+    })
+  )
 
   const [
     headerData,
-    kpis,
-    revenueData,
-    fleetData,
-    operationsData,
-    calendarEvents,
-    alertsData,
-    recentBookings,
+    divCtx,
+    scopedBundle,
     recentActivity,
     upcomingTasks,
+    divisionComparison,
   ] = await Promise.all([
     headerPromise,
+    divCtxPromise,
 
-    headerPromise.then((hdr) =>
-      getDashboardKPIs(hdr.role).catch((err) => {
-        console.error('Error fetching KPIs:', err)
+    Promise.all([headerPromise, divCtxPromise]).then(([hdr, ctx]) =>
+      getDivisionScopedDashboardBundle(hdr.role, ctx.activeView).catch((err) => {
+        console.error('Error fetching dashboard bundle:', err)
         return {
-          totalRevenue: 0,
-          monthRevenue: 0,
-          revenueGrowthPct: null,
-          activeBookingsCount: 0,
-          todayPickupsCount: 0,
-          availableVehiclesCount: 0,
-          totalFleetCount: 0,
-          outstandingBalance: 0,
-          overdueBalance: 0,
-          totalCustomersCount: 0,
-          activeDriversCount: 0,
+          kpis: {
+            totalRevenue: 0,
+            monthRevenue: 0,
+            revenueGrowthPct: null,
+            activeBookingsCount: 0,
+            todayPickupsCount: 0,
+            availableVehiclesCount: 0,
+            totalFleetCount: 0,
+            outstandingBalance: 0,
+            overdueBalance: 0,
+            totalCustomersCount: 0,
+            activeDriversCount: 0,
+          },
+          revenueData: {
+            series: [],
+            summary: { totalInvoiced: 0, totalCollected: 0, outstanding: 0, collectionRate: 0 },
+          },
+          fleetData: { items: [], totalFleet: 0 },
+          operationsData: { pickups: [], returns: [], activeTrips: [], driverMissing: [] },
+          calendarEvents: [],
+          alertsData: [],
+          recentBookings: [],
         }
       })
     ),
-
-    getRevenueSeries('30d').catch((err) => {
-      console.error('Error fetching revenue series:', err)
-      return {
-        series: [],
-        summary: { totalInvoiced: 0, totalCollected: 0, outstanding: 0, collectionRate: 0 },
-      }
-    }),
-
-    getFleetStatus().catch((err) => {
-      console.error('Error fetching fleet status:', err)
-      return { items: [], totalFleet: 0 }
-    }),
-
-    getTodayOperations().catch((err) => {
-      console.error('Error fetching today operations:', err)
-      return { pickups: [], returns: [], activeTrips: [], driverMissing: [] }
-    }),
-
-    getBookingCalendar().catch((err) => {
-      console.error('Error fetching booking calendar:', err)
-      return []
-    }),
-
-    getDashboardAlerts().catch((err) => {
-      console.error('Error fetching alerts:', err)
-      return []
-    }),
-
-    getRecentBookings(6).catch((err) => {
-      console.error('Error fetching recent bookings:', err)
-      return []
-    }),
 
     getRecentActivity(8).catch((err) => {
       console.error('Error fetching recent activity:', err)
@@ -187,9 +169,29 @@ export default async function DashboardPage() {
         generatedAt: new Date().toISOString(),
       }
     }),
+
+    Promise.all([headerPromise, divCtxPromise]).then(([hdr, ctx]) => {
+      const canCompare = ['owner', 'admin', 'manager', 'finance_staff', 'accountant'].includes(
+        hdr.role
+      )
+      if (!canCompare || ctx.activeView !== 'overall') return null
+      return getDualDivisionFinanceComparison(supabase, 'this_month').catch(() => null)
+    }),
   ])
 
-  const isFinanceAuthorized = ['owner', 'admin', 'manager', 'finance_staff'].includes(headerData.role)
+  const {
+    kpis,
+    revenueData,
+    fleetData,
+    operationsData,
+    calendarEvents,
+    alertsData,
+    recentBookings,
+  } = scopedBundle
+
+  const isFinanceAuthorized = ['owner', 'admin', 'manager', 'finance_staff', 'accountant'].includes(
+    headerData.role
+  )
   const criticalCount = (alertsData || []).filter((a) => a.priority === 'critical').length
 
   return (
@@ -199,9 +201,12 @@ export default async function DashboardPage() {
       {/* 1. Header & Quick Actions */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-600 dark:text-amber-400 text-xs font-bold uppercase tracking-wider mb-2">
-            <Clock size={13} />
-            <span>{headerData.todayFormatted} (Asia/Colombo)</span>
+          <div className="flex items-center gap-2 flex-wrap mb-2">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-600 dark:text-amber-400 text-xs font-bold uppercase tracking-wider">
+              <Clock size={13} />
+              <span>{headerData.todayFormatted} (Asia/Colombo)</span>
+            </div>
+            <DivisionBadge division={divCtx.activeView} />
           </div>
           <h1 className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight">
             {headerData.greeting}, {headerData.firstName}!
@@ -214,14 +219,14 @@ export default async function DashboardPage() {
         {/* Quick Actions Bar */}
         <div className="flex items-center gap-2.5 flex-wrap">
           <Link
-            href="/dashboard/quotations/new"
+            href={`/dashboard/quotations/new?division=${divCtx.concreteDivision}`}
             className="px-3.5 py-2.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-xs transition-all cursor-pointer"
           >
             <Plus size={15} />
             <span>New Quotation</span>
           </Link>
           <Link
-            href="/dashboard/bookings/new"
+            href={`/dashboard/bookings/new?division=${divCtx.concreteDivision}`}
             className="px-3.5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white dark:bg-slate-800 dark:hover:bg-slate-700 font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-xs transition-all cursor-pointer"
           >
             <Plus size={15} />
@@ -236,7 +241,7 @@ export default async function DashboardPage() {
           </Link>
           {isFinanceAuthorized && (
             <Link
-              href="/dashboard/invoices"
+              href={`/dashboard/invoices/new?division=${divCtx.concreteDivision}`}
               className="px-3.5 py-2.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 font-bold rounded-xl text-xs hover:bg-slate-100 dark:hover:bg-slate-750 flex items-center gap-1.5 shadow-2xs transition-all cursor-pointer"
             >
               <Plus size={15} />
@@ -245,6 +250,10 @@ export default async function DashboardPage() {
           )}
         </div>
       </div>
+
+      {divisionComparison && isFinanceAuthorized && (
+        <OverallDivisionSummaryCard comparison={divisionComparison} periodLabel="This Month" />
+      )}
 
       {/* 2. Primary KPI Cards Row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">

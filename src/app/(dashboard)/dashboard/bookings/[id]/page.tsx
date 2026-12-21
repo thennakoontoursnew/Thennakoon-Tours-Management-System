@@ -1,5 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
-import { notFound } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 import Link from 'next/link'
 import {
   ArrowLeft,
@@ -24,7 +24,10 @@ import { ExtraChargesSection } from '@/components/bookings/extra-charges-section
 import { BookingNotesSection } from '@/components/bookings/booking-notes-section'
 import { BookingStatus } from '@/lib/bookings/booking-workflow'
 import { calculateSecurityDepositSettlement } from '@/lib/bookings/return-settlement-utils'
-import { buildFallbackNumberPreviews, previewNextDocumentNumber } from '@/lib/utils/document-numbering'
+import { buildFallbackNumberPreviews, previewNextDivisionNumber } from '@/lib/utils/document-numbering'
+import { getServerDivisionContext, isRecordDivisionAllowed } from '@/lib/divisions/division-server'
+import { normalizeBusinessDivision } from '@/lib/divisions/division-config'
+import { DivisionBadge } from '@/components/divisions/division-badge'
 
 interface PageProps {
   params: Promise<{ id: string }>
@@ -89,9 +92,16 @@ export default async function BookingDetailPage({ params }: PageProps) {
   }
 
   // STEP 1: Base Booking Query
-  const { data: booking } = await supabase.from('bookings').select('*').eq('id', id).maybeSingle()
+  const [{ data: booking }, divCtx] = await Promise.all([
+    supabase.from('bookings').select('*').eq('id', id).maybeSingle(),
+    getServerDivisionContext(supabase, { userId: user?.id, allowOverall: false }),
+  ])
   if (!booking) {
     notFound()
+  }
+  const bookingDivision = normalizeBusinessDivision((booking as { business_division?: string }).business_division)
+  if (!isRecordDivisionAllowed(divCtx.divisionAccess, bookingDivision)) {
+    redirect('/unauthorized')
   }
 
   // Fetch Created By Profile Name
@@ -218,10 +228,13 @@ export default async function BookingDetailPage({ params }: PageProps) {
     user_name: createdByName,
   }))
 
-  const nextInvoicePreview = await previewNextDocumentNumber(
+  const nextInvoicePreview = await previewNextDivisionNumber(
     supabase,
     'invoice',
-    buildFallbackNumberPreviews().invoiceNumber
+    bookingDivision,
+    bookingDivision === 'hiring'
+      ? buildFallbackNumberPreviews().hiringInvoiceNumber
+      : buildFallbackNumberPreviews().invoiceNumber
   )
 
   const firstVeh = bookingVehicles.length > 0 ? vehicleMap.get(bookingVehicles[0].vehicle_id) : null
@@ -241,6 +254,7 @@ export default async function BookingDetailPage({ params }: PageProps) {
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-2xl font-black text-slate-900 dark:text-white">{String(booking.booking_number ?? 'N/A')}</h1>
+              <DivisionBadge division={bookingDivision} />
               <span className="px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider bg-amber-500/10 text-amber-500 border border-amber-500/20">
                 {String(booking.status ?? 'Confirmed')}
               </span>

@@ -8,16 +8,27 @@ import { Breadcrumbs } from './breadcrumbs'
 import { GlobalSearchModal } from './global-search-modal'
 import { ThemeSwitcher } from './theme-switcher'
 import { UpcomingTasksBell } from './upcoming-tasks-bell'
+import { DivisionSwitcher } from './division-switcher'
 import { logout } from '@/app/auth-actions'
+import type { ActiveDivisionView } from '@/lib/divisions/division-config'
 
 interface NavbarProps {
   role: string
   fullName: string
   isPrimaryOwner?: boolean
+  divisionAccess?: string | null
+  initialActiveDivision?: ActiveDivisionView
   onLogout?: () => Promise<void>
 }
 
-export function Navbar({ role, fullName, isPrimaryOwner = false, onLogout }: NavbarProps) {
+export function Navbar({
+  role,
+  fullName,
+  isPrimaryOwner = false,
+  divisionAccess = 'both',
+  initialActiveDivision,
+  onLogout,
+}: NavbarProps) {
   const handleLogout = async () => {
     if (onLogout) {
       await onLogout()
@@ -70,8 +81,14 @@ export function Navbar({ role, fullName, isPrimaryOwner = false, onLogout }: Nav
           <Breadcrumbs />
         </div>
 
-        {/* Right Side: Global Search, Colombo Clock, Notifications, User Menu */}
+        {/* Right Side: Division Switcher, Global Search, Colombo Clock, Notifications, User Menu */}
         <div className="flex items-center gap-2 sm:gap-3">
+          <DivisionSwitcher
+            role={role}
+            divisionAccess={divisionAccess}
+            initialActiveView={initialActiveDivision}
+          />
+
           {/* Global Search Button */}
           <button
             onClick={() => setIsSearchOpen(true)}

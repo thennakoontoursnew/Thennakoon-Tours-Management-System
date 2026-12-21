@@ -1,11 +1,15 @@
 import { createClient } from '@/lib/supabase/server'
 import { FileBarChart } from 'lucide-react'
+import { getServerDivisionContext } from '@/lib/divisions/division-server'
 import {
-  getFinanceSummaryKPIs,
-  getPaymentMethodBreakdown,
-  getCustomerStatementLedger,
-  getAccountsReceivableAging,
-} from '@/lib/finance/finance-service'
+  getDivisionScopedAgingReport,
+  getDivisionScopedCustomerStatement,
+  getDivisionScopedFinanceSummary,
+  getDivisionScopedPaymentMethods,
+  getDualDivisionFinanceComparison,
+} from '@/lib/finance/division-finance-service'
+import { OverallDivisionSummaryCard } from '@/components/finance/overall-division-summary-card'
+import { DivisionBadge } from '@/components/divisions/division-badge'
 import { FinanceReportsClient } from './reports-client'
 
 interface PageProps {
@@ -25,16 +29,39 @@ export default async function FinanceReportsPage({ searchParams }: PageProps) {
 
   const customers = customersList || []
   const targetCustomerId = customer_id || (customers[0]?.id ?? '')
+  const divCtx = await getServerDivisionContext(supabase, { allowOverall: true })
 
-  const [kpis, paymentMethods, agingReport, customerStatement] = await Promise.all([
-    getFinanceSummaryKPIs(supabase, period),
-    getPaymentMethodBreakdown(supabase, period),
-    getAccountsReceivableAging(supabase),
-    targetCustomerId ? getCustomerStatementLedger(supabase, targetCustomerId) : Promise.resolve(undefined),
+  const [kpis, paymentMethods, agingReport, customerStatement, divisionComparison] = await Promise.all([
+    getDivisionScopedFinanceSummary(supabase, period, divCtx.activeView),
+    getDivisionScopedPaymentMethods(supabase, period, divCtx.activeView),
+    getDivisionScopedAgingReport(supabase, divCtx.activeView),
+    targetCustomerId
+      ? getDivisionScopedCustomerStatement(supabase, targetCustomerId, divCtx.activeView)
+      : Promise.resolve(undefined),
+    divCtx.activeView === 'overall'
+      ? getDualDivisionFinanceComparison(supabase, period)
+      : Promise.resolve(null),
   ])
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-16">
+      <div className="flex items-center gap-2">
+        {divCtx.activeView === 'overall' ? (
+          <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 border border-indigo-500/20">
+            Overall Consolidated Financial Reports
+          </span>
+        ) : (
+          <DivisionBadge division={divCtx.activeView} />
+        )}
+      </div>
+
+      {divisionComparison && (
+        <OverallDivisionSummaryCard
+          comparison={divisionComparison}
+          periodLabel={period.replace(/_/g, ' ')}
+        />
+      )}
+
       {/* HEADER */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
@@ -56,6 +83,7 @@ export default async function FinanceReportsPage({ searchParams }: PageProps) {
         initialStatement={customerStatement}
         currentPeriod={period}
         currentCustomerId={targetCustomerId}
+        activeDivision={divCtx.activeView}
       />
     </div>
   )

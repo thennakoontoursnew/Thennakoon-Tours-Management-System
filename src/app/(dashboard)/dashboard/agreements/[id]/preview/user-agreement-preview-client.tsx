@@ -215,6 +215,8 @@ export function UserAgreementPreviewClient({
       archiveJsPdfInBackground(doc, {
         filename: buildPcloudPdfFilename('User-Agreement', docNum, activeAgreementData?.id),
         category: 'Agreements/User',
+        businessDivision:
+          activeAgreementData?.business_division || booking?.business_division || 'rent_a_car',
         logDownload: true,
         entityId: activeAgreementData?.id || null,
         referenceCode: docNum,

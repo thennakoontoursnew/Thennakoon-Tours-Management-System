@@ -6,8 +6,17 @@ import { formatZodIssueError, invoiceSchema, sanitizePayload } from '@/lib/valid
 import { z } from 'zod'
 import { calculateCommercialInvoiceFinancials } from '@/lib/utils/relation-utils'
 import { normalizeReturnChargeType } from '@/lib/bookings/return-settlement-utils'
-import { normalizeNumberPrefix } from '@/lib/utils/document-numbering'
+import {
+  getDivisionSequenceEntityKey,
+  normalizeNumberPrefix,
+} from '@/lib/utils/document-numbering'
 import { getColomboTodayString } from '@/lib/utils/colombo-date-utils'
+import {
+  getServerDivisionContext,
+  isMissingColumnError,
+  isRecordDivisionAllowed,
+  resolveDivisionForMutation,
+} from '@/lib/divisions/division-server'
 
 type InvoiceInput = z.infer<typeof invoiceSchema> & {
   invoice_number?: string | null
@@ -35,6 +44,46 @@ export async function createInvoice(values: InvoiceInput) {
 
     const { items, deduction_items, ...headerData } = parsed.data
 
+    const divCtx = await getServerDivisionContext(supabase, { userId: user.id, allowOverall: false })
+    let linkedBookingDiv: string | null = null
+    if (headerData.booking_id) {
+      const bDivRes = await supabase
+        .from('bookings')
+        .select('business_division')
+        .eq('id', headerData.booking_id)
+        .maybeSingle()
+      if (!bDivRes.error && bDivRes.data) {
+        linkedBookingDiv = (bDivRes.data as { business_division?: string | null }).business_division || null
+      }
+    }
+    let linkedQuotationDiv: string | null = null
+    if (!linkedBookingDiv && headerData.quotation_id) {
+      const qDivRes = await supabase
+        .from('quotations')
+        .select('business_division')
+        .eq('id', headerData.quotation_id)
+        .maybeSingle()
+      if (!qDivRes.error && qDivRes.data) {
+        linkedQuotationDiv = (qDivRes.data as { business_division?: string | null }).business_division || null
+      }
+    }
+    const requestedOrInheritedDiv =
+      headerData.business_division || linkedBookingDiv || linkedQuotationDiv || null
+    if (
+      requestedOrInheritedDiv &&
+      !isRecordDivisionAllowed(divCtx.divisionAccess, requestedOrInheritedDiv)
+    ) {
+      return { success: false, error: 'Access denied: invoice belongs to another business division.' }
+    }
+    const divRes = await resolveDivisionForMutation({
+      divisionAccess: divCtx.divisionAccess,
+      requestedDivision: requestedOrInheritedDiv,
+    })
+    if (!divRes.ok) {
+      return { success: false, error: divRes.error }
+    }
+    const invoiceDivision = divRes.division
+
     // Handle Invoice Numbering logic
     let customInvoiceNo: string | null = null
     const rawCustomNo = (values.invoice_number || '').trim().toUpperCase()
@@ -44,11 +93,23 @@ export async function createInvoice(values: InvoiceInput) {
         return { success: false, error: 'Permission denied. Only Owner, Admin, Finance, or Manager can specify custom invoice numbers.' }
       }
 
-      const { data: csRow } = await supabase.from('company_settings').select('invoice_prefix').limit(1).maybeSingle()
+      const { data: csRow } = await supabase
+        .from('company_settings')
+        .select('invoice_prefix, hiring_invoice_prefix')
+        .limit(1)
+        .maybeSingle()
+        .then(async (res) => {
+          if (res.error && /hiring_invoice_prefix|42703/i.test(res.error.message || '')) {
+            const fb = await supabase.from('company_settings').select('invoice_prefix').limit(1).maybeSingle()
+            return { data: fb.data ? { ...fb.data, hiring_invoice_prefix: 'HINV' } : null, error: fb.error }
+          }
+          return res
+        })
       const configuredPrefix = normalizeNumberPrefix(csRow?.invoice_prefix, 'INV')
-      const allowedPrefixes = Array.from(new Set([`${configuredPrefix}-`, 'INV-', 'TT-IN-']))
+      const hiringInvPrefix = normalizeNumberPrefix(csRow?.hiring_invoice_prefix, 'HINV')
+      const allowedPrefixes = Array.from(new Set([`${configuredPrefix}-`, `${hiringInvPrefix}-`, 'INV-', 'HINV-', 'TT-IN-']))
       if (!allowedPrefixes.some((p) => rawCustomNo.startsWith(p))) {
-        return { success: false, error: `Invoice number must start with ${configuredPrefix}-.` }
+        return { success: false, error: `Invoice number must start with ${configuredPrefix}- or ${hiringInvPrefix}-.` }
       }
 
       if (!/^[A-Z0-9-]+$/.test(rawCustomNo)) {
@@ -105,6 +166,7 @@ export async function createInvoice(values: InvoiceInput) {
     const sanitizedHeader = sanitizePayload(headerData)
     const payload: Record<string, unknown> = {
       ...sanitizedHeader,
+      business_division: invoiceDivision,
       subtotal: financials.subtotal,
       discount_amount: financials.discountAmount,
       total_deductions: financials.deductions,
@@ -132,11 +194,19 @@ export async function createInvoice(values: InvoiceInput) {
       payload.invoice_number = customInvoiceNo
     }
 
-    const { data: invoice, error: invError } = await supabase
+    let { data: invoice, error: invError } = await supabase
       .from('invoices')
       .insert(payload)
       .select()
       .single()
+
+    if (invError && isMissingColumnError(invError)) {
+      const { business_division: _omitInvDiv, ...legacyInvPayload } = payload
+      void _omitInvDiv
+      const retry = await supabase.from('invoices').insert(legacyInvPayload).select().single()
+      invoice = retry.data
+      invError = retry.error
+    }
 
     if (invError || !invoice) return { success: false, error: invError?.message || 'Failed to create invoice.' }
 
@@ -168,7 +238,7 @@ export async function createInvoice(values: InvoiceInput) {
     // Synchronize number_counters if manual high invoice number was specified
     if (customInvoiceNo) {
       await supabase.rpc('sync_document_number_counter', {
-        p_entity_key: 'invoice',
+        p_entity_key: getDivisionSequenceEntityKey('invoice', invoiceDivision),
         p_assigned_number: customInvoiceNo,
       })
 
@@ -234,16 +304,42 @@ export async function updateInvoiceAction(invoiceId: string, values: InvoiceInpu
 
     const { items, deduction_items, ...headerData } = parsed.data
 
+    const divCtx = await getServerDivisionContext(supabase, { userId: user.id, allowOverall: false })
+    const existingDivision = (existingInv as { business_division?: string | null }).business_division || 'rent_a_car'
+    if (!isRecordDivisionAllowed(divCtx.divisionAccess, existingDivision)) {
+      return { success: false, error: 'Access denied: this invoice belongs to another business division.' }
+    }
+    const updDivRes = await resolveDivisionForMutation({
+      divisionAccess: divCtx.divisionAccess,
+      requestedDivision: headerData.business_division || existingDivision,
+    })
+    if (!updDivRes.ok) {
+      return { success: false, error: updDivRes.error }
+    }
+    const targetDivision = updDivRes.division
+
     // Handle Manual Invoice Number Edit / Lock
     let targetInvoiceNo = existingInv.invoice_number
     const rawCustomNo = (values.invoice_number || '').trim().toUpperCase()
 
     if (rawCustomNo && rawCustomNo !== existingInv.invoice_number) {
-      const { data: csRow } = await supabase.from('company_settings').select('invoice_prefix').limit(1).maybeSingle()
+      const { data: csRow } = await supabase
+        .from('company_settings')
+        .select('invoice_prefix, hiring_invoice_prefix')
+        .limit(1)
+        .maybeSingle()
+        .then(async (res) => {
+          if (res.error && /hiring_invoice_prefix|42703/i.test(res.error.message || '')) {
+            const fb = await supabase.from('company_settings').select('invoice_prefix').limit(1).maybeSingle()
+            return { data: fb.data ? { ...fb.data, hiring_invoice_prefix: 'HINV' } : null, error: fb.error }
+          }
+          return res
+        })
       const configuredPrefix = normalizeNumberPrefix(csRow?.invoice_prefix, 'INV')
-      const allowedPrefixes = Array.from(new Set([`${configuredPrefix}-`, 'INV-', 'TT-IN-']))
+      const hiringInvPrefix = normalizeNumberPrefix(csRow?.hiring_invoice_prefix, 'HINV')
+      const allowedPrefixes = Array.from(new Set([`${configuredPrefix}-`, `${hiringInvPrefix}-`, 'INV-', 'HINV-', 'TT-IN-']))
       if (!allowedPrefixes.some((p) => rawCustomNo.startsWith(p))) {
-        return { success: false, error: `Invoice number must start with ${configuredPrefix}-.` }
+        return { success: false, error: `Invoice number must start with ${configuredPrefix}- or ${hiringInvPrefix}-.` }
       }
       if (!/^[A-Z0-9-]+$/.test(rawCustomNo)) {
         return { success: false, error: 'Invalid invoice number format. Allowed characters: A–Z, 0–9, hyphens.' }
@@ -263,7 +359,7 @@ export async function updateInvoiceAction(invoiceId: string, values: InvoiceInpu
       targetInvoiceNo = rawCustomNo
 
       await supabase.rpc('sync_document_number_counter', {
-        p_entity_key: 'invoice',
+        p_entity_key: getDivisionSequenceEntityKey('invoice', targetDivision),
         p_assigned_number: targetInvoiceNo,
       })
       await supabase.rpc('log_audit_action_internal', {
@@ -332,6 +428,7 @@ export async function updateInvoiceAction(invoiceId: string, values: InvoiceInpu
     const sanitizedHeader = sanitizePayload(headerData)
     const payload: Record<string, unknown> = {
       ...sanitizedHeader,
+      business_division: targetDivision,
       invoice_number: targetInvoiceNo,
       subtotal: financials.subtotal,
       discount_amount: financials.discountAmount,
@@ -356,10 +453,17 @@ export async function updateInvoiceAction(invoiceId: string, values: InvoiceInpu
       updated_at: new Date().toISOString(),
     }
 
-    const { error: updateErr } = await supabase
+    let { error: updateErr } = await supabase
       .from('invoices')
       .update(payload)
       .eq('id', invoiceId)
+
+    if (updateErr && isMissingColumnError(updateErr)) {
+      const { business_division: _omitUpdDiv, ...legacyUpdPayload } = payload
+      void _omitUpdDiv
+      const retry = await supabase.from('invoices').update(legacyUpdPayload).eq('id', invoiceId)
+      updateErr = retry.error
+    }
 
     if (updateErr) return { success: false, error: updateErr.message }
 
@@ -548,6 +652,7 @@ export async function createInvoiceFromBooking(bookingId: string, customInvoiceN
     )
 
     return await createInvoice({
+      business_division: b.business_division === 'hiring' ? 'hiring' : 'rent_a_car',
       booking_id: b.id,
       quotation_id: b.quotation_id,
       customer_id: b.customer_id,
@@ -575,6 +680,16 @@ export async function createInvoiceFromBooking(bookingId: string, customInvoiceN
 export async function issueInvoice(id: string) {
   try {
     const supabase = await createClient()
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) return { success: false, error: 'Not authenticated.' }
+
+    const divCtx = await getServerDivisionContext(supabase, { userId: user.id, allowOverall: false })
+    const invCheck = await supabase.from('invoices').select('id, business_division').eq('id', id).maybeSingle()
+    if (!invCheck.error && invCheck.data) {
+      if (!isRecordDivisionAllowed(divCtx.divisionAccess, (invCheck.data as { business_division?: string | null }).business_division)) {
+        return { success: false, error: 'Access denied: this invoice belongs to another business division.' }
+      }
+    }
 
     const { error } = await supabase
       .from('invoices')
@@ -625,6 +740,7 @@ export async function duplicateInvoiceAction(id: string) {
       : []
 
     const res = await createInvoice({
+      business_division: orig.business_division === 'hiring' ? 'hiring' : 'rent_a_car',
       customer_id: orig.customer_id,
       booking_id: orig.booking_id || null,
       quotation_id: orig.quotation_id || null,
@@ -694,8 +810,23 @@ export async function cancelOrVoidInvoiceAction(id: string, reason: string) {
     const supabase = await createClient()
     const { data: { user } } = await supabase.auth.getUser()
 
-    const { data: inv } = await supabase.from('invoices').select('status, invoice_number').eq('id', id).single()
+    let invRes = await supabase.from('invoices').select('status, invoice_number, business_division').eq('id', id).single()
+    if (invRes.error && isMissingColumnError(invRes.error)) {
+      const legacyRes = await supabase.from('invoices').select('status, invoice_number').eq('id', id).single()
+      invRes = {
+        ...legacyRes,
+        data: legacyRes.data ? { ...legacyRes.data, business_division: 'rent_a_car' } : null,
+      } as typeof invRes
+    }
+    const inv = invRes.data
     if (!inv) return { success: false, error: 'Invoice not found.' }
+
+    if (user) {
+      const divCtx = await getServerDivisionContext(supabase, { userId: user.id, allowOverall: false })
+      if (!isRecordDivisionAllowed(divCtx.divisionAccess, (inv as { business_division?: string | null }).business_division)) {
+        return { success: false, error: 'Access denied: this invoice belongs to another business division.' }
+      }
+    }
 
     const targetStatus = inv.status === 'issued' ? 'void' : 'cancelled'
 

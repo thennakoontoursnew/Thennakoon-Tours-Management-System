@@ -18,6 +18,7 @@ import {
   getUnsettledOwnerDeductionsAction,
 } from '@/app/(dashboard)/dashboard/invoices/finance-actions'
 import { toast } from '@/components/ui/app-toast'
+import { DIVISION_META, type BusinessDivision, type DivisionAccess } from '@/lib/divisions/division-config'
 
 export interface ExpenseBreakdownRow {
   description: string
@@ -32,11 +33,23 @@ export interface NewExpenseModalProps {
   onSubmit: (expenseData: any) => Promise<{ success?: boolean; error?: string } | void>
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   initialData?: any | null
+  activeDivision?: BusinessDivision
+  divisionAccess?: DivisionAccess
 }
 
-export function NewExpenseModal({ isOpen, onClose, onSubmit, initialData }: NewExpenseModalProps) {
+export function NewExpenseModal({
+  isOpen,
+  onClose,
+  onSubmit,
+  initialData,
+  activeDivision = 'rent_a_car',
+  divisionAccess = 'both',
+}: NewExpenseModalProps) {
   const [loading, setLoading] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [businessDivision, setBusinessDivision] = useState<BusinessDivision>(
+    divisionAccess === 'rent_a_car' || divisionAccess === 'hiring' ? divisionAccess : activeDivision
+  )
   const [expenseDate, setExpenseDate] = useState(new Date().toISOString().slice(0, 10))
   const [category, setCategory] = useState('fuel')
   const [responsibleParty, setResponsibleParty] = useState<'company' | 'owner' | 'customer'>('company')
@@ -90,6 +103,15 @@ export function NewExpenseModal({ isOpen, onClose, onSubmit, initialData }: NewE
   useEffect(() => {
     if (isOpen) {
       if (initialData) {
+        const initDiv =
+          divisionAccess === 'rent_a_car' || divisionAccess === 'hiring'
+            ? divisionAccess
+            : initialData.business_division === 'hiring'
+              ? 'hiring'
+              : initialData.business_division === 'rent_a_car'
+                ? 'rent_a_car'
+                : activeDivision
+        setBusinessDivision(initDiv)
         setExpenseDate(initialData.expense_date || new Date().toISOString().slice(0, 10))
         setCategory(initialData.category || 'fuel')
         setResponsibleParty(
@@ -154,6 +176,11 @@ export function NewExpenseModal({ isOpen, onClose, onSubmit, initialData }: NewE
         }
       } else {
         // Reset defaults for Create mode
+        setBusinessDivision(
+          divisionAccess === 'rent_a_car' || divisionAccess === 'hiring'
+            ? divisionAccess
+            : activeDivision
+        )
         const defaultExpDate = new Date().toISOString().slice(0, 10)
         setExpenseDate(defaultExpDate)
         setCategory('fuel')
@@ -195,7 +222,7 @@ export function NewExpenseModal({ isOpen, onClose, onSubmit, initialData }: NewE
           .catch(() => {})
       }
     }
-  }, [isOpen, initialData])
+  }, [isOpen, initialData, activeDivision, divisionAccess])
 
 function toIsoDateString(d: Date): string {
   const year = d.getFullYear()
@@ -510,6 +537,7 @@ function formatRangeFromIso(startIso: string, endIso: string): string {
     setLoading(true)
     try {
       const res = await onSubmit({
+        business_division: businessDivision,
         expense_date: expenseDate,
         billing_month: expenseDate.slice(0, 7),
         category,
@@ -582,6 +610,40 @@ function formatRangeFromIso(startIso: string, endIso: string): string {
               <span>{errorMsg}</span>
             </div>
           )}
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-850 px-3 py-2">
+            <div>
+              <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Business Division Account
+              </span>
+              <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                {DIVISION_META[businessDivision].label}
+              </span>
+            </div>
+            {divisionAccess === 'both' ? (
+              <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-0.5">
+                {(['rent_a_car', 'hiring'] as const).map((divKey) => (
+                  <button
+                    key={divKey}
+                    type="button"
+                    onClick={() => setBusinessDivision(divKey)}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-all cursor-pointer ${
+                      businessDivision === divKey
+                        ? divKey === 'hiring'
+                          ? 'bg-emerald-600 text-white shadow-xs'
+                          : 'bg-amber-400 text-slate-950 shadow-xs'
+                        : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {DIVISION_META[divKey].shortLabel}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <span className={`px-2.5 py-1 rounded-md text-[10px] font-bold border ${DIVISION_META[businessDivision].badgeClasses}`}>
+                {DIVISION_META[businessDivision].shortLabel}
+              </span>
+            )}
+          </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">Expense Date <span className="text-rose-500">*</span></label>

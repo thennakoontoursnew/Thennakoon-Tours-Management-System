@@ -21,6 +21,7 @@ interface PageProps {
 
 type ReceiptRecord = Record<string, unknown> & {
   id: string
+  business_division?: string | null
   receipt_number?: string | null
   amount?: number | null
   currency?: string | null
@@ -242,6 +243,7 @@ export default function ReceiptPreviewPage({ params }: PageProps) {
               blob,
               filename: archiveFilename,
               category: 'Receipts',
+              businessDivision: receipt.business_division || 'rent_a_car',
               logDownload: true,
               entityId: String(receipt.id || id),
               referenceCode: typeof receipt.receipt_number === 'string' ? receipt.receipt_number : filename,
@@ -258,6 +260,7 @@ export default function ReceiptPreviewPage({ params }: PageProps) {
         archiveJsPdfInBackground(pdfDoc, {
           filename: archiveFilename,
           category: 'Receipts',
+          businessDivision: receipt.business_division || 'rent_a_car',
           logDownload: true,
           entityId: String(receipt.id || id),
           referenceCode: typeof receipt.receipt_number === 'string' ? receipt.receipt_number : filename,

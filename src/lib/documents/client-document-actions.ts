@@ -290,6 +290,8 @@ export async function downloadCommercialInvoicePdfById(
   archiveJsPdfInBackground(pdfDoc, {
     filename: buildPcloudPdfFilename('Invoice', cleanNum, invoiceId),
     category: 'Invoices',
+    businessDivision:
+      (bundle.invoice as { business_division?: string | null }).business_division || 'rent_a_car',
     logDownload: true,
     entityId: invoiceId,
     referenceCode: cleanNum,
@@ -389,6 +391,11 @@ export async function downloadReceiptPdfById(receiptId: string): Promise<{ filen
       receiptId
     ),
     category: 'Receipts',
+    businessDivision:
+      (typeof r.business_division === 'string' ? r.business_division : null) ||
+      (typeof invoice?.business_division === 'string' ? invoice.business_division : null) ||
+      (typeof booking?.business_division === 'string' ? booking.business_division : null) ||
+      'rent_a_car',
     logDownload: true,
     entityId: receiptId,
     referenceCode: typeof r.receipt_number === 'string' ? r.receipt_number : filename,
