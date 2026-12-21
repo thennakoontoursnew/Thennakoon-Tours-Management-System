@@ -1,13 +1,11 @@
 'use client'
 
-import { useState, useEffect, use } from 'react'
+import { useState, useEffect, use, useRef } from 'react'
 import Link from 'next/link'
 import {
   fetchFullInvoiceForPdf,
   type FullInvoiceBundle,
 } from '@/lib/documents/client-document-actions'
-import { normalizeCommercialDocument } from '@/lib/documents/commercial-letterhead-utils'
-import { CommercialDocumentSheet } from '@/components/documents/commercial-document-sheet'
 import { generateInvoicePDF } from '@/lib/documents/invoice-pdf'
 import {
   archiveBlobToPcloudInBackground,
@@ -20,8 +18,6 @@ import {
   Loader2,
   AlertTriangle,
   Printer,
-  Eye,
-  FileText,
 } from 'lucide-react'
 import { toast } from '@/components/ui/app-toast'
 
@@ -35,8 +31,8 @@ export default function InvoicePreviewPage({ params }: PageProps) {
   const [loading, setLoading] = useState(true)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [pdfBlobUrl, setPdfBlobUrl] = useState<string | null>(null)
-  const [viewMode, setViewMode] = useState<'document' | 'pdf'>('document')
   const [downloading, setDownloading] = useState(false)
+  const pdfFrameRef = useRef<HTMLIFrameElement | null>(null)
 
   useEffect(() => {
     let active = true
@@ -159,10 +155,27 @@ export default function InvoicePreviewPage({ params }: PageProps) {
   }
 
   const handlePrint = () => {
-    if (viewMode !== 'document') {
-      setViewMode('document')
-      setTimeout(() => window.print(), 100)
-      return
+    if (pdfFrameRef.current?.contentWindow) {
+      try {
+        pdfFrameRef.current.contentWindow.focus()
+        pdfFrameRef.current.contentWindow.print()
+        return
+      } catch {
+        // Fallback to printing in a dedicated tab
+      }
+    }
+    if (pdfBlobUrl && typeof window !== 'undefined') {
+      const win = window.open(pdfBlobUrl, '_blank')
+      if (win) {
+        win.addEventListener('load', () => {
+          try {
+            win.print()
+          } catch {
+            // Browser built-in PDF viewer handles manual print
+          }
+        })
+        return
+      }
     }
     window.print()
   }
@@ -199,32 +212,9 @@ export default function InvoicePreviewPage({ params }: PageProps) {
   }
 
   const invoice = bundle.invoice
-  const normalizedDoc = normalizeCommercialDocument({
-    kind: 'invoice',
-    record: invoice,
-    companySettings: bundle.companySettings,
-  })
 
   return (
     <div className="space-y-5 max-w-5xl mx-auto pb-12">
-      <style jsx global>{`
-        @media print {
-          @page {
-            size: A4 portrait;
-            margin: 0;
-          }
-          html,
-          body {
-            background: #ffffff !important;
-            color: #0f172a !important;
-            -webkit-print-color-adjust: exact !important;
-            print-color-adjust: exact !important;
-            margin: 0 !important;
-            padding: 0 !important;
-          }
-        }
-      `}</style>
-
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 no-print app-shell-ui">
         <div className="flex items-center gap-3">
@@ -239,39 +229,12 @@ export default function InvoicePreviewPage({ params }: PageProps) {
               Commercial Invoice ({invoice.invoice_number})
             </h1>
             <p className="text-xs text-slate-500">
-              Unified Thennakoon Tours A4 letterhead preview, print &amp; PDF export.
+              Official Thennakoon Tours A4 PDF preview, print &amp; export.
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-0.5">
-            <button
-              type="button"
-              onClick={() => setViewMode('document')}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-colors ${
-                viewMode === 'document'
-                  ? 'bg-slate-900 text-white dark:bg-amber-400 dark:text-slate-950'
-                  : 'text-slate-600 dark:text-slate-300'
-              }`}
-            >
-              <Eye size={13} />
-              <span>Letterhead View</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('pdf')}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-colors ${
-                viewMode === 'pdf'
-                  ? 'bg-slate-900 text-white dark:bg-amber-400 dark:text-slate-950'
-                  : 'text-slate-600 dark:text-slate-300'
-              }`}
-            >
-              <FileText size={13} />
-              <span>PDF Embed</span>
-            </button>
-          </div>
-
           <button
             type="button"
             onClick={handlePrint}
@@ -293,26 +256,21 @@ export default function InvoicePreviewPage({ params }: PageProps) {
         </div>
       </div>
 
-      {/* Unified Letterhead Document / PDF Embed Viewer */}
-      {viewMode === 'document' ? (
-        <div className="rounded-2xl bg-slate-200/70 dark:bg-slate-900/75 border border-slate-300/80 dark:border-slate-800 p-3 sm:p-6 md:p-8 print:bg-white print:border-0 print:p-0 print:rounded-none">
-          <CommercialDocumentSheet document={normalizedDoc} />
-        </div>
-      ) : (
-        <div className="bg-slate-800 p-2 rounded-2xl border border-slate-700 shadow-xl overflow-hidden min-h-[700px] no-print app-shell-ui">
-          {pdfBlobUrl ? (
-            <iframe
-              src={pdfBlobUrl}
-              className="w-full h-[780px] rounded-xl bg-white"
-              title="Invoice PDF Viewer"
-            />
-          ) : (
-            <div className="p-12 text-center text-white text-xs">
-              Failed to render PDF preview blob.
-            </div>
-          )}
-        </div>
-      )}
+      {/* Single Clean Embedded A4 PDF Viewer */}
+      <div className="bg-slate-800 p-2 rounded-2xl border border-slate-700 shadow-xl overflow-hidden min-h-[700px]">
+        {pdfBlobUrl ? (
+          <iframe
+            ref={pdfFrameRef}
+            src={pdfBlobUrl}
+            className="w-full h-[780px] rounded-xl bg-white border-0"
+            title="Invoice PDF Viewer"
+          />
+        ) : (
+          <div className="p-12 text-center text-white text-xs">
+            Failed to render PDF preview blob.
+          </div>
+        )}
+      </div>
     </div>
   )
 }

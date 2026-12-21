@@ -4,7 +4,7 @@ import { useState, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { apiRequestJson } from '@/lib/api/client-fetch'
-import { ArrowLeft, Save, AlertCircle, CheckCircle, Phone, FileText, ExternalLink, ShieldCheck, DollarSign } from 'lucide-react'
+import { ArrowLeft, Save, AlertCircle, Phone, FileText, ExternalLink, DollarSign } from 'lucide-react'
 import { SUPPORTED_CURRENCIES, CURRENCY_SYMBOLS, DEFAULT_EXCHANGE_RATES } from '@/lib/utils/formatters'
 import { calculateRentalDuration, formatDurationBreakdownBadge, getBillableUnitsForRateType, deriveUnitRateForRateType, type RentalRateType } from '@/lib/utils/rental-duration'
 import { getSuggestedVehicleRate, ServiceRateMode } from '@/lib/fleet/rate-helpers'
@@ -23,12 +23,58 @@ import { FieldErrorMessage, RequiredMark } from '@/components/shared/required-ma
 import { toast } from '@/components/ui/app-toast'
 import { DIVISION_META, type BusinessDivision, type DivisionAccess } from '@/lib/divisions/division-config'
 
+interface BookingCustomerOption {
+  id: string
+  customer_code?: string | null
+  full_name?: string | null
+  mobile?: string | null
+  whatsapp?: string | null
+  nic?: string | null
+  passport_number?: string | null
+  company_name?: string | null
+  email?: string | null
+}
+
+interface BookingVehicleOption {
+  id: string
+  vehicle_code?: string | null
+  vehicle_name: string
+  brand?: string | null
+  model?: string | null
+  fuel_type?: string | null
+  transmission?: string | null
+  registration_number: string
+  status?: string | null
+  holding_type?: string | null
+  owner_contact_name?: string | null
+  owner_contact_phone?: string | null
+  agreed_payout_rate?: number | null
+  daily_rate?: number | null
+  monthly_rate?: number | null
+  selling_daily_rate_with_driver?: number | null
+  selling_monthly_rate_with_driver?: number | null
+  driver_bata_per_day?: number | null
+  refundable_deposit?: number | null
+  allowed_km_per_day?: number | null
+  extra_km_charge?: number | null
+}
+
+interface BookingLeadPrefill {
+  id?: string
+  customer_id?: string | null
+  business_division?: string | null
+  pickup_date?: string | null
+  return_date?: string | null
+  interested_vehicle_name?: string | null
+  notes?: string | null
+}
+
 interface Props {
-  customers: any[]
-  vehicles: any[]
+  customers: BookingCustomerOption[]
+  vehicles: BookingVehicleOption[]
   initialBlockingIntervals?: BlockingInterval[]
   initialCustomerId?: string
-  initialLead?: any
+  initialLead?: BookingLeadPrefill | null
   initialDivision?: BusinessDivision
   divisionAccess?: DivisionAccess
 }
@@ -49,7 +95,7 @@ export default function NewBookingForm({
       : initialLead?.business_division === 'hiring' || initialLead?.business_division === 'rent_a_car'
       ? initialLead.business_division
       : initialDivision
-  const [customersList, setCustomersList] = useState<any[]>(customers || [])
+  const [customersList, setCustomersList] = useState<BookingCustomerOption[]>(customers || [])
   const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false)
   const [showUnavailableVehicles, setShowUnavailableVehicles] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -57,24 +103,29 @@ export default function NewBookingForm({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [availStatus, setAvailStatus] = useState<string | null>(null)
 
-  const [formData, setFormData] = useState({
-    business_division: resolvedDefaultDivision,
-    customer_id: initialCustomerId || initialLead?.customer_id || '',
-    booking_date: new Date().toISOString().split('T')[0],
-    rental_start_at: initialLead?.pickup_date ? `${initialLead.pickup_date}T09:00` : `${new Date().toISOString().split('T')[0]}T09:00`,
-    rental_end_at: initialLead?.return_date ? `${initialLead.return_date}T09:00` : `${new Date(Date.now() + 86400000).toISOString().split('T')[0]}T09:00`,
-    pickup_location: '',
-    dropoff_location: '',
-    destination: initialLead?.interested_vehicle_name ? `Requested: ${initialLead.interested_vehicle_name}` : '',
-    passenger_count: 1,
-    special_requests: initialLead?.notes || '',
-    currency: 'LKR',
-    exchange_rate: 1.0,
-    discount_amount: 0,
-    tax_amount: 0,
-    refundable_deposit: 0,
-    advance_required: 0,
-    status: 'confirmed',
+  const [formData, setFormData] = useState(() => {
+    const nowMs = Date.now()
+    const todayStr = new Date(nowMs).toISOString().split('T')[0]
+    const tomorrowStr = new Date(nowMs + 86400000).toISOString().split('T')[0]
+    return {
+      business_division: resolvedDefaultDivision,
+      customer_id: initialCustomerId || initialLead?.customer_id || '',
+      booking_date: todayStr,
+      rental_start_at: initialLead?.pickup_date ? `${initialLead.pickup_date}T09:00` : `${todayStr}T09:00`,
+      rental_end_at: initialLead?.return_date ? `${initialLead.return_date}T09:00` : `${tomorrowStr}T09:00`,
+      pickup_location: '',
+      dropoff_location: '',
+      destination: initialLead?.interested_vehicle_name ? `Requested: ${initialLead.interested_vehicle_name}` : '',
+      passenger_count: 1,
+      special_requests: initialLead?.notes || '',
+      currency: 'LKR',
+      exchange_rate: 1.0,
+      discount_amount: 0,
+      tax_amount: 0,
+      refundable_deposit: 0,
+      advance_required: 0,
+      status: 'confirmed',
+    }
   })
 
   const matchedVehicle = initialLead?.interested_vehicle_name
@@ -89,7 +140,16 @@ export default function NewBookingForm({
     resolvedDefaultDivision === 'hiring' ? 'with_driver' : 'self_drive'
   )
   const [rateType, setRateType] = useState<RentalRateType>('daily')
-  const [vehicleRate, setVehicleRate] = useState<number>(Number(matchedVehicle?.daily_rate || 0))
+  const [vehicleRate, setVehicleRate] = useState<number>(
+    matchedVehicle
+      ? getSuggestedVehicleRate(
+          matchedVehicle,
+          resolvedDefaultDivision === 'hiring' ? 'with_driver' : 'self_drive'
+        )
+      : 0
+  )
+  const [allowedKm, setAllowedKm] = useState<number>(Number(matchedVehicle?.allowed_km_per_day || 100))
+  const [extraKmRate, setExtraKmRate] = useState<number>(Number(matchedVehicle?.extra_km_charge || 50))
   const [manualUnits, setManualUnits] = useState<string>('')
   const selectedVehicle = vehicles.find((v) => v.id === selectedVehicleId)
   const isOnCallPartner = selectedVehicle?.status === 'available_on_call' || selectedVehicle?.holding_type === 'owner_held'
@@ -149,6 +209,8 @@ export default function NewBookingForm({
       const baseDaily = getSuggestedVehicleRate(v, mode)
       const explicitMonthly = mode === 'self_drive' ? Number(v.monthly_rate || 0) : 0
       setVehicleRate(deriveUnitRateForRateType(baseDaily, rType, explicitMonthly))
+      setAllowedKm(Number(v.allowed_km_per_day || 100))
+      setExtraKmRate(Number(v.extra_km_charge || 50))
     } else {
       setVehicleRate(0)
     }
@@ -240,6 +302,10 @@ export default function NewBookingForm({
     try {
       const vehicleMaster = vehicles.find((v) => v.id === selectedVehicleId)
 
+      const isHiringDiv = formData.business_division === 'hiring'
+      const defaultDeposit = isHiringDiv
+        ? 0
+        : safeNum(vehicleMaster?.refundable_deposit, 0)
       const payload = {
         ...formData,
         rental_start_at: `${formData.rental_start_at}:00Z`,
@@ -248,7 +314,7 @@ export default function NewBookingForm({
         exchange_rate: safeNum(formData.exchange_rate, 1.0) || 1.0,
         discount_amount: Math.max(0, safeNum(formData.discount_amount, 0)),
         tax_amount: Math.max(0, safeNum(formData.tax_amount, 0)),
-        refundable_deposit: Math.max(0, safeNum(formData.refundable_deposit || vehicleMaster?.refundable_deposit, 0)),
+        refundable_deposit: Math.max(0, safeNum(formData.refundable_deposit || defaultDeposit, 0)),
         advance_required: Math.max(0, safeNum(formData.advance_required, 0)),
         vehicles: [
           {
@@ -257,9 +323,9 @@ export default function NewBookingForm({
             rental_end_at: `${formData.rental_end_at}:00Z`,
             vehicle_rate: Math.max(0, safeNum(computedTotalCharge || (vehicleMaster ? Number(vehicleMaster.daily_rate || 0) * effectiveUnits : 0), 0)),
             driver_charge: 0,
-            deposit_amount: Math.max(0, safeNum(vehicleMaster?.refundable_deposit, 0)),
-            allowed_km: vehicleMaster?.allowed_km_per_day ? safeNum(vehicleMaster.allowed_km_per_day, 0) : undefined,
-            extra_km_charge: vehicleMaster?.extra_km_charge ? safeNum(vehicleMaster.extra_km_charge, 0) : undefined,
+            deposit_amount: Math.max(0, defaultDeposit),
+            allowed_km: Math.max(0, safeNum(allowedKm, 0)) || undefined,
+            extra_km_charge: Math.max(0, safeNum(extraKmRate, 0)) || undefined,
           },
         ],
       }
@@ -323,8 +389,17 @@ export default function NewBookingForm({
                   key={div}
                   type="button"
                   onClick={() => {
-                    setFormData((prev) => ({ ...prev, business_division: div }))
-                    setServiceMode(div === 'hiring' ? 'with_driver' : 'self_drive')
+                    const nextMode: ServiceRateMode = div === 'hiring' ? 'with_driver' : 'self_drive'
+                    setFormData((prev) => ({
+                      ...prev,
+                      business_division: div,
+                      refundable_deposit: div === 'hiring' ? 0 : prev.refundable_deposit,
+                    }))
+                    if (selectedVehicleId) {
+                      handleVehicleSelectChange(selectedVehicleId, nextMode)
+                    } else {
+                      setServiceMode(nextMode)
+                    }
                   }}
                   className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
                     formData.business_division === div
@@ -542,6 +617,34 @@ export default function NewBookingForm({
                   <span className="font-mono font-black text-amber-600 dark:text-amber-400 text-sm">
                     {formData.currency} {computedTotalCharge.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
+                    Allowed KM ({formData.business_division === 'hiring' ? 'Package Total KM' : 'Mileage Allowance'})
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={allowedKm}
+                    onChange={(e) => setAllowedKm(Number(e.target.value))}
+                    className="w-full p-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border border-slate-200 dark:border-slate-700 focus:outline-none font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
+                    Extra KM Rate ({formData.currency} / km)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={extraKmRate}
+                    onChange={(e) => setExtraKmRate(Number(e.target.value))}
+                    className="w-full p-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border border-slate-200 dark:border-slate-700 focus:outline-none font-mono"
+                  />
                 </div>
               </div>
 

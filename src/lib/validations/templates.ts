@@ -7,6 +7,7 @@ export const documentTemplateSchema = z.object({
     (val) => preprocessEnumValue(val),
     z.enum([
       'quotation',
+      'hiring_quotation',
       'invoice',
       'receipt',
       'rental_agreement',
@@ -18,6 +19,9 @@ export const documentTemplateSchema = z.object({
   ),
   template_type: z.preprocess(emptyToNull, z.string().optional().nullable()),
   display_name: z.preprocess(emptyToNull, z.string().optional().nullable()),
+  quotation_prefix: z.preprocess(emptyToNull, z.string().optional().nullable()),
+  default_payment_terms: z.preprocess(emptyToNull, z.string().optional().nullable()),
+  hiring_whatsapp_number: z.preprocess(emptyToNull, z.string().optional().nullable()),
   body_content: z.preprocess(emptyToNull, z.string().optional().nullable()),
   sections_json: z.array(z.any()).optional().nullable(),
   special_notes: z.preprocess(emptyToNull, z.string().optional().nullable()),

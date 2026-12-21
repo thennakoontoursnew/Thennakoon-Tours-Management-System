@@ -309,7 +309,7 @@ export function HiringQuotationSheet({
 
         {/* Boxed Special Note */}
         <div className="border border-slate-900 avoid-break">
-          <div className="bg-slate-50 border-b border-slate-900 px-3 py-1.5 font-bold text-[11px]">
+          <div className="border-b border-slate-900 px-3 py-1.5 font-bold text-[11px] text-slate-900">
             Special Note
           </div>
           <div className="px-3 py-2.5 space-y-1 text-[11px] leading-snug">
@@ -321,7 +321,7 @@ export function HiringQuotationSheet({
               return (
                 <p key={i}>
                   {isHighlight ? (
-                    <span className="bg-yellow-200 px-1 py-0.5 font-bold text-slate-950">{line}</span>
+                    <span className="font-bold text-slate-950">{line}</span>
                   ) : (
                     line
                   )}

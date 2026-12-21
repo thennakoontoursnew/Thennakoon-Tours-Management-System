@@ -99,12 +99,12 @@ export async function generateExtensionLetterPDF(
   }
 
   if (extension?.is_sample_preview) {
-    doc.setFillColor(254, 243, 199)
-    doc.setDrawColor(217, 119, 6)
-    doc.roundedRect(160, 8, 34, 5.2, 1.2, 1.2, 'FD')
+    doc.setDrawColor(15, 23, 42)
+    doc.setLineWidth(0.35)
+    doc.rect(160, 8, 34, 5.2, 'S')
     doc.setFont('helvetica', 'bold')
     doc.setFontSize(6.5)
-    doc.setTextColor(146, 64, 14)
+    doc.setTextColor(15, 23, 42)
     doc.text('SAMPLE PREVIEW', 177, 11.4, { align: 'center' })
   }
 

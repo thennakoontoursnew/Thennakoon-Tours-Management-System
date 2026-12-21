@@ -34,6 +34,9 @@ interface DocumentTemplateRecord {
   template_type?: string | null
   display_name?: string | null
   title?: string | null
+  quotation_prefix?: string | null
+  default_payment_terms?: string | null
+  hiring_whatsapp_number?: string | null
   body_content?: string | null
   sections_json?: AgreementSection[] | null
   special_notes?: string | null
@@ -84,8 +87,12 @@ function StandardDocumentTemplateForm({ template }: { template: DocumentTemplate
   const [resetting, setResetting] = useState(false)
   const [toast, setToast] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
 
+  const isHiringQuotation = template.document_type === 'hiring_quotation'
   const [formData, setFormData] = useState({
     display_name: template.display_name || '',
+    quotation_prefix: template.quotation_prefix || 'W/D',
+    default_payment_terms: template.default_payment_terms || 'ON DELIVERY',
+    hiring_whatsapp_number: template.hiring_whatsapp_number || '+94 777273820',
     special_notes: template.special_notes || '',
     important_message: template.important_message || '',
     bank_account_name: template.bank_account_name || '',
@@ -140,6 +147,9 @@ function StandardDocumentTemplateForm({ template }: { template: DocumentTemplate
       const res = await apiRequestJson<{
         template?: {
           display_name?: string
+          quotation_prefix?: string
+          default_payment_terms?: string
+          hiring_whatsapp_number?: string
           special_notes?: string
           important_message?: string
           bank_account_name?: string
@@ -159,6 +169,9 @@ function StandardDocumentTemplateForm({ template }: { template: DocumentTemplate
       if (res.success && res.template) {
         setFormData({
           display_name: res.template.display_name || '',
+          quotation_prefix: res.template.quotation_prefix || 'W/D',
+          default_payment_terms: res.template.default_payment_terms || 'ON DELIVERY',
+          hiring_whatsapp_number: res.template.hiring_whatsapp_number || '+94 777273820',
           special_notes: res.template.special_notes || '',
           important_message: res.template.important_message || '',
           bank_account_name: res.template.bank_account_name || '',
@@ -213,8 +226,55 @@ function StandardDocumentTemplateForm({ template }: { template: DocumentTemplate
         </div>
       )}
 
-      {/* STANDARD DOCUMENT TEMPLATE EDITOR (Quotation, Invoice, Receipt) */}
+      {/* STANDARD DOCUMENT TEMPLATE EDITOR (Quotation, Hiring Quotation, Invoice, Receipt) */}
       <div className="space-y-6">
+        {isHiringQuotation && (
+          <div className="space-y-4">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 border-b border-slate-100 dark:border-slate-800 pb-2 flex items-center gap-1.5">
+              <FileText size={15} />
+              <span>0. Hiring (With Driver) Quotation Defaults</span>
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  Quotation Prefix
+                </label>
+                <input
+                  type="text"
+                  value={formData.quotation_prefix}
+                  onChange={(e) => setFormData({ ...formData, quotation_prefix: e.target.value })}
+                  placeholder="W/D"
+                  className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border border-slate-200 dark:border-slate-700 focus:outline-none font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  Default Payment Terms
+                </label>
+                <input
+                  type="text"
+                  value={formData.default_payment_terms}
+                  onChange={(e) => setFormData({ ...formData, default_payment_terms: e.target.value })}
+                  placeholder="ON DELIVERY"
+                  className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border border-slate-200 dark:border-slate-700 focus:outline-none font-semibold"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  Payment Slip WhatsApp Number
+                </label>
+                <input
+                  type="text"
+                  value={formData.hiring_whatsapp_number}
+                  onChange={(e) => setFormData({ ...formData, hiring_whatsapp_number: e.target.value })}
+                  placeholder="+94 777273820"
+                  className="w-full p-2.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg text-xs border border-slate-200 dark:border-slate-700 focus:outline-none font-mono"
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* 1. Special Notes & Important Message */}
         <div className="space-y-4">
           <h3 className="text-xs font-bold uppercase tracking-wider text-amber-500 border-b border-slate-100 dark:border-slate-800 pb-2 flex items-center gap-1.5">
@@ -224,10 +284,12 @@ function StandardDocumentTemplateForm({ template }: { template: DocumentTemplate
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                Special Notes (Multiline Textarea)
+                {isHiringQuotation
+                  ? 'Default Hiring Special Notes / Terms (One clause per line)'
+                  : 'Special Notes (Multiline Textarea)'}
               </label>
               <textarea
-                rows={6}
+                rows={isHiringQuotation ? 11 : 6}
                 value={formData.special_notes}
                 onChange={(e) => setFormData({ ...formData, special_notes: e.target.value })}
                 placeholder="Enter special notes..."
@@ -240,7 +302,7 @@ function StandardDocumentTemplateForm({ template }: { template: DocumentTemplate
                 Important Message (Multiline Textarea)
               </label>
               <textarea
-                rows={6}
+                rows={isHiringQuotation ? 11 : 6}
                 value={formData.important_message}
                 onChange={(e) => setFormData({ ...formData, important_message: e.target.value })}
                 placeholder="Enter important message box text..."

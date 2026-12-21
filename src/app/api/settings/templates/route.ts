@@ -31,7 +31,8 @@ export async function POST(request: Request) {
       if (!res.success) {
         return jsonErr(res.error || 'Failed to reset document template.', 400)
       }
-      return jsonOk({ template: res.template, data: res.template })
+      const tmpl = 'template' in res ? res.template : undefined
+      return jsonOk({ template: tmpl, data: tmpl })
     }
 
     const values = (body.values && typeof body.values === 'object' ? body.values : body) as Parameters<

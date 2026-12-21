@@ -53,24 +53,101 @@ import {
   Building2,
   User,
   UserPlus,
-  Printer,
   Eye,
-  CheckCircle,
   Calendar,
   Car,
   Calculator,
   ShieldAlert,
 } from 'lucide-react'
 
+interface QuotationCustomerOption {
+  id: string
+  customer_code?: string | null
+  full_name?: string | null
+  mobile?: string | null
+  whatsapp?: string | null
+  nic?: string | null
+  passport_number?: string | null
+  company_name?: string | null
+  email?: string | null
+  address_line_1?: string | null
+  address?: string | null
+}
+
+interface QuotationVehicleOption {
+  id: string
+  vehicle_code?: string | null
+  vehicle_name: string
+  brand?: string | null
+  model?: string | null
+  fuel_type?: string | null
+  transmission?: string | null
+  registration_number: string
+  status?: string | null
+  daily_rate?: number | null
+  monthly_rate?: number | null
+  selling_daily_rate_with_driver?: number | null
+  selling_monthly_rate_with_driver?: number | null
+  driver_bata_per_day?: number | null
+  refundable_deposit?: number | null
+  allowed_km_per_day?: number | null
+  extra_km_charge?: number | null
+  manufacture_year?: number | null
+}
+
+interface QuotationTemplateOption {
+  special_notes?: string | null
+  important_message?: string | null
+  default_payment_terms?: string | null
+  payment_instructions?: string | null
+  prepared_by_designation?: string | null
+  company_name?: string | null
+  default_terms_and_conditions?: string | null
+  bank_account_name?: string | null
+  bank_name?: string | null
+  bank_branch?: string | null
+  bank_account_number?: string | null
+  bank_swift_code?: string | null
+  hiring_whatsapp_number?: string | null
+  default_exchange_rates?: Record<string, number> | null
+}
+
+interface QuotationLeadPrefill {
+  id?: string
+  customer_id?: string | null
+  business_division?: string | null
+  pickup_date?: string | null
+  return_date?: string | null
+  interested_vehicle_name?: string | null
+  notes?: string | null
+}
+
+interface QuotationDraftItem {
+  vehicle_id: string
+  rental_mode: ServiceRateMode
+  rate_type: RentalRateType
+  is_manual_qty: boolean
+  description: string
+  quantity: number
+  number_of_days: number
+  unit_rate: number
+  driver_charge: number
+  additional_charge: number
+  deposit_amount: number
+  allowed_km: number
+  extra_km_charge: number
+}
+
 interface Props {
-  customers: any[]
-  vehicles: any[]
+  customers: QuotationCustomerOption[]
+  vehicles: QuotationVehicleOption[]
   initialBlockingIntervals?: BlockingInterval[]
   companySettings?: Record<string, unknown>
-  template?: any
-  userProfile?: any
+  template?: QuotationTemplateOption | null
+  hiringTemplate?: QuotationTemplateOption | null
+  userProfile?: { full_name?: string | null } | null
   initialCustomerId?: string
-  initialLead?: any
+  initialLead?: QuotationLeadPrefill | null
   initialDivision?: BusinessDivision
   divisionAccess?: DivisionAccess
 }
@@ -81,6 +158,7 @@ export default function NewQuotationForm({
   initialBlockingIntervals = [],
   companySettings,
   template,
+  hiringTemplate,
   userProfile,
   initialCustomerId,
   initialLead,
@@ -88,7 +166,7 @@ export default function NewQuotationForm({
   divisionAccess = 'both',
 }: Props) {
   const router = useRouter()
-  const [customersList, setCustomersList] = useState<any[]>(initialCustomers || [])
+  const [customersList, setCustomersList] = useState<QuotationCustomerOption[]>(initialCustomers || [])
   const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [actionType, setActionType] = useState<'draft' | 'preview'>('draft')
@@ -110,13 +188,57 @@ export default function NewQuotationForm({
       ? initialLead.business_division
       : initialDivision
 
-  const hiringBank = resolveHiringBankDetails(companySettings as Record<string, string | null | undefined> | undefined)
+  const hiringBank = resolveHiringBankDetails({
+    ...((companySettings as Record<string, string | null | undefined> | undefined) || {}),
+    ...(typeof hiringTemplate?.bank_account_name === 'string' && hiringTemplate.bank_account_name.trim()
+      ? { hiring_bank_account_name: hiringTemplate.bank_account_name }
+      : {}),
+    ...(typeof hiringTemplate?.bank_name === 'string' && hiringTemplate.bank_name.trim()
+      ? { hiring_bank_name: hiringTemplate.bank_name }
+      : {}),
+    ...(typeof hiringTemplate?.bank_branch === 'string' && hiringTemplate.bank_branch.trim()
+      ? { hiring_bank_branch: hiringTemplate.bank_branch }
+      : {}),
+    ...(typeof hiringTemplate?.bank_account_number === 'string' && hiringTemplate.bank_account_number.trim()
+      ? { hiring_bank_account_number: hiringTemplate.bank_account_number }
+      : {}),
+    ...(typeof hiringTemplate?.bank_swift_code === 'string' && hiringTemplate.bank_swift_code.trim()
+      ? { hiring_bank_swift_code: hiringTemplate.bank_swift_code }
+      : {}),
+    ...(typeof hiringTemplate?.hiring_whatsapp_number === 'string' && hiringTemplate.hiring_whatsapp_number.trim()
+      ? { hiring_whatsapp_number: hiringTemplate.hiring_whatsapp_number }
+      : {}),
+  })
   const defaultHiringNotesText = resolveHiringTermsList(
-    typeof companySettings?.hiring_default_quotation_terms === 'string'
+    typeof hiringTemplate?.special_notes === 'string' && hiringTemplate.special_notes.trim()
+      ? hiringTemplate.special_notes
+      : typeof companySettings?.hiring_default_quotation_terms === 'string'
       ? companySettings.hiring_default_quotation_terms
       : null,
     hiringBank.whatsappNumber
   ).join('\n')
+  const defaultHiringPaymentTerms =
+    (typeof hiringTemplate?.default_payment_terms === 'string' &&
+      hiringTemplate.default_payment_terms.trim()) ||
+    'ON DELIVERY'
+  const defaultHiringImportantMessage =
+    normalizeNewlines(hiringTemplate?.important_message) ||
+    normalizeNewlines(template?.important_message) ||
+    'Please find the account details below. Kindly ensure payment is completed on or before due date.'
+  const defaultHiringPaymentInstructions =
+    normalizeNewlines(hiringTemplate?.payment_instructions) ||
+    `WhatsApp the payment slip to ${hiringBank.whatsappNumber} as the reference.`
+  const defaultHiringDesignation =
+    (typeof hiringTemplate?.prepared_by_designation === 'string' &&
+      hiringTemplate.prepared_by_designation.trim()) ||
+    template?.prepared_by_designation ||
+    'Admin & Marketing Assistant'
+  const defaultHiringCompany =
+    (typeof hiringTemplate?.company_name === 'string' && hiringTemplate.company_name.trim()) ||
+    template?.company_name ||
+    'Thennakoon Tours (Pvt) Ltd'
+  const defaultHiringTermsSnapshot =
+    normalizeNewlines(hiringTemplate?.default_terms_and_conditions) || defaultHiringNotesText
   const defaultRentCarSpecialNotes =
     normalizeNewlines(template?.special_notes) ||
     '• 700km allowed.\n• This quotation is valid for 24 hours only.'
@@ -124,70 +246,82 @@ export default function NewQuotationForm({
     normalizeNewlines(template?.default_terms_and_conditions) ||
     'Standard Thennakoon Tours quotation terms apply.'
 
-  const initialStart = initialLead?.pickup_date || new Date().toISOString().split('T')[0]
-  const initialEnd = initialLead?.return_date || new Date(Date.now() + 86400000).toISOString().split('T')[0]
-
-  const [formData, setFormData] = useState({
-    business_division: resolvedDefaultDivision,
-    nature_of_quotation: resolvedDefaultDivision === 'hiring' ? 'Hiring' : '',
-    delivery_date_label:
-      resolvedDefaultDivision === 'hiring' ? formatDeliveryDateLabel(initialStart, initialEnd) : '',
-    payment_terms: resolvedDefaultDivision === 'hiring' ? 'ON DELIVERY' : '',
-    due_date: '',
-    customer_id: initialCustomerId || initialLead?.customer_id || '',
-    quotation_date: new Date().toISOString().split('T')[0],
-    rental_start_date: initialStart,
-    rental_end_date: initialEnd,
-    pickup_location: '',
-    dropoff_location: '',
-    destination: '',
-    passenger_count: 1,
-    purpose: initialLead?.interested_vehicle_name ? `Rental for ${initialLead.interested_vehicle_name}` : '',
-    currency: 'LKR',
-    exchange_rate: 1.0,
-    discount_type: 'none',
-    discount_value: 0,
-    tax_rate: 0,
-    refundable_deposit:
-      resolvedDefaultDivision === 'hiring' ? 0 : Number(matchedLeadVehicle?.refundable_deposit || 0),
-    additional_charges: 0,
-    notes: initialLead?.notes || '',
-    // 12 Explicit Snapshot Fields (pre-normalized)
-    special_notes:
-      resolvedDefaultDivision === 'hiring' ? defaultHiringNotesText : defaultRentCarSpecialNotes,
-    important_message:
-      normalizeNewlines(template?.important_message) ||
-      'Please find the account details below. Kindly ensure payment is completed on or before due date.',
-    bank_account_name_snapshot:
-      resolvedDefaultDivision === 'hiring'
-        ? hiringBank.accountName
-        : template?.bank_account_name || 'Thennakoon Tours (Pvt) Ltd',
-    bank_name_snapshot:
-      resolvedDefaultDivision === 'hiring'
-        ? hiringBank.bankName
-        : template?.bank_name || 'Nations Trust Bank',
-    bank_branch_snapshot:
-      resolvedDefaultDivision === 'hiring'
-        ? hiringBank.branch
-        : template?.bank_branch || 'Nugegoda',
-    bank_account_number_snapshot:
-      resolvedDefaultDivision === 'hiring'
-        ? hiringBank.accountNumber
-        : template?.bank_account_number || '100530013140',
-    bank_swift_code_snapshot:
-      resolvedDefaultDivision === 'hiring'
-        ? hiringBank.swiftCode
-        : template?.bank_swift_code || 'NTBCLKLX',
-    payment_instructions_snapshot:
-      resolvedDefaultDivision === 'hiring'
-        ? `WhatsApp the payment slip to ${hiringBank.whatsappNumber} as the reference.`
-        : normalizeNewlines(template?.payment_instructions) ||
-          'Kindly ensure payment is completed on or before due date.',
-    prepared_by_name_snapshot: userProfile?.full_name || 'Authorized Officer',
-    prepared_by_designation_snapshot: template?.prepared_by_designation || 'Admin & Marketing Assistant',
-    company_name_snapshot: template?.company_name || 'Thennakoon Tours (Pvt) Ltd',
-    terms_and_conditions_snapshot:
-      resolvedDefaultDivision === 'hiring' ? defaultHiringNotesText : defaultRentCarTerms,
+  const [formData, setFormData] = useState(() => {
+    const nowMs = Date.now()
+    const todayStr = new Date(nowMs).toISOString().split('T')[0]
+    const tomorrowStr = new Date(nowMs + 86400000).toISOString().split('T')[0]
+    const initialStart = initialLead?.pickup_date || todayStr
+    const initialEnd = initialLead?.return_date || tomorrowStr
+    return {
+      business_division: resolvedDefaultDivision,
+      nature_of_quotation: resolvedDefaultDivision === 'hiring' ? 'Hiring' : '',
+      delivery_date_label:
+        resolvedDefaultDivision === 'hiring' ? formatDeliveryDateLabel(initialStart, initialEnd) : '',
+      payment_terms: resolvedDefaultDivision === 'hiring' ? defaultHiringPaymentTerms : '',
+      due_date: '',
+      customer_id: initialCustomerId || initialLead?.customer_id || '',
+      quotation_date: todayStr,
+      rental_start_date: initialStart,
+      rental_end_date: initialEnd,
+      pickup_location: '',
+      dropoff_location: '',
+      destination: '',
+      passenger_count: 1,
+      purpose: initialLead?.interested_vehicle_name ? `Rental for ${initialLead.interested_vehicle_name}` : '',
+      currency: 'LKR',
+      exchange_rate: 1.0,
+      discount_type: 'none',
+      discount_value: 0,
+      tax_rate: 0,
+      refundable_deposit:
+        resolvedDefaultDivision === 'hiring' ? 0 : Number(matchedLeadVehicle?.refundable_deposit || 0),
+      additional_charges: 0,
+      notes: initialLead?.notes || '',
+      // 12 Explicit Snapshot Fields (pre-normalized)
+      special_notes:
+        resolvedDefaultDivision === 'hiring' ? defaultHiringNotesText : defaultRentCarSpecialNotes,
+      important_message:
+        resolvedDefaultDivision === 'hiring'
+          ? defaultHiringImportantMessage
+          : normalizeNewlines(template?.important_message) ||
+            'Please find the account details below. Kindly ensure payment is completed on or before due date.',
+      bank_account_name_snapshot:
+        resolvedDefaultDivision === 'hiring'
+          ? hiringBank.accountName
+          : template?.bank_account_name || 'Thennakoon Tours (Pvt) Ltd',
+      bank_name_snapshot:
+        resolvedDefaultDivision === 'hiring'
+          ? hiringBank.bankName
+          : template?.bank_name || 'Nations Trust Bank',
+      bank_branch_snapshot:
+        resolvedDefaultDivision === 'hiring'
+          ? hiringBank.branch
+          : template?.bank_branch || 'Nugegoda',
+      bank_account_number_snapshot:
+        resolvedDefaultDivision === 'hiring'
+          ? hiringBank.accountNumber
+          : template?.bank_account_number || '100530013140',
+      bank_swift_code_snapshot:
+        resolvedDefaultDivision === 'hiring'
+          ? hiringBank.swiftCode
+          : template?.bank_swift_code || 'NTBCLKLX',
+      payment_instructions_snapshot:
+        resolvedDefaultDivision === 'hiring'
+          ? defaultHiringPaymentInstructions
+          : normalizeNewlines(template?.payment_instructions) ||
+            'Kindly ensure payment is completed on or before due date.',
+      prepared_by_name_snapshot: userProfile?.full_name || 'Authorized Officer',
+      prepared_by_designation_snapshot:
+        resolvedDefaultDivision === 'hiring'
+          ? defaultHiringDesignation
+          : template?.prepared_by_designation || 'Admin & Marketing Assistant',
+      company_name_snapshot:
+        resolvedDefaultDivision === 'hiring'
+          ? defaultHiringCompany
+          : template?.company_name || 'Thennakoon Tours (Pvt) Ltd',
+      terms_and_conditions_snapshot:
+        resolvedDefaultDivision === 'hiring' ? defaultHiringTermsSnapshot : defaultRentCarTerms,
+    }
   })
 
   const [showUnavailableVehicles, setShowUnavailableVehicles] = useState(false)
@@ -215,14 +349,16 @@ export default function NewQuotationForm({
     () => calculateRentalDuration(formData.rental_start_date, formData.rental_end_date),
     [formData.rental_start_date, formData.rental_end_date]
   )
-  const rentalDays = rentalDuration.totalDays
 
-  const [items, setItems] = useState<any[]>(() => {
+  const [items, setItems] = useState<QuotationDraftItem[]>(() => {
     const defaultMode: ServiceRateMode =
       resolvedDefaultDivision === 'hiring' ? 'with_driver' : 'self_drive'
     const defaultRateType: RentalRateType =
       resolvedDefaultDivision === 'hiring' ? 'package' : 'daily'
-    const initialUnits = getBillableUnitsForRateType(rentalDuration, defaultRateType)
+    const initialUnits = getBillableUnitsForRateType(
+      calculateRentalDuration(formData.rental_start_date, formData.rental_end_date),
+      defaultRateType
+    )
     return [
       matchedLeadVehicle
         ? {
@@ -282,10 +418,14 @@ export default function NewQuotationForm({
         ? prev.delivery_date_label ||
           formatDeliveryDateLabel(prev.rental_start_date, prev.rental_end_date)
         : '',
-      payment_terms: isHiring ? prev.payment_terms || 'ON DELIVERY' : '',
+      payment_terms: isHiring ? prev.payment_terms || defaultHiringPaymentTerms : '',
       refundable_deposit: isHiring ? 0 : prev.refundable_deposit,
       special_notes: isHiring ? defaultHiringNotesText : defaultRentCarSpecialNotes,
-      terms_and_conditions_snapshot: isHiring ? defaultHiringNotesText : defaultRentCarTerms,
+      terms_and_conditions_snapshot: isHiring ? defaultHiringTermsSnapshot : defaultRentCarTerms,
+      important_message: isHiring
+        ? defaultHiringImportantMessage
+        : normalizeNewlines(template?.important_message) ||
+          'Please find the account details below. Kindly ensure payment is completed on or before due date.',
       bank_account_name_snapshot: isHiring
         ? hiringBank.accountName
         : template?.bank_account_name || 'Thennakoon Tours (Pvt) Ltd',
@@ -302,9 +442,15 @@ export default function NewQuotationForm({
         ? hiringBank.swiftCode
         : template?.bank_swift_code || 'NTBCLKLX',
       payment_instructions_snapshot: isHiring
-        ? `WhatsApp the payment slip to ${hiringBank.whatsappNumber} as the reference.`
+        ? defaultHiringPaymentInstructions
         : normalizeNewlines(template?.payment_instructions) ||
           'Kindly ensure payment is completed on or before due date.',
+      prepared_by_designation_snapshot: isHiring
+        ? defaultHiringDesignation
+        : template?.prepared_by_designation || 'Admin & Marketing Assistant',
+      company_name_snapshot: isHiring
+        ? defaultHiringCompany
+        : template?.company_name || 'Thennakoon Tours (Pvt) Ltd',
     }))
 
     const targetMode: ServiceRateMode = isHiring ? 'with_driver' : 'self_drive'
@@ -367,10 +513,11 @@ export default function NewQuotationForm({
 
   const handleVehicleSelect = (idx: number, vehicleId: string, overrideMode?: ServiceRateMode, overrideRateType?: RentalRateType) => {
     const selected = vehicles.find((v) => v.id === vehicleId)
+    const isHiringDiv = formData.business_division === 'hiring'
     setItems((prev) => {
       const copy = [...prev]
-      const mode: ServiceRateMode = overrideMode || copy[idx].rental_mode || 'self_drive'
-      const rType: RentalRateType = overrideRateType || copy[idx].rate_type || 'daily'
+      const mode: ServiceRateMode = overrideMode || copy[idx].rental_mode || (isHiringDiv ? 'with_driver' : 'self_drive')
+      const rType: RentalRateType = overrideRateType || copy[idx].rate_type || (isHiringDiv ? 'package' : 'daily')
       copy[idx].vehicle_id = vehicleId
       copy[idx].rental_mode = mode
       copy[idx].rate_type = rType
@@ -379,9 +526,11 @@ export default function NewQuotationForm({
         const modeTag = mode === 'with_driver' ? ' — With Driver' : ' — Self-Drive'
         const baseDailyRate = getSuggestedVehicleRate(selected, mode)
         const explicitMonthly = mode === 'self_drive' ? Number(selected.monthly_rate || 0) : 0
-        copy[idx].description = `${selected.vehicle_name} [${selected.registration_number}]${modeTag}${extraKmText}`
+        copy[idx].description = isHiringDiv
+          ? `${selected.vehicle_name}`
+          : `${selected.vehicle_name} [${selected.registration_number}]${modeTag}${extraKmText}`
         copy[idx].unit_rate = deriveUnitRateForRateType(baseDailyRate, rType, explicitMonthly)
-        copy[idx].deposit_amount = Number(selected.refundable_deposit || 0)
+        copy[idx].deposit_amount = isHiringDiv ? 0 : Number(selected.refundable_deposit || 0)
         copy[idx].allowed_km = Number(selected.allowed_km_per_day || 100)
         copy[idx].extra_km_charge = Number(selected.extra_km_charge || 50)
       }
@@ -487,7 +636,7 @@ export default function NewQuotationForm({
 
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
 
-  const handleCustomerCreated = (newCust: any) => {
+  const handleCustomerCreated = (newCust: QuotationCustomerOption) => {
     setCustomersList((prev) => [newCust, ...prev])
     setFormData((prev) => ({ ...prev, customer_id: newCust.id }))
     if (fieldErrors.customer_id) setFieldErrors((p) => ({ ...p, customer_id: '' }))
@@ -586,7 +735,7 @@ export default function NewQuotationForm({
         purpose: formData.purpose,
         currency: formData.currency,
         exchange_rate: safeNum(formData.exchange_rate, 1.0) || 1.0,
-        discount_type: formData.discount_type as any,
+        discount_type: formData.discount_type as 'none' | 'percentage' | 'fixed',
         discount_value: Math.max(0, safeNum(formData.discount_value, 0)),
         tax_rate: Math.max(0, safeNum(formData.tax_rate, 0)),
         refundable_deposit: Math.max(0, safeNum(formData.refundable_deposit, 0)),
@@ -606,24 +755,19 @@ export default function NewQuotationForm({
         company_name_snapshot: formData.company_name_snapshot,
         terms_and_conditions_snapshot: normalizeNewlines(formData.terms_and_conditions_snapshot),
         terms_and_conditions: normalizeNewlines(formData.terms_and_conditions_snapshot),
-        items: items.map((rawItem) => {
-          const it = { ...rawItem }
-          delete it.rental_mode
-          delete it.is_manual_qty
-          return {
-            ...it,
-            vehicle_id: it.vehicle_id || null,
-            rate_type: it.rate_type || 'daily',
-            quantity: Math.max(1, safeNum(it.quantity, 1)),
-            number_of_days: Math.max(0.01, safeNum(it.number_of_days, 1)),
-            unit_rate: Math.max(0, safeNum(it.unit_rate, 0)),
-            driver_charge: Math.max(0, safeNum(it.driver_charge, 0)),
-            additional_charge: Math.max(0, safeNum(it.additional_charge, 0)),
-            deposit_amount: Math.max(0, safeNum(it.deposit_amount, 0)),
-            allowed_km: Math.max(0, safeNum(it.allowed_km, 0)),
-            extra_km_charge: Math.max(0, safeNum(it.extra_km_charge, 0)),
-          }
-        }),
+        items: items.map((rawItem) => ({
+          description: rawItem.description,
+          vehicle_id: rawItem.vehicle_id || null,
+          rate_type: rawItem.rate_type || 'daily',
+          quantity: Math.max(1, safeNum(rawItem.quantity, 1)),
+          number_of_days: Math.max(0.01, safeNum(rawItem.number_of_days, 1)),
+          unit_rate: Math.max(0, safeNum(rawItem.unit_rate, 0)),
+          driver_charge: Math.max(0, safeNum(rawItem.driver_charge, 0)),
+          additional_charge: Math.max(0, safeNum(rawItem.additional_charge, 0)),
+          deposit_amount: Math.max(0, safeNum(rawItem.deposit_amount, 0)),
+          allowed_km: Math.max(0, safeNum(rawItem.allowed_km, 0)),
+          extra_km_charge: Math.max(0, safeNum(rawItem.extra_km_charge, 0)),
+        })),
       }
 
       const res = await apiRequestJson<{ quotationId?: string }>('/api/quotations', 'POST', payload)
@@ -674,7 +818,7 @@ export default function NewQuotationForm({
         const cs = companySettings || (await fetchClientCompanySettingsCached())
         const previewPayload = buildQuotationPreviewPayload({
           formData,
-          customer: selectedCustomer || null,
+          customer: selectedCustomer ? ({ ...selectedCustomer } as Record<string, unknown>) : null,
           vehicles,
           items,
           subtotal: calculatedSubtotal,

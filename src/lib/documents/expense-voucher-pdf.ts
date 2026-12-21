@@ -9,13 +9,10 @@ import { formatDateOrdinal, normalizeNewlines } from '../utils/formatters'
 import {
   PDF_COLORS,
   PDF_TYPOGRAPHY,
-  setPdfBrandGoldText,
   setPdfDarkText,
-  setPdfDarkFill,
   setPdfBodyText,
   setPdfMutedText,
   setPdfLightMutedText,
-  setPdfWhiteText,
 } from './pdf-theme'
 
 export interface ExpenseVoucherBreakdownItem {
@@ -102,7 +99,7 @@ export async function generateExpenseVoucherPDF(voucherData: ExpenseVoucherData,
   // LEFT SIDE: VOUCHER Title & Date
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(PDF_TYPOGRAPHY.documentTitle)
-  setPdfBrandGoldText(doc) // Brand Gold #997711
+  doc.setTextColor(15, 23, 42)
   doc.text(docTitle, CONTENT_LEFT, CONTENT_TOP)
 
   doc.setFont('helvetica', 'normal')
@@ -125,11 +122,11 @@ export async function generateExpenseVoucherPDF(voucherData: ExpenseVoucherData,
   doc.text(vNum, CONTENT_RIGHT, CONTENT_TOP + 6.2, { align: 'right' })
 
   // Divider Line below Header
-  doc.setLineWidth(0.25)
-  doc.setDrawColor(PDF_COLORS.border.rgb[0], PDF_COLORS.border.rgb[1], PDF_COLORS.border.rgb[2])
+  doc.setLineWidth(0.35)
+  doc.setDrawColor(15, 23, 42)
   doc.line(CONTENT_LEFT, CONTENT_TOP + 11.5, CONTENT_RIGHT, CONTENT_TOP + 11.5)
 
-  let currentY = CONTENT_TOP + 17.0
+  let currentY = CONTENT_TOP + 16.5
 
   // STEP 2: 2-Column Metadata Block
   const isOwnerStatement =
@@ -148,7 +145,7 @@ export async function generateExpenseVoucherPDF(voucherData: ExpenseVoucherData,
   const leftSectionTitle = isOwnerStatement ? 'OWNER STATEMENT & VEHICLE METADATA:' : 'DISBURSEMENT TO / BENEFICIARY:'
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(PDF_TYPOGRAPHY.sectionHeading)
-  setPdfBrandGoldText(doc) // Brand Gold #997711
+  doc.setTextColor(15, 23, 42)
   doc.text(leftSectionTitle, CONTENT_LEFT, currentY)
 
   let leftY = currentY + 4.8
@@ -183,7 +180,7 @@ export async function generateExpenseVoucherPDF(voucherData: ExpenseVoucherData,
   const rightX = 108
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(PDF_TYPOGRAPHY.sectionHeading)
-  setPdfBrandGoldText(doc) // Brand Gold #997711
+  doc.setTextColor(15, 23, 42)
   doc.text('VOUCHER METADATA:', rightX, currentY)
 
   let rightY = currentY + 4.8
@@ -209,11 +206,14 @@ export async function generateExpenseVoucherPDF(voucherData: ExpenseVoucherData,
       currentY = CONTENT_TOP
 
       if (isTableContext) {
-        setPdfDarkFill(doc)
-        doc.rect(CONTENT_LEFT, currentY, CONTENT_WIDTH, headerHeight, 'F')
+        doc.setDrawColor(15, 23, 42)
+        doc.setLineWidth(0.35)
+        doc.rect(CONTENT_LEFT, currentY, CONTENT_WIDTH, headerHeight, 'S')
+        doc.line(26, currentY, 26, currentY + headerHeight)
+        doc.line(152, currentY, 152, currentY + headerHeight)
         doc.setFont('helvetica', 'bold')
         doc.setFontSize(PDF_TYPOGRAPHY.tableHeader)
-        setPdfWhiteText(doc)
+        doc.setTextColor(15, 23, 42)
         doc.text('#', 22, currentY + 5.0, { align: 'center' })
         doc.text('Description / Particulars (Cont.)', 28, currentY + 5.0)
         doc.text('Amount (LKR)', 189, currentY + 5.0, { align: 'right' })
@@ -225,14 +225,17 @@ export async function generateExpenseVoucherPDF(voucherData: ExpenseVoucherData,
     }
   }
 
-  // Draw Additions / Earnings Table Header
+  // Draw Additions / Earnings Table Header (Clean Transparent Sharp-Bordered Header)
   const tableHeaderY = currentY
-  setPdfDarkFill(doc) // Black Header #17171A
-  doc.rect(CONTENT_LEFT, tableHeaderY, CONTENT_WIDTH, headerHeight, 'F')
+  doc.setDrawColor(15, 23, 42)
+  doc.setLineWidth(0.35)
+  doc.rect(CONTENT_LEFT, tableHeaderY, CONTENT_WIDTH, headerHeight, 'S')
+  doc.line(26, tableHeaderY, 26, tableHeaderY + headerHeight)
+  doc.line(152, tableHeaderY, 152, tableHeaderY + headerHeight)
 
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(PDF_TYPOGRAPHY.tableHeader)
-  setPdfWhiteText(doc)
+  doc.setTextColor(15, 23, 42)
   doc.text('#', 22, tableHeaderY + 5.0, { align: 'center' })
   doc.text('Description / Particulars', 28, tableHeaderY + 5.0)
   doc.text('Line Total (LKR)', 189, tableHeaderY + 5.0, { align: 'right' })
@@ -262,20 +265,18 @@ export async function generateExpenseVoucherPDF(voucherData: ExpenseVoucherData,
 
     checkPageOverflow(rowHeight, true)
 
-    if (idx % 2 === 1) {
-      doc.setFillColor(PDF_COLORS.alternateRow.rgb[0], PDF_COLORS.alternateRow.rgb[1], PDF_COLORS.alternateRow.rgb[2])
-      doc.rect(CONTENT_LEFT, currentY, CONTENT_WIDTH, rowHeight, 'F')
-    }
+    doc.setDrawColor(15, 23, 42)
+    doc.setLineWidth(0.3)
+    doc.rect(CONTENT_LEFT, currentY, CONTENT_WIDTH, rowHeight, 'S')
+    doc.line(26, currentY, 26, currentY + rowHeight)
+    doc.line(152, currentY, 152, currentY + rowHeight)
 
+    doc.setTextColor(15, 23, 42)
     doc.text(String(idx + 1), 22, currentY + 4.5, { align: 'center' })
     doc.text(descLines, 28, currentY + 4.5)
     doc.text(`LKR ${formatNumberSafe(it.amount)}`, 189, currentY + 4.5, { align: 'right' })
 
     currentY += rowHeight
-
-    doc.setLineWidth(0.15)
-    doc.setDrawColor(PDF_COLORS.border.rgb[0], PDF_COLORS.border.rgb[1], PDF_COLORS.border.rgb[2])
-    doc.line(CONTENT_LEFT, currentY, CONTENT_RIGHT, currentY)
   })
 
   // Deductions calculation (If present)
@@ -335,14 +336,15 @@ export async function generateExpenseVoucherPDF(voucherData: ExpenseVoucherData,
     ? voucherData.net_balance
     : totalAdditions - totalDeductions
 
-  // NET OWNER PAYOUT / BALANCE PAYABLE HIGHLIGHT BAR
+  // NET OWNER PAYOUT / BALANCE PAYABLE SHARP BORDERED BOX
   const barWidth = 192 - 100
   const barHeight = 8.2
-  setPdfDarkFill(doc) // Black Bar #17171A
-  doc.rect(100, sumY - 3.2, barWidth, barHeight, 'F')
+  doc.setDrawColor(15, 23, 42)
+  doc.setLineWidth(0.4)
+  doc.rect(100, sumY - 3.2, barWidth, barHeight, 'S')
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(PDF_TYPOGRAPHY.balanceDue)
-  setPdfBrandGoldText(doc) // Brand Gold #997711
+  doc.setTextColor(15, 23, 42)
   doc.text(isOwnerStatement ? 'NET OWNER PAYOUT' : 'NET BALANCE PAYABLE', 103, sumY + 2.3)
   doc.text(`LKR ${formatNumberSafe(calcNetBalance)}`, 189, sumY + 2.3, { align: 'right' })
   sumY += barHeight
@@ -351,8 +353,8 @@ export async function generateExpenseVoucherPDF(voucherData: ExpenseVoucherData,
 
   // STEP 5: FULL-WIDTH HORIZONTAL DIVIDER LINE DIRECTLY UNDERNEATH TOTALS CARD
   currentY += 3.5
-  doc.setLineWidth(0.2)
-  doc.setDrawColor(PDF_COLORS.border.rgb[0], PDF_COLORS.border.rgb[1], PDF_COLORS.border.rgb[2])
+  doc.setLineWidth(0.35)
+  doc.setDrawColor(15, 23, 42)
   doc.line(CONTENT_LEFT, currentY, CONTENT_RIGHT, currentY)
 
   currentY += 4.5
@@ -368,7 +370,7 @@ export async function generateExpenseVoucherPDF(voucherData: ExpenseVoucherData,
     let bankY = currentY
     doc.setFont('helvetica', 'bold')
     doc.setFontSize(PDF_TYPOGRAPHY.sectionHeading)
-    setPdfBrandGoldText(doc) // Brand Gold #997711
+    doc.setTextColor(15, 23, 42)
     doc.text('BANKING & DISBURSEMENT DETAILS:', CONTENT_LEFT, bankY)
     bankY += 4.4
 
@@ -418,7 +420,7 @@ export async function generateExpenseVoucherPDF(voucherData: ExpenseVoucherData,
     checkPageOverflow(15, false)
     doc.setFont('helvetica', 'bold')
     doc.setFontSize(PDF_TYPOGRAPHY.sectionHeading)
-    setPdfBrandGoldText(doc) // Brand Gold #997711
+    doc.setTextColor(15, 23, 42)
     doc.text('SPECIAL REMARKS:', CONTENT_LEFT, currentY)
     currentY += 4.4
 
@@ -434,7 +436,7 @@ export async function generateExpenseVoucherPDF(voucherData: ExpenseVoucherData,
     checkPageOverflow(15, false)
     doc.setFont('helvetica', 'bold')
     doc.setFontSize(PDF_TYPOGRAPHY.sectionHeading)
-    setPdfBrandGoldText(doc) // Brand Gold #997711
+    doc.setTextColor(15, 23, 42)
     doc.text('IMPORTANT NOTICE:', CONTENT_LEFT, currentY)
     currentY += 4.4
 
@@ -454,7 +456,7 @@ export async function generateExpenseVoucherPDF(voucherData: ExpenseVoucherData,
   // 1. PREPARED BY BLOCK (Top)
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(PDF_TYPOGRAPHY.sectionHeading)
-  setPdfBrandGoldText(doc) // Brand Gold #997711
+  doc.setTextColor(15, 23, 42)
   doc.text('PREPARED BY:', CONTENT_LEFT, authY)
 
   authY += 4.5
@@ -497,7 +499,7 @@ export async function generateExpenseVoucherPDF(voucherData: ExpenseVoucherData,
   // 2. APPROVED BY BLOCK (Stacked Directly Below)
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(PDF_TYPOGRAPHY.sectionHeading)
-  setPdfBrandGoldText(doc) // Brand Gold #997711
+  doc.setTextColor(15, 23, 42)
   doc.text('APPROVED BY:', CONTENT_LEFT, authY)
 
   authY += 4.5

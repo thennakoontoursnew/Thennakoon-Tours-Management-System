@@ -1,28 +1,84 @@
 'use client'
 
-import { useState, useEffect, use } from 'react'
+import { useState, useEffect, use, useRef } from 'react'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
-import { generateExpenseVoucherPDF, ExpenseVoucherData } from '@/lib/documents/expense-voucher-pdf'
+import {
+  generateExpenseVoucherPDF,
+  ExpenseVoucherData,
+  type ExpenseVoucherBreakdownItem,
+} from '@/lib/documents/expense-voucher-pdf'
 import { getCompanySettingsAction } from '@/app/(dashboard)/dashboard/invoices/finance-actions'
 import {
   archiveBlobToPcloudInBackground,
   buildPcloudPdfFilename,
 } from '@/lib/storage/pcloud-client-archive'
-import { ArrowLeft, Download, Loader2, AlertTriangle, FileCheck } from 'lucide-react'
+import { ArrowLeft, Download, Loader2, AlertTriangle, FileCheck, Printer } from 'lucide-react'
 import { toast } from '@/components/ui/app-toast'
 
 interface PageProps {
   params: Promise<{ id: string }>
 }
 
+interface ExpensePreviewRecord extends Record<string, unknown> {
+  id: string
+  voucher_number?: string | null
+  expense_number?: string | null
+  business_division?: string | null
+  customer_name?: string | null
+  supplier_name?: string | null
+  amount?: number | null
+}
+
+interface ExpenseVehicleOwnerRelation {
+  full_name?: string | null
+  mobile?: string | null
+  address?: string | null
+  account_holder_name?: string | null
+  bank_account_name?: string | null
+  account_number?: string | null
+  bank_account_number?: string | null
+  bank_name?: string | null
+  bank_branch?: string | null
+}
+
+interface ExpenseVehicleRelation {
+  vehicle_name?: string | null
+  registration_number?: string | null
+  owner?: ExpenseVehicleOwnerRelation | null
+}
+
 export default function ExpenseVoucherPreviewPage({ params }: PageProps) {
   const { id } = use(params)
-  const [expense, setExpense] = useState<any>(null)
-  const [companySettings, setCompanySettings] = useState<any>(null)
+  const [expense, setExpense] = useState<ExpensePreviewRecord | null>(null)
   const [loading, setLoading] = useState(true)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [pdfBlobUrl, setPdfBlobUrl] = useState<string | null>(null)
+  const pdfFrameRef = useRef<HTMLIFrameElement | null>(null)
+
+  const handlePrint = () => {
+    if (pdfFrameRef.current?.contentWindow) {
+      try {
+        pdfFrameRef.current.contentWindow.focus()
+        pdfFrameRef.current.contentWindow.print()
+        return
+      } catch {
+        // Fallback
+      }
+    }
+    if (pdfBlobUrl && typeof window !== 'undefined') {
+      const win = window.open(pdfBlobUrl, '_blank')
+      if (win) {
+        win.addEventListener('load', () => {
+          try {
+            win.print()
+          } catch {
+            // Browser PDF viewer print
+          }
+        })
+      }
+    }
+  }
 
   useEffect(() => {
     async function loadData() {
@@ -52,10 +108,9 @@ export default function ExpenseVoucherPreviewPage({ params }: PageProps) {
         // Fetch Company Settings
         const settings = await getCompanySettingsAction()
 
-        setExpense(exp)
-        setCompanySettings(settings)
+        setExpense(exp as ExpensePreviewRecord)
 
-        const vObj = exp.vehicle as any
+        const vObj = exp.vehicle as ExpenseVehicleRelation | null
 
         // Prepare Voucher PDF Data
         const voucherData: ExpenseVoucherData = {
@@ -89,10 +144,10 @@ export default function ExpenseVoucherPreviewPage({ params }: PageProps) {
           vehicle_reg_no: vObj?.registration_number ? String(vObj.registration_number) : undefined,
           rental_period: exp.rental_period ? String(exp.rental_period) : undefined,
           add_payments_breakdown: Array.isArray(exp.add_payments_breakdown)
-            ? (exp.add_payments_breakdown as any[])
+            ? (exp.add_payments_breakdown as ExpenseVoucherBreakdownItem[])
             : null,
           deduction_breakdown: Array.isArray(exp.deduction_breakdown)
-            ? (exp.deduction_breakdown as any[])
+            ? (exp.deduction_breakdown as ExpenseVoucherBreakdownItem[])
             : null,
           net_balance: exp.net_balance !== undefined && exp.net_balance !== null ? Number(exp.net_balance) : undefined,
           remark: exp.remark ? String(exp.remark) : undefined,
@@ -113,9 +168,13 @@ export default function ExpenseVoucherPreviewPage({ params }: PageProps) {
         const pdfBlob = new Blob([rawBlob], { type: 'application/pdf' })
         const blobUrl = URL.createObjectURL(pdfBlob)
         setPdfBlobUrl(blobUrl)
-      } catch (err: any) {
+      } catch (err: unknown) {
         console.error('EXPENSE VOUCHER PREVIEW EXCEPTION', err)
-        setErrorMsg(err.message || 'An unexpected error occurred while rendering expense voucher PDF.')
+        setErrorMsg(
+          err instanceof Error
+            ? err.message
+            : 'An unexpected error occurred while rendering expense voucher PDF.'
+        )
       } finally {
         setLoading(false)
       }
@@ -204,13 +263,24 @@ export default function ExpenseVoucherPreviewPage({ params }: PageProps) {
             <p className="text-xs text-slate-500">Official company letterhead preview.</p>
           </div>
         </div>
-        <button
-          onClick={handleDownload}
-          className="px-4 py-2 bg-amber-400 text-slate-950 font-bold rounded-xl text-xs hover:bg-amber-300 transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
-        >
-          <Download size={15} />
-          <span>Download Voucher PDF</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handlePrint}
+            disabled={!pdfBlobUrl}
+            className="px-3.5 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-100 font-bold rounded-xl text-xs hover:bg-slate-50 dark:hover:bg-slate-700 transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            <Printer size={14} />
+            <span>Print</span>
+          </button>
+          <button
+            onClick={handleDownload}
+            className="px-4 py-2 bg-amber-400 text-slate-950 font-bold rounded-xl text-xs hover:bg-amber-300 transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
+          >
+            <Download size={15} />
+            <span>Download Voucher PDF</span>
+          </button>
+        </div>
       </div>
 
       {/* Visible Data Summary Test Block */}
@@ -229,7 +299,7 @@ export default function ExpenseVoucherPreviewPage({ params }: PageProps) {
       {/* PDF Viewer Container */}
       <div className="bg-slate-800 p-2 rounded-2xl border border-slate-700 shadow-xl overflow-hidden min-h-[700px]">
         {pdfBlobUrl ? (
-          <iframe src={pdfBlobUrl} className="w-full h-[750px] rounded-xl bg-white" title="Expense Voucher PDF Viewer" />
+          <iframe ref={pdfFrameRef} src={pdfBlobUrl} className="w-full h-[750px] rounded-xl bg-white border-0" title="Expense Voucher PDF Viewer" />
         ) : (
           <div className="p-12 text-center text-white text-xs">Failed to render PDF preview blob.</div>
         )}

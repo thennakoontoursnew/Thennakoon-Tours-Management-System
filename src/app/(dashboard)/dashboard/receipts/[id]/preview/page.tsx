@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, use } from 'react'
+import { useState, useEffect, use, useRef } from 'react'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
 import { generateReceiptPDF } from '@/lib/documents/receipt-pdf'
@@ -10,7 +10,7 @@ import {
   buildPcloudPdfFilename,
 } from '@/lib/storage/pcloud-client-archive'
 import { updateReceiptTerms } from '../../receipt-actions'
-import { ArrowLeft, Download, Loader2, AlertTriangle, FileCheck, ExternalLink, Save } from 'lucide-react'
+import { ArrowLeft, Download, Loader2, AlertTriangle, FileCheck, Printer, Save } from 'lucide-react'
 import { toast } from '@/components/ui/app-toast'
 
 const DEFAULT_TERMS = `1. The Advance payment made is non-refundable, even if the vehicle is not collected.\n2. The full balance payment must be settled on the date of vehicle collection.`
@@ -41,6 +41,31 @@ export default function ReceiptPreviewPage({ params }: PageProps) {
   const [termsText, setTermsText] = useState<string>('')
   const [savingTerms, setSavingTerms] = useState(false)
   const [termsSaved, setTermsSaved] = useState(false)
+  const pdfFrameRef = useRef<HTMLIFrameElement | null>(null)
+
+  const handlePrint = () => {
+    if (pdfFrameRef.current?.contentWindow) {
+      try {
+        pdfFrameRef.current.contentWindow.focus()
+        pdfFrameRef.current.contentWindow.print()
+        return
+      } catch {
+        // Fallback to printing in a new tab
+      }
+    }
+    if (pdfBlobUrl && typeof window !== 'undefined') {
+      const win = window.open(pdfBlobUrl, '_blank')
+      if (win) {
+        win.addEventListener('load', () => {
+          try {
+            win.print()
+          } catch {
+            // Browser built-in PDF viewer handles manual print
+          }
+        })
+      }
+    }
+  }
 
   useEffect(() => {
     async function loadData() {
@@ -319,17 +344,15 @@ export default function ReceiptPreviewPage({ params }: PageProps) {
           </div>
         </div>
         <div className="flex items-center gap-2">
-          {pdfBlobUrl && (
-            <a
-              href={pdfBlobUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="px-3 py-2 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 font-bold rounded-xl text-xs hover:bg-slate-100 dark:hover:bg-slate-800 transition-all flex items-center gap-1.5 shadow-xs"
-            >
-              <ExternalLink size={14} />
-              <span>Open in New Tab</span>
-            </a>
-          )}
+          <button
+            type="button"
+            onClick={handlePrint}
+            disabled={!pdfBlobUrl}
+            className="px-3.5 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-100 font-bold rounded-xl text-xs hover:bg-slate-50 dark:hover:bg-slate-700 transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            <Printer size={14} />
+            <span>Print</span>
+          </button>
           <button
             onClick={handleDownload}
             className="px-4 py-2 bg-amber-400 text-slate-950 font-bold rounded-xl text-xs hover:bg-amber-300 transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
@@ -389,6 +412,7 @@ export default function ReceiptPreviewPage({ params }: PageProps) {
       <div className="bg-slate-800 p-2 rounded-2xl border border-slate-700 shadow-xl overflow-hidden min-h-[700px]">
         {pdfBlobUrl ? (
           <iframe
+            ref={pdfFrameRef}
             src={pdfBlobUrl}
             className="w-full h-[750px] rounded-xl bg-white border-0"
             title="Payment Receipt PDF Viewer"

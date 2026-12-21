@@ -79,6 +79,7 @@ export default async function DocumentTemplatesPage({ searchParams }: PageProps)
 
   const tabs = [
     { type: 'quotation', label: 'Quotation Template', icon: FileSpreadsheet },
+    { type: 'hiring_quotation', label: 'Hiring Quotation Template', icon: FileSpreadsheet },
     { type: 'invoice', label: 'Invoice Template', icon: Receipt },
     { type: 'receipt', label: 'Receipt Template', icon: CheckCircle2 },
     { type: 'user_agreement', label: 'User Agreement', icon: FileCheck },

@@ -8,7 +8,6 @@ import {
   A4_MARGINS,
 } from './pdf-engine'
 import { formatDateOrdinal } from '@/lib/utils/formatters'
-import { setPdfBrandGoldText } from './pdf-theme'
 import {
   COMMERCIAL_PDF_FONT_SIZES as PDF_FONT_SIZES,
   COMMERCIAL_PDF_LINE_HEIGHTS as PDF_LINE_HEIGHTS,
@@ -114,10 +113,10 @@ export async function generateReceiptPDF(receiptData: any, companySettings?: any
     const rightX = A4_MARGINS.right
 
     // 1. LEFT-ALIGNED HEADER STACK
-    // Main Document Title (Left-aligned, Bold Brand Gold #997711)
+    // Main Document Title (Clean dark slate matching W-D-8120 style)
     doc.setFont(PDF_FONT_FAMILY, 'bold')
     doc.setFontSize(PDF_FONT_SIZES.docTitle)
-    setPdfBrandGoldText(doc) // Brand Gold #997711
+    doc.setTextColor(15, 23, 42)
     doc.text('CASH RECEIPT', leftX, currentY)
 
     // Right-aligned Primary Reference Number
@@ -143,11 +142,14 @@ export async function generateReceiptPDF(receiptData: any, companySettings?: any
 
     currentY += 7.0
 
-    // 2. Customer, Payment & Vehicle Key-Value Grid Box
+    doc.setDrawColor(15, 23, 42)
+    doc.setLineWidth(0.35)
+    doc.line(leftX, currentY - 3.5, rightX, currentY - 3.5)
+
+    // 2. Customer, Payment & Vehicle Key-Value Grid Box (Clean Transparent Sharp-Bordered Box)
     const gridCardHeight = 44
-    doc.setFillColor(248, 250, 252) // Slate-50 background
-    doc.setDrawColor(226, 232, 240) // Light border
-    doc.roundedRect(A4_MARGINS.left, currentY, A4_MARGINS.width, gridCardHeight, 2.5, 2.5, 'FD')
+    doc.rect(A4_MARGINS.left, currentY, A4_MARGINS.width, gridCardHeight, 'S')
+    doc.line(A4_MARGINS.left + 90, currentY, A4_MARGINS.left + 90, currentY + gridCardHeight)
 
     const gridLeftX = A4_MARGINS.left + 4
     const gridRightX = A4_MARGINS.left + 95
@@ -173,12 +175,12 @@ export async function generateReceiptPDF(receiptData: any, companySettings?: any
     // Left Column Key-Values
     rowLeftY = drawAlignedKeyValueRow(doc, 'Received From', custName, gridLeftX, rowLeftY, { labelWidth: 32, fontSize: PDF_FONT_SIZES.smallLabel, isBoldLabel: true, maxWidth: 58 })
     rowLeftY = drawAlignedKeyValueRow(doc, 'Amount', formattedAmountStr, gridLeftX, rowLeftY, { labelWidth: 32, fontSize: PDF_FONT_SIZES.smallLabel, isBoldValue: true, maxWidth: 58 })
-    rowLeftY = drawAlignedKeyValueRow(doc, 'Reason for Payment', reasonForPayment, gridLeftX, rowLeftY, { labelWidth: 32, fontSize: PDF_FONT_SIZES.smallLabel, maxWidth: 58 })
+    drawAlignedKeyValueRow(doc, 'Reason for Payment', reasonForPayment, gridLeftX, rowLeftY, { labelWidth: 32, fontSize: PDF_FONT_SIZES.smallLabel, maxWidth: 58 })
 
     // Right Column Key-Values
     rowRightY = drawAlignedKeyValueRow(doc, 'Vehicle Number', vehicleReg, gridRightX, rowRightY, { labelWidth: 32, fontSize: PDF_FONT_SIZES.smallLabel, isBoldValue: true, maxWidth: 58 })
     rowRightY = drawAlignedKeyValueRow(doc, 'Vehicle Model', vehicleModel, gridRightX, rowRightY, { labelWidth: 32, fontSize: PDF_FONT_SIZES.smallLabel, maxWidth: 58 })
-    rowRightY = drawAlignedKeyValueRow(doc, 'Vehicle User’s Name', vehicleUserName, gridRightX, rowRightY, { labelWidth: 32, fontSize: PDF_FONT_SIZES.smallLabel, maxWidth: 58 })
+    drawAlignedKeyValueRow(doc, 'Vehicle User’s Name', vehicleUserName, gridRightX, rowRightY, { labelWidth: 32, fontSize: PDF_FONT_SIZES.smallLabel, maxWidth: 58 })
 
     // Payment Method Checkboxes Row
     const checkY = currentY + 36.5
@@ -261,12 +263,22 @@ export async function generateReceiptPDF(receiptData: any, companySettings?: any
       startY: currentY,
       head: tableHead,
       body: tableRows,
+      theme: 'grid',
       margin: { left: A4_MARGINS.left, right: 210 - A4_MARGINS.right },
-      styles: { font: PDF_FONT_FAMILY, fontSize: PDF_FONT_SIZES.tableBody, cellPadding: 2.8, textColor: [34, 34, 34], valign: 'middle' },
+      styles: {
+        font: PDF_FONT_FAMILY,
+        fontSize: PDF_FONT_SIZES.tableBody,
+        cellPadding: 2.8,
+        fillColor: false as const,
+        textColor: [15, 23, 42],
+        lineColor: [15, 23, 42],
+        lineWidth: 0.35,
+        valign: 'middle',
+      },
       headStyles: {
         font: PDF_FONT_FAMILY,
-        fillColor: [23, 23, 26],
-        textColor: [255, 255, 255],
+        fillColor: false as const,
+        textColor: [15, 23, 42],
         fontStyle: 'bold',
         fontSize: PDF_FONT_SIZES.tableHeader,
         halign: 'center',
@@ -278,27 +290,26 @@ export async function generateReceiptPDF(receiptData: any, companySettings?: any
         2: { halign: 'center', valign: 'middle', fontStyle: 'bold' },
         3: { halign: 'center', valign: 'middle' },
       },
-      alternateRowStyles: { fillColor: [248, 250, 252] },
     })
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     currentY = (doc as any).lastAutoTable.finalY + 5
 
-    // 4. Amount Received Highlight Box
+    // 4. Amount Received Transparent Bordered Box
     const highlightBoxHeight = 18
-    doc.setFillColor(248, 250, 252)
-    doc.setDrawColor(226, 232, 240)
-    doc.roundedRect(A4_MARGINS.left, currentY, A4_MARGINS.width, highlightBoxHeight, 2, 2, 'FD')
+    doc.setDrawColor(15, 23, 42)
+    doc.setLineWidth(0.35)
+    doc.rect(A4_MARGINS.left, currentY, A4_MARGINS.width, highlightBoxHeight, 'S')
 
     doc.setFont(PDF_FONT_FAMILY, 'bold')
     doc.setFontSize(PDF_FONT_SIZES.sectionHeading)
-    setPdfBrandGoldText(doc) // Brand Gold #997711
+    doc.setTextColor(15, 23, 42)
     doc.text('AMOUNT RECEIVED IN WORDS', A4_MARGINS.left + 4, currentY + 6.5)
 
     const wordsText = numberToWords(amtPaid, cur)
     doc.setFont(PDF_FONT_FAMILY, 'italic')
     doc.setFontSize(PDF_FONT_SIZES.smallLabel)
-    doc.setTextColor(100, 116, 139)
+    doc.setTextColor(71, 85, 105)
     doc.text(wordsText, A4_MARGINS.left + 4, currentY + 12.5)
 
     doc.setFont(PDF_FONT_FAMILY, 'bold')
@@ -311,7 +322,7 @@ export async function generateReceiptPDF(receiptData: any, companySettings?: any
     // 5. Terms & Conditions Section
     doc.setFont(PDF_FONT_FAMILY, 'bold')
     doc.setFontSize(PDF_FONT_SIZES.sectionHeading)
-    setPdfBrandGoldText(doc) // Brand Gold #997711
+    doc.setTextColor(15, 23, 42)
     doc.text('Terms & Conditions', A4_MARGINS.left, currentY)
     currentY += 4.5
 
@@ -387,27 +398,28 @@ export async function generateReceiptPDF(receiptData: any, companySettings?: any
     doc.setTextColor(71, 85, 105)
     doc.text('(Customer / Hirer Signature)', sigRightX, sigY + 8)
 
-    // 7. Bank Details Box (Bottom Left)
+    // 7. Bank Details Box (Bottom Left — Transparent Sharp Bordered Box)
     const bankBoxY = sigY + 17
     const bankBoxWidth = 85
-    const bankBoxHeight = 22
+    const bankHeaderH = 5.6
+    const bankBodyH = 17.4
 
-    doc.setFillColor(248, 250, 252)
-    doc.setDrawColor(226, 232, 240)
-    doc.roundedRect(A4_MARGINS.left, bankBoxY, bankBoxWidth, bankBoxHeight, 2, 2, 'FD')
+    doc.setDrawColor(15, 23, 42)
+    doc.setLineWidth(0.35)
+    doc.rect(A4_MARGINS.left, bankBoxY, bankBoxWidth, bankHeaderH, 'S')
+    doc.rect(A4_MARGINS.left, bankBoxY + bankHeaderH, bankBoxWidth, bankBodyH, 'S')
 
     const bankAccName = companySettings?.bank_account_name || COMPANY_CONFIG.bank.accountName
     const bankAccNum = companySettings?.bank_account_number || COMPANY_CONFIG.bank.accountNumber
     const bankName = companySettings?.bank_name || COMPANY_CONFIG.bank.bankName
     const bankSwift = companySettings?.bank_swift_code || COMPANY_CONFIG.bank.swiftCode
 
-    let bY = bankBoxY + 4.5
     doc.setFont(PDF_FONT_FAMILY, 'bold')
     doc.setFontSize(PDF_FONT_SIZES.smallLabel)
-    setPdfBrandGoldText(doc) // Brand Gold #997711
-    doc.text('BANK DETAILS', A4_MARGINS.left + 4, bY)
+    doc.setTextColor(15, 23, 42)
+    doc.text('BANK DETAILS', A4_MARGINS.left + 3.5, bankBoxY + 4.0)
 
-    bY += 4.2
+    let bY = bankBoxY + bankHeaderH + 4.2
     doc.setFont(PDF_FONT_FAMILY, 'normal')
     doc.setFontSize(PDF_FONT_SIZES.footer)
     doc.setTextColor(15, 23, 42)

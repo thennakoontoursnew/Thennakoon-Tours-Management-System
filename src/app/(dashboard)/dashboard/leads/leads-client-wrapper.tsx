@@ -8,10 +8,30 @@ import { NewLeadModal } from '@/components/crm/new-lead-modal'
 import { normalizePhone } from '@/lib/crm/crm-service'
 import { apiRequestJson } from '@/lib/api/client-fetch'
 import { toast } from '@/components/ui/app-toast'
-import type { BusinessDivision, DivisionAccess } from '@/lib/divisions/division-config'
+import {
+  DIVISION_META,
+  normalizeBusinessDivision,
+  type BusinessDivision,
+  type DivisionAccess,
+} from '@/lib/divisions/division-config'
+
+interface LeadItem {
+  id: string
+  lead_number?: string | null
+  business_division?: string | null
+  prospect_name?: string | null
+  customer_id?: string | null
+  mobile?: string | null
+  whatsapp?: string | null
+  source?: string | null
+  source_detail?: string | null
+  interested_vehicle_name?: string | null
+  priority?: string | null
+  status: string
+}
 
 interface LeadsClientWrapperProps {
-  leads: any[]
+  leads: LeadItem[]
   activeDivision?: BusinessDivision
   divisionAccess?: DivisionAccess
 }
@@ -104,11 +124,20 @@ export function LeadsClientWrapper({
                 {leads.map((l) => {
                   const phoneNorm = normalizePhone(l.whatsapp || l.mobile)
                   const waUrl = phoneNorm.e164 ? `https://wa.me/${phoneNorm.e164.replace('+', '')}` : null
+                  const leadDiv = normalizeBusinessDivision(l.business_division)
+                  const divMeta = DIVISION_META[leadDiv]
 
                   return (
                     <tr key={l.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-850/50 transition-colors">
                       <td className="py-3.5 px-4 font-mono font-bold text-amber-600 dark:text-amber-400 whitespace-nowrap">
-                        {l.lead_number}
+                        <div className="flex flex-col items-start gap-1">
+                          <span>{l.lead_number}</span>
+                          <span
+                            className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider border ${divMeta.badgeClasses}`}
+                          >
+                            {divMeta.shortLabel}
+                          </span>
+                        </div>
                       </td>
                       <td className="py-3.5 px-4 font-bold text-slate-900 dark:text-white">
                         <div className="flex items-center gap-1.5 flex-wrap">
@@ -236,6 +265,7 @@ export function LeadsClientWrapper({
       </div>
 
       <NewLeadModal
+        key={`${isModalOpen ? 'open' : 'closed'}-${activeDivision}`}
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         activeDivision={activeDivision}

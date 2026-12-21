@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import Link from 'next/link'
 import {
   ArrowLeft,
@@ -9,17 +9,11 @@ import {
   Loader2,
   AlertCircle,
   Printer,
-  FileText,
-  Eye,
 } from 'lucide-react'
 import {
   fetchFullQuotationForPdf,
   type FullQuotationBundle,
 } from '@/lib/documents/client-document-actions'
-import { normalizeCommercialDocument } from '@/lib/documents/commercial-letterhead-utils'
-import { CommercialDocumentSheet } from '@/components/documents/commercial-document-sheet'
-import { HiringQuotationSheet } from '@/components/documents/hiring-quotation-sheet'
-import { isHiringQuotationDocument } from '@/lib/divisions/hiring-quotation-defaults'
 import { generateQuotationPDF } from '@/lib/documents/quotation-pdf'
 import {
   archiveBlobToPcloudInBackground,
@@ -42,10 +36,10 @@ export function QuotationPreviewClient({ quotationId }: { quotationId: string })
   const [bundle, setBundle] = useState<FullQuotationBundle | null>(null)
   const [loading, setLoading] = useState(true)
   const [pdfUrl, setPdfUrl] = useState<string | null>(null)
-  const [viewMode, setViewMode] = useState<'document' | 'pdf'>('document')
   const [renderError, setRenderError] = useState<string | null>(null)
   const [sharing, setSharing] = useState(false)
   const [downloading, setDownloading] = useState(false)
+  const pdfFrameRef = useRef<HTMLIFrameElement | null>(null)
 
   useEffect(() => {
     let active = true
@@ -188,10 +182,27 @@ export function QuotationPreviewClient({ quotationId }: { quotationId: string })
   }
 
   const handlePrint = () => {
-    if (viewMode !== 'document') {
-      setViewMode('document')
-      setTimeout(() => window.print(), 100)
-      return
+    if (pdfFrameRef.current?.contentWindow) {
+      try {
+        pdfFrameRef.current.contentWindow.focus()
+        pdfFrameRef.current.contentWindow.print()
+        return
+      } catch {
+        // Fallback to printing in a dedicated tab
+      }
+    }
+    if (pdfUrl && typeof window !== 'undefined') {
+      const win = window.open(pdfUrl, '_blank')
+      if (win) {
+        win.addEventListener('load', () => {
+          try {
+            win.print()
+          } catch {
+            // Browser built-in PDF viewer handles manual print
+          }
+        })
+        return
+      }
     }
     window.print()
   }
@@ -223,43 +234,9 @@ export function QuotationPreviewClient({ quotationId }: { quotationId: string })
   }
 
   const quotation = bundle.quotation
-  const isHiringTemplate = isHiringQuotationDocument({
-    businessDivision:
-      typeof quotation.business_division === 'string' ? quotation.business_division : null,
-    quotationNumber: quotation.quotation_number,
-    configuredHiringPrefix:
-      typeof bundle.companySettings?.hiring_quotation_prefix === 'string'
-        ? bundle.companySettings.hiring_quotation_prefix
-        : null,
-  })
-  const normalizedDoc = isHiringTemplate
-    ? null
-    : normalizeCommercialDocument({
-        kind: 'quotation',
-        record: quotation,
-        companySettings: bundle.companySettings,
-      })
 
   return (
     <div className="space-y-5 max-w-5xl mx-auto pb-12">
-      <style jsx global>{`
-        @media print {
-          @page {
-            size: A4 portrait;
-            margin: 0;
-          }
-          html,
-          body {
-            background: #ffffff !important;
-            color: #0f172a !important;
-            -webkit-print-color-adjust: exact !important;
-            print-color-adjust: exact !important;
-            margin: 0 !important;
-            padding: 0 !important;
-          }
-        }
-      `}</style>
-
       {/* Page Action Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 no-print app-shell-ui">
         <div className="flex items-center gap-3">
@@ -274,39 +251,12 @@ export function QuotationPreviewClient({ quotationId }: { quotationId: string })
               Official Quotation ({quotation.quotation_number})
             </h1>
             <p className="text-xs text-slate-500">
-              Unified Thennakoon Tours A4 letterhead preview, print &amp; PDF export.
+              Official Thennakoon Tours A4 PDF preview, print &amp; WhatsApp export.
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-0.5">
-            <button
-              type="button"
-              onClick={() => setViewMode('document')}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-colors ${
-                viewMode === 'document'
-                  ? 'bg-slate-900 text-white dark:bg-amber-400 dark:text-slate-950'
-                  : 'text-slate-600 dark:text-slate-300'
-              }`}
-            >
-              <Eye size={13} />
-              <span>Letterhead View</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('pdf')}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-colors ${
-                viewMode === 'pdf'
-                  ? 'bg-slate-900 text-white dark:bg-amber-400 dark:text-slate-950'
-                  : 'text-slate-600 dark:text-slate-300'
-              }`}
-            >
-              <FileText size={13} />
-              <span>PDF Embed</span>
-            </button>
-          </div>
-
           <button
             type="button"
             onClick={handlePrint}
@@ -347,31 +297,19 @@ export function QuotationPreviewClient({ quotationId }: { quotationId: string })
         </span>
       </div>
 
-      {/* Soft Slate Document Container */}
-      {viewMode === 'document' ? (
-        <div className="rounded-2xl bg-slate-200/70 dark:bg-slate-900/75 border border-slate-300/80 dark:border-slate-800 p-3 sm:p-6 md:p-8 print:bg-white print:border-0 print:p-0 print:rounded-none">
-          {isHiringTemplate || !normalizedDoc ? (
-            <HiringQuotationSheet
-              quotation={quotation}
-              companySettings={bundle.companySettings}
-            />
-          ) : (
-            <CommercialDocumentSheet document={normalizedDoc} />
-          )}
-        </div>
-      ) : (
-        <div className="bg-slate-800 p-2 rounded-2xl border border-slate-700 shadow-xl overflow-hidden min-h-[700px] no-print app-shell-ui">
-          {pdfUrl ? (
-            <iframe
-              src={pdfUrl}
-              className="w-full h-[780px] rounded-xl bg-white"
-              title="Quotation PDF"
-            />
-          ) : (
-            <div className="p-12 text-center text-white text-xs">Failed to render PDF blob.</div>
-          )}
-        </div>
-      )}
+      {/* Single Clean Embedded A4 PDF Viewer */}
+      <div className="bg-slate-800 p-2 rounded-2xl border border-slate-700 shadow-xl overflow-hidden min-h-[700px]">
+        {pdfUrl ? (
+          <iframe
+            ref={pdfFrameRef}
+            src={pdfUrl}
+            className="w-full h-[780px] rounded-xl bg-white border-0"
+            title="Quotation PDF"
+          />
+        ) : (
+          <div className="p-12 text-center text-white text-xs">Failed to render PDF blob.</div>
+        )}
+      </div>
     </div>
   )
 }

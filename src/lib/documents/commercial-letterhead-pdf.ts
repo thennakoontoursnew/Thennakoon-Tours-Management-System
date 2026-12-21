@@ -8,7 +8,7 @@ import {
   loadPdfImageAsset,
   A4_MARGINS,
 } from './pdf-engine'
-import { PDF_COLORS, setPdfBrandGoldText, setPdfDarkFill, setPdfDarkText } from './pdf-theme'
+import { setPdfDarkText } from './pdf-theme'
 import {
   COMMERCIAL_PDF_FONT_SIZES as PDF_FONT_SIZES,
   COMMERCIAL_PDF_LINE_HEIGHTS as PDF_LINE_HEIGHTS,
@@ -85,30 +85,28 @@ function measureMetadataColumnHeight(
 }
 
 function getStatusPillColors(status?: string | null): {
-  fill: [number, number, number]
   border: [number, number, number]
   text: [number, number, number]
 } | null {
   const st = (status || '').toLowerCase()
   if (st === 'paid' || st === 'accepted') {
-    return { fill: [236, 253, 245], border: [167, 243, 208], text: [4, 120, 87] }
+    return { border: [4, 120, 87], text: [4, 120, 87] }
   }
   if (st === 'partially_paid' || st === 'sent') {
-    return { fill: [255, 251, 235], border: [253, 230, 138], text: [180, 83, 9] }
+    return { border: [180, 83, 9], text: [180, 83, 9] }
   }
   if (st === 'issued') {
-    return { fill: [239, 246, 255], border: [191, 219, 254], text: [29, 78, 216] }
+    return { border: [29, 78, 216], text: [29, 78, 216] }
   }
   if (st === 'overdue' || st === 'rejected' || st === 'cancelled') {
-    return { fill: [255, 241, 242], border: [254, 205, 211], text: [190, 18, 60] }
+    return { border: [190, 18, 60], text: [190, 18, 60] }
   }
   return null
 }
 
 /**
  * Generates an official A4 commercial PDF (Quotation or Commercial Invoice) using the unified
- * Thennakoon Tours letterhead banner, rounded title card, 2-column metadata box, dark table header,
- * financial summary, Payment & Bank Details, Special Notes, Terms, and Prepared By + Company Seal.
+ * clean transparent sharp-bordered A4 style over the Thennakoon Tours letterhead.
  */
 export async function generateUnifiedCommercialPDF(
   normalized: NormalizedCommercialDocument,
@@ -139,23 +137,17 @@ export async function generateUnifiedCommercialPDF(
     }
   }
 
-  // 1. Unified Rounded Title Banner Bar (matching Official Quotation / image_f73e4c)
-  const titleCardHeight = 12
-  doc.setFillColor(248, 250, 252) // Slate-50
-  doc.setDrawColor(226, 232, 240) // Slate-200 border
-  doc.setLineWidth(0.3)
-  doc.roundedRect(A4_MARGINS.left, currentY, A4_MARGINS.width, titleCardHeight, 2, 2, 'FD')
-
+  // 1. Clean Transparent Split Header (Title left | Reference & bordered status right)
   doc.setFont(PDF_FONT_FAMILY, 'bold')
-  doc.setFontSize(PDF_FONT_SIZES.docTitle)
-  setPdfBrandGoldText(doc)
-  doc.text(normalized.bannerTitle, A4_MARGINS.left + 5, currentY + 7.8)
+  doc.setFontSize(15)
+  doc.setTextColor(15, 23, 42)
+  doc.text(normalized.bannerTitle, A4_MARGINS.left, currentY + 4.5)
 
   const refText = `${normalized.refLabel}: ${normalized.refDisplay}`
   doc.setFont(PDF_FONT_FAMILY, 'bold')
-  doc.setFontSize(PDF_FONT_SIZES.docRef)
+  doc.setFontSize(10.5)
   doc.setTextColor(15, 23, 42)
-  doc.text(refText, A4_MARGINS.right - 5, currentY + 7.8, { align: 'right' })
+  doc.text(refText, A4_MARGINS.right, currentY + 4.5, { align: 'right' })
 
   if (normalized.kind === 'invoice' && normalized.statusLabel) {
     const colors = getStatusPillColors(normalized.status)
@@ -164,36 +156,39 @@ export async function generateUnifiedCommercialPDF(
       doc.setFontSize(7.5)
       const labelUpper = normalized.statusLabel.toUpperCase()
       const pillW = Math.max(14, doc.getTextWidth(labelUpper) + 5)
-      const pillX = A4_MARGINS.right - 5 - refW - pillW - 3.5
-      const pillY = currentY + 3.4
-      doc.setFillColor(colors.fill[0], colors.fill[1], colors.fill[2])
+      const pillX = A4_MARGINS.right - refW - pillW - 3.5
+      const pillY = currentY + 0.3
       doc.setDrawColor(colors.border[0], colors.border[1], colors.border[2])
-      doc.setLineWidth(0.25)
-      doc.roundedRect(pillX, pillY, pillW, 5.2, 1.5, 1.5, 'FD')
+      doc.setLineWidth(0.35)
+      doc.rect(pillX, pillY, pillW, 5.2, 'S')
       doc.setTextColor(colors.text[0], colors.text[1], colors.text[2])
       doc.text(labelUpper, pillX + pillW / 2, pillY + 3.6, { align: 'center' })
     }
   }
 
-  currentY += titleCardHeight + 4.5
+  currentY += 7.5
+  doc.setDrawColor(15, 23, 42)
+  doc.setLineWidth(0.35)
+  doc.line(A4_MARGINS.left, currentY, A4_MARGINS.right, currentY)
+  currentY += 3.5
 
-  // 2. Unified 2-Column Rounded Metadata Box
-  const leftLabelX = A4_MARGINS.left + 5
-  const rightLabelX = A4_MARGINS.left + 93
+  // 2. Crisp Transparent 2-Column Metadata Grid Box
+  const leftLabelX = A4_MARGINS.left + 4
+  const rightLabelX = A4_MARGINS.left + 92
   const leftLabelW = 26
   const rightLabelW = 25
-  const leftValMaxW = 58
+  const leftValMaxW = 56
   const rightValMaxW = 57
   const rowLineH = 4.0
 
   const leftContentH = measureMetadataColumnHeight(doc, normalized.leftRows, leftLabelW, leftValMaxW, rowLineH)
   const rightContentH = measureMetadataColumnHeight(doc, normalized.rightRows, rightLabelW, rightValMaxW, rowLineH)
-  const cardHeight = Math.max(25, Math.max(leftContentH, rightContentH) + 8.5)
+  const cardHeight = Math.max(24, Math.max(leftContentH, rightContentH) + 7.5)
 
-  doc.setFillColor(248, 250, 252)
-  doc.setDrawColor(226, 232, 240)
-  doc.setLineWidth(0.3)
-  doc.roundedRect(A4_MARGINS.left, currentY, A4_MARGINS.width, cardHeight, 3, 3, 'FD')
+  doc.setDrawColor(15, 23, 42)
+  doc.setLineWidth(0.35)
+  doc.rect(A4_MARGINS.left, currentY, A4_MARGINS.width, cardHeight, 'S')
+  doc.line(A4_MARGINS.left + 88, currentY, A4_MARGINS.left + 88, currentY + cardHeight)
 
   let leftY = currentY + 5.6
   let rightY = currentY + 5.6
@@ -246,6 +241,7 @@ export async function generateUnifiedCommercialPDF(
     startY: currentY,
     head: tableHead,
     body: tableRows,
+    theme: 'grid',
     margin: {
       left: A4_MARGINS.left,
       right: 210 - A4_MARGINS.right,
@@ -256,15 +252,16 @@ export async function generateUnifiedCommercialPDF(
       font: PDF_FONT_FAMILY,
       fontSize: PDF_FONT_SIZES.tableBody,
       cellPadding: 2.3,
-      textColor: [34, 34, 34],
+      fillColor: false as const,
+      textColor: [15, 23, 42],
       valign: 'middle',
-      lineColor: [226, 232, 240],
-      lineWidth: 0.15,
+      lineColor: [15, 23, 42],
+      lineWidth: 0.35,
     },
     headStyles: {
       font: PDF_FONT_FAMILY,
-      fillColor: [23, 23, 26],
-      textColor: [255, 255, 255],
+      fillColor: false as const,
+      textColor: [15, 23, 42],
       fontStyle: 'bold',
       fontSize: PDF_FONT_SIZES.tableHeader,
       valign: 'middle',
@@ -276,7 +273,6 @@ export async function generateUnifiedCommercialPDF(
       3: { cellWidth: 36, halign: 'right', valign: 'middle' },
       4: { cellWidth: 38, halign: 'right', valign: 'middle' },
     },
-    alternateRowStyles: { fillColor: [248, 250, 252] },
     willDrawPage: (data) => {
       if (base64Letterhead && data.pageNumber > 1) {
         drawLetterheadOnPage(doc, base64Letterhead)
@@ -314,18 +310,22 @@ export async function generateUnifiedCommercialPDF(
     currentY += 4.3
   }
 
-  doc.setDrawColor(203, 213, 225)
-  doc.setLineWidth(0.25)
+  doc.setDrawColor(15, 23, 42)
+  doc.setLineWidth(0.35)
   doc.line(totalsX, currentY, A4_MARGINS.right, currentY)
-  currentY += 4.5
+  currentY += 3.8
 
   if (normalized.kind === 'quotation') {
+    const barH = 7.4
+    doc.setDrawColor(15, 23, 42)
+    doc.setLineWidth(0.4)
+    doc.rect(totalsX - 2, currentY - 1.8, totalsWidth + 2, barH, 'S')
     doc.setFont(PDF_FONT_FAMILY, 'bold')
-    doc.setFontSize(PDF_FONT_SIZES.docTitle)
-    setPdfBrandGoldText(doc)
-    doc.text(`${normalized.grandTotalLabel}:`, totalsX, currentY)
-    doc.text(normalized.grandTotalFormatted, A4_MARGINS.right, currentY, { align: 'right' })
-    currentY += 6.5
+    doc.setFontSize(10.5)
+    doc.setTextColor(15, 23, 42)
+    doc.text(`${normalized.grandTotalLabel}:`, totalsX + 1.5, currentY + 3.1)
+    doc.text(normalized.grandTotalFormatted, A4_MARGINS.right - 2, currentY + 3.1, { align: 'right' })
+    currentY += barH + 2.5
   } else {
     doc.setFont(PDF_FONT_FAMILY, 'bold')
     doc.setFontSize(PDF_FONT_SIZES.body)
@@ -344,11 +344,12 @@ export async function generateUnifiedCommercialPDF(
     currentY += 4.2
 
     const barH = 7.8
-    setPdfDarkFill(doc)
-    doc.roundedRect(totalsX - 2, currentY - 2.2, totalsWidth + 2, barH, 1.5, 1.5, 'F')
+    doc.setDrawColor(15, 23, 42)
+    doc.setLineWidth(0.4)
+    doc.rect(totalsX - 2, currentY - 2.2, totalsWidth + 2, barH, 'S')
     doc.setFont(PDF_FONT_FAMILY, 'bold')
     doc.setFontSize(PDF_FONT_SIZES.sectionHeading)
-    setPdfBrandGoldText(doc)
+    doc.setTextColor(15, 23, 42)
     doc.text('BALANCE DUE', totalsX + 1.5, currentY + 3.0)
     doc.text(
       normalized.balanceDueFormatted || `${normalized.currency} 0.00`,
@@ -359,91 +360,94 @@ export async function generateUnifiedCommercialPDF(
     currentY += barH + 2.5
   }
 
-  // 5. Special Notes & Important Terms (Corporate Bordered Headings)
+  // 5. Special Notes & Important Terms (Clean Transparent Sharp-Bordered Boxes)
   if (normalized.specialNotes.trim()) {
     doc.setFont(PDF_FONT_FAMILY, 'normal')
     doc.setFontSize(PDF_FONT_SIZES.smallLabel)
-    const splitNotes = doc.splitTextToSize(normalized.specialNotes, A4_MARGINS.width) as string[]
-    const notesH = splitNotes.length * PDF_LINE_HEIGHTS.compact + 11
-    ensureSpace(notesH)
+    const splitNotes = doc.splitTextToSize(normalized.specialNotes, A4_MARGINS.width - 6) as string[]
+    const headerH = 5.8
+    const bodyH = Math.max(7, splitNotes.length * PDF_LINE_HEIGHTS.compact + 4)
+    ensureSpace(headerH + bodyH + 4)
 
-    doc.setDrawColor(PDF_COLORS.border.rgb[0], PDF_COLORS.border.rgb[1], PDF_COLORS.border.rgb[2])
-    doc.setLineWidth(0.3)
-    doc.rect(A4_MARGINS.left, currentY, A4_MARGINS.width, 5.6, 'S')
+    doc.setDrawColor(15, 23, 42)
+    doc.setLineWidth(0.35)
+    doc.rect(A4_MARGINS.left, currentY, A4_MARGINS.width, headerH, 'S')
+    doc.rect(A4_MARGINS.left, currentY + headerH, A4_MARGINS.width, bodyH, 'S')
 
     doc.setFont(PDF_FONT_FAMILY, 'bold')
     doc.setFontSize(PDF_FONT_SIZES.sectionHeading)
-    setPdfBrandGoldText(doc)
-    doc.text('SPECIAL NOTES', A4_MARGINS.left + 3, currentY + 4.0)
-    currentY += 9.0
+    doc.setTextColor(15, 23, 42)
+    doc.text('SPECIAL NOTES', A4_MARGINS.left + 3, currentY + 4.1)
 
     doc.setFont(PDF_FONT_FAMILY, 'normal')
     doc.setFontSize(PDF_FONT_SIZES.smallLabel)
-    doc.setTextColor(34, 34, 34)
-    doc.text(splitNotes, A4_MARGINS.left, currentY)
-    currentY += splitNotes.length * PDF_LINE_HEIGHTS.compact + 4.0
+    doc.setTextColor(15, 23, 42)
+    doc.text(splitNotes, A4_MARGINS.left + 3, currentY + headerH + 4.2)
+    currentY += headerH + bodyH + 3.5
   }
 
   if (normalized.importantTerms.trim()) {
     doc.setFont(PDF_FONT_FAMILY, 'normal')
     doc.setFontSize(PDF_FONT_SIZES.smallLabel)
-    const splitTerms = doc.splitTextToSize(normalized.importantTerms, A4_MARGINS.width) as string[]
-    const termsH = splitTerms.length * PDF_LINE_HEIGHTS.compact + 11
-    ensureSpace(termsH)
+    const splitTerms = doc.splitTextToSize(normalized.importantTerms, A4_MARGINS.width - 6) as string[]
+    const headerH = 5.8
+    const bodyH = Math.max(7, splitTerms.length * PDF_LINE_HEIGHTS.compact + 4)
+    ensureSpace(headerH + bodyH + 4)
 
-    doc.setDrawColor(PDF_COLORS.border.rgb[0], PDF_COLORS.border.rgb[1], PDF_COLORS.border.rgb[2])
-    doc.setLineWidth(0.3)
-    doc.rect(A4_MARGINS.left, currentY, A4_MARGINS.width, 5.6, 'S')
+    doc.setDrawColor(15, 23, 42)
+    doc.setLineWidth(0.35)
+    doc.rect(A4_MARGINS.left, currentY, A4_MARGINS.width, headerH, 'S')
+    doc.rect(A4_MARGINS.left, currentY + headerH, A4_MARGINS.width, bodyH, 'S')
 
     doc.setFont(PDF_FONT_FAMILY, 'bold')
     doc.setFontSize(PDF_FONT_SIZES.sectionHeading)
-    setPdfBrandGoldText(doc)
-    doc.text('IMPORTANT TERMS & CONDITIONS', A4_MARGINS.left + 3, currentY + 4.0)
-    currentY += 9.0
+    doc.setTextColor(15, 23, 42)
+    doc.text('IMPORTANT TERMS & CONDITIONS', A4_MARGINS.left + 3, currentY + 4.1)
 
     doc.setFont(PDF_FONT_FAMILY, 'normal')
     doc.setFontSize(PDF_FONT_SIZES.smallLabel)
-    doc.setTextColor(34, 34, 34)
-    doc.text(splitTerms, A4_MARGINS.left, currentY)
-    currentY += splitTerms.length * PDF_LINE_HEIGHTS.compact + 4.5
+    doc.setTextColor(15, 23, 42)
+    doc.text(splitTerms, A4_MARGINS.left + 3, currentY + headerH + 4.2)
+    currentY += headerH + bodyH + 4.0
   }
 
-  // 6. Payment & Bank Details (Left Box) + Prepared By & Company Seal (Right or Below)
+  // 6. Payment & Bank Details (Left Sharp Bordered Box) + Prepared By & Company Seal
   const bankBoxW = 92
-  const bankBoxH = 26
+  const bankHeaderH = 6.0
+  const bankBodyH = 21.0
+  const bankBoxH = bankHeaderH + bankBodyH
   const prepSignatureExtraH = prepSigDataUrl ? 14 : 0
   const bottomRowH = Math.max(bankBoxH, 18 + prepSignatureExtraH)
   ensureSpace(bottomRowH + 2)
 
   // Draw Payment & Bank Details Box on the Left
   const rowStartY = currentY
-  doc.setFillColor(248, 250, 252)
-  doc.setDrawColor(PDF_COLORS.border.rgb[0], PDF_COLORS.border.rgb[1], PDF_COLORS.border.rgb[2])
-  doc.setLineWidth(0.3)
-  doc.roundedRect(A4_MARGINS.left, rowStartY, bankBoxW, bankBoxH, 2, 2, 'FD')
+  doc.setDrawColor(15, 23, 42)
+  doc.setLineWidth(0.35)
+  doc.rect(A4_MARGINS.left, rowStartY, bankBoxW, bankHeaderH, 'S')
+  doc.rect(A4_MARGINS.left, rowStartY + bankHeaderH, bankBoxW, bankBodyH, 'S')
 
-  let bY = rowStartY + 5.0
   doc.setFont(PDF_FONT_FAMILY, 'bold')
   doc.setFontSize(PDF_FONT_SIZES.sectionHeading)
-  setPdfBrandGoldText(doc)
-  doc.text('PAYMENT & BANK DETAILS', A4_MARGINS.left + 4, bY)
+  doc.setTextColor(15, 23, 42)
+  doc.text('PAYMENT & BANK DETAILS', A4_MARGINS.left + 3.5, rowStartY + 4.2)
 
-  bY += 4.8
+  let bY = rowStartY + bankHeaderH + 4.6
   doc.setFont(PDF_FONT_FAMILY, 'normal')
   doc.setFontSize(PDF_FONT_SIZES.smallLabel)
-  doc.setTextColor(17, 17, 17)
-  doc.text(normalized.bankDetails.accountName, A4_MARGINS.left + 4, bY)
+  doc.setTextColor(15, 23, 42)
+  doc.text(normalized.bankDetails.accountName, A4_MARGINS.left + 3.5, bY)
 
   bY += 4.3
   doc.setFont(PDF_FONT_FAMILY, 'bold')
-  doc.text(`Account # ${normalized.bankDetails.accountNumber}`, A4_MARGINS.left + 4, bY)
+  doc.text(`Account # ${normalized.bankDetails.accountNumber}`, A4_MARGINS.left + 3.5, bY)
 
   bY += 4.3
   doc.setFont(PDF_FONT_FAMILY, 'normal')
-  doc.text(normalized.bankDetails.bankName, A4_MARGINS.left + 4, bY)
+  doc.text(normalized.bankDetails.bankName, A4_MARGINS.left + 3.5, bY)
 
   bY += 4.3
-  doc.text(`Swift Code : ${normalized.bankDetails.swiftCode}`, A4_MARGINS.left + 4, bY)
+  doc.text(`Swift Code : ${normalized.bankDetails.swiftCode}`, A4_MARGINS.left + 3.5, bY)
 
   // Draw PREPARED BY Block beside Bank Details (Right Column) + Company Seal
   const prepX = A4_MARGINS.left + bankBoxW + 10

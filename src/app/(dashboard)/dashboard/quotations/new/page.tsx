@@ -22,7 +22,7 @@ export default async function NewQuotationPage({ searchParams }: PageProps) {
     getServerDivisionContext(supabase, { userId: user?.id, allowOverall: false }),
   ])
 
-  let initialLead: any = null
+  let initialLead: Record<string, unknown> | null = null
   let preselectedCustomerId = params.customer_id || ''
 
   const resolvedLeadId = params.lead_id || params.leadId
@@ -44,7 +44,7 @@ export default async function NewQuotationPage({ searchParams }: PageProps) {
     }
   }
 
-  const [{ data: customers }, { data: vehicles }, res, blockingIntervals, { data: companySettings }] = await Promise.all([
+  const [{ data: customers }, { data: vehicles }, res, hiringRes, blockingIntervals, { data: companySettings }] = await Promise.all([
     supabase
       .from('customers')
       .select('id, customer_code, full_name, mobile, whatsapp, nic, passport_number, company_name, email, address_line_1, address')
@@ -58,10 +58,12 @@ export default async function NewQuotationPage({ searchParams }: PageProps) {
       .eq('is_archived', false)
       .order('vehicle_name'),
     getDocumentTemplateByType('quotation'),
+    getDocumentTemplateByType('hiring_quotation'),
     fetchBlockingIntervalsFromDb(supabase),
     supabase.from('company_settings').select('*').limit(1).maybeSingle(),
   ])
   const template = res.template
+  const hiringTemplate = hiringRes.template
 
   return (
     <div className="max-w-5xl mx-auto">
@@ -71,6 +73,7 @@ export default async function NewQuotationPage({ searchParams }: PageProps) {
         initialBlockingIntervals={blockingIntervals}
         companySettings={companySettings || undefined}
         template={template}
+        hiringTemplate={hiringTemplate}
         userProfile={userProfile}
         initialCustomerId={preselectedCustomerId}
         initialLead={initialLead}

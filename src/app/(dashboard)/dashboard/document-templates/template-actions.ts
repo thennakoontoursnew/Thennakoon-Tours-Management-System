@@ -6,6 +6,10 @@ import { documentTemplateSchema } from '@/lib/validations/templates'
 import { normalizeNewlines } from '@/lib/utils/formatters'
 import { isPrimarySystemOwner } from '@/lib/auth/owner-guard'
 import {
+  DEFAULT_HIRING_BANK_DETAILS,
+  DEFAULT_HIRING_QUOTATION_TERMS,
+} from '@/lib/divisions/hiring-quotation-defaults'
+import {
   DEFAULT_OWNER_AGREEMENT_TEMPLATE_BODY,
   DEFAULT_USER_AGREEMENT_TEMPLATE_BODY,
 } from '@/lib/agreements/template-renderer'
@@ -144,8 +148,32 @@ const DEFAULT_OWNER_EXTENSION_LETTER_TEMPLATE = {
   is_active: true,
 }
 
-const DEFAULT_TEMPLATE_MAP: Record<string, any> = {
+const DEFAULT_HIRING_QUOTATION_TEMPLATE = {
+  document_type: 'hiring_quotation' as const,
+  display_name: 'Hiring (With Driver) Quotation Template',
+  quotation_prefix: 'W/D',
+  default_payment_terms: 'ON DELIVERY',
+  hiring_whatsapp_number: DEFAULT_HIRING_BANK_DETAILS.whatsappNumber,
+  special_notes: DEFAULT_HIRING_QUOTATION_TERMS.join('\n'),
+  important_message:
+    'Please find the Nations Trust Bank (Nugegoda) account details below. Kindly WhatsApp your payment slip with the quotation number as reference.',
+  bank_account_name: DEFAULT_HIRING_BANK_DETAILS.accountName,
+  bank_name: DEFAULT_HIRING_BANK_DETAILS.bankName,
+  bank_branch: DEFAULT_HIRING_BANK_DETAILS.branch,
+  bank_account_number: DEFAULT_HIRING_BANK_DETAILS.accountNumber,
+  bank_swift_code: DEFAULT_HIRING_BANK_DETAILS.swiftCode,
+  payment_instructions: `WhatsApp the payment slip to ${DEFAULT_HIRING_BANK_DETAILS.whatsappNumber} as the reference.`,
+  prepared_by_designation: 'Admin & Marketing Assistant',
+  company_name: 'Thennakoon Tours (Pvt) Ltd',
+  default_terms_and_conditions: DEFAULT_HIRING_QUOTATION_TERMS.join('\n'),
+  is_active: true,
+}
+
+type TemplateRecordMap = Record<string, unknown>
+
+const DEFAULT_TEMPLATE_MAP: Record<string, TemplateRecordMap> = {
   quotation: DEFAULT_QUOTATION_TEMPLATE,
+  hiring_quotation: DEFAULT_HIRING_QUOTATION_TEMPLATE,
   invoice: DEFAULT_INVOICE_TEMPLATE,
   receipt: DEFAULT_RECEIPT_TEMPLATE,
   rental_agreement: DEFAULT_AGREEMENT_TEMPLATE,
@@ -156,7 +184,7 @@ const DEFAULT_TEMPLATE_MAP: Record<string, any> = {
 }
 
 async function verifyTemplateWritePermission(
-  supabase: any,
+  supabase: Awaited<ReturnType<typeof createClient>>,
   user: { id: string; email?: string | null }
 ) {
   const { data: profile } = await supabase
@@ -168,17 +196,25 @@ async function verifyTemplateWritePermission(
   return isPrimarySystemOwner(profile, user)
 }
 
-function cleanTemplateRecord(raw: any) {
+function cleanTemplateRecord(raw: TemplateRecordMap | null | undefined) {
   if (!raw) return null
   return {
     ...raw,
-    body_content: raw.body_content || '',
-    sections_json: Array.isArray(raw.sections_json) ? raw.sections_json : [],
-    template_type: raw.template_type || raw.document_type || '',
-    special_notes: normalizeNewlines(raw.special_notes),
-    important_message: normalizeNewlines(raw.important_message),
-    payment_instructions: normalizeNewlines(raw.payment_instructions),
-    default_terms_and_conditions: normalizeNewlines(raw.default_terms_and_conditions),
+    document_type: typeof raw.document_type === 'string' ? raw.document_type : '',
+    body_content: typeof raw.body_content === 'string' ? raw.body_content : '',
+    sections_json: Array.isArray(raw.sections_json) ? (raw.sections_json as AgreementSection[]) : [],
+    template_type:
+      typeof raw.template_type === 'string'
+        ? raw.template_type
+        : typeof raw.document_type === 'string'
+        ? raw.document_type
+        : '',
+    special_notes: normalizeNewlines(typeof raw.special_notes === 'string' ? raw.special_notes : ''),
+    important_message: normalizeNewlines(typeof raw.important_message === 'string' ? raw.important_message : ''),
+    payment_instructions: normalizeNewlines(typeof raw.payment_instructions === 'string' ? raw.payment_instructions : ''),
+    default_terms_and_conditions: normalizeNewlines(
+      typeof raw.default_terms_and_conditions === 'string' ? raw.default_terms_and_conditions : ''
+    ),
   }
 }
 
@@ -191,9 +227,9 @@ export async function getDocumentTemplates() {
       .order('document_type')
 
     if (error) return { success: false, error: error.message, templates: [] }
-    return { success: true, templates: (data || []).map(cleanTemplateRecord) }
-  } catch (err: any) {
-    return { success: false, error: err.message, templates: [] }
+    return { success: true, templates: (data || []).map((row) => cleanTemplateRecord(row as TemplateRecordMap)) }
+  } catch (err: unknown) {
+    return { success: false, error: err instanceof Error ? err.message : 'Failed to load templates.', templates: [] }
   }
 }
 
@@ -205,6 +241,108 @@ export async function getDocumentTemplateByType(type: string) {
   try {
     const normalizedType = normalizeTemplateType(type)
     const supabase = await createClient()
+
+    if (normalizedType === 'hiring_quotation') {
+      const [{ data: cs }, { data: qtRow }] = await Promise.all([
+        supabase
+          .from('company_settings')
+          .select(
+            'company_name, hiring_quotation_prefix, hiring_default_quotation_terms, hiring_bank_account_name, hiring_bank_name, hiring_bank_branch, hiring_bank_account_number, hiring_bank_swift_code, hiring_whatsapp_number'
+          )
+          .limit(1)
+          .maybeSingle(),
+        supabase
+          .from('document_templates')
+          .select('metadata, prepared_by_designation, company_name')
+          .eq('document_type', 'quotation')
+          .maybeSingle(),
+      ])
+
+      const metaObj =
+        qtRow?.metadata && typeof qtRow.metadata === 'object' && !Array.isArray(qtRow.metadata)
+          ? (qtRow.metadata as Record<string, unknown>)
+          : null
+      const metaHiring =
+        metaObj?.hiring_quotation &&
+        typeof metaObj.hiring_quotation === 'object' &&
+        !Array.isArray(metaObj.hiring_quotation)
+          ? (metaObj.hiring_quotation as Record<string, unknown>)
+          : null
+
+      const strOr = (val: unknown, fallback: string) =>
+        typeof val === 'string' && val.trim().length > 0 ? val : fallback
+
+      const whatsapp = strOr(
+        cs?.hiring_whatsapp_number,
+        strOr(metaHiring?.hiring_whatsapp_number, DEFAULT_HIRING_QUOTATION_TEMPLATE.hiring_whatsapp_number)
+      )
+
+      const merged = {
+        ...DEFAULT_HIRING_QUOTATION_TEMPLATE,
+        display_name: strOr(metaHiring?.display_name, DEFAULT_HIRING_QUOTATION_TEMPLATE.display_name),
+        quotation_prefix: strOr(
+          cs?.hiring_quotation_prefix,
+          strOr(metaHiring?.quotation_prefix, DEFAULT_HIRING_QUOTATION_TEMPLATE.quotation_prefix)
+        ),
+        default_payment_terms: strOr(
+          metaHiring?.default_payment_terms,
+          DEFAULT_HIRING_QUOTATION_TEMPLATE.default_payment_terms
+        ),
+        hiring_whatsapp_number: whatsapp,
+        special_notes: normalizeNewlines(
+          strOr(
+            cs?.hiring_default_quotation_terms,
+            strOr(metaHiring?.special_notes, DEFAULT_HIRING_QUOTATION_TEMPLATE.special_notes)
+          )
+        ),
+        important_message: normalizeNewlines(
+          strOr(metaHiring?.important_message, DEFAULT_HIRING_QUOTATION_TEMPLATE.important_message)
+        ),
+        bank_account_name: strOr(
+          cs?.hiring_bank_account_name,
+          strOr(metaHiring?.bank_account_name, DEFAULT_HIRING_QUOTATION_TEMPLATE.bank_account_name)
+        ),
+        bank_name: strOr(
+          cs?.hiring_bank_name,
+          strOr(metaHiring?.bank_name, DEFAULT_HIRING_QUOTATION_TEMPLATE.bank_name)
+        ),
+        bank_branch: strOr(
+          cs?.hiring_bank_branch,
+          strOr(metaHiring?.bank_branch, DEFAULT_HIRING_QUOTATION_TEMPLATE.bank_branch)
+        ),
+        bank_account_number: strOr(
+          cs?.hiring_bank_account_number,
+          strOr(metaHiring?.bank_account_number, DEFAULT_HIRING_QUOTATION_TEMPLATE.bank_account_number)
+        ),
+        bank_swift_code: strOr(
+          cs?.hiring_bank_swift_code,
+          strOr(metaHiring?.bank_swift_code, DEFAULT_HIRING_QUOTATION_TEMPLATE.bank_swift_code)
+        ),
+        payment_instructions: normalizeNewlines(
+          strOr(
+            metaHiring?.payment_instructions,
+            `WhatsApp the payment slip to ${whatsapp} as the reference.`
+          )
+        ),
+        prepared_by_designation: strOr(
+          metaHiring?.prepared_by_designation,
+          strOr(qtRow?.prepared_by_designation, DEFAULT_HIRING_QUOTATION_TEMPLATE.prepared_by_designation)
+        ),
+        company_name: strOr(
+          metaHiring?.company_name,
+          strOr(cs?.company_name, strOr(qtRow?.company_name, DEFAULT_HIRING_QUOTATION_TEMPLATE.company_name))
+        ),
+        default_terms_and_conditions: normalizeNewlines(
+          strOr(
+            metaHiring?.default_terms_and_conditions,
+            strOr(cs?.hiring_default_quotation_terms, DEFAULT_HIRING_QUOTATION_TEMPLATE.default_terms_and_conditions)
+          )
+        ),
+      }
+
+      return { success: true, template: cleanTemplateRecord({ id: 'hiring_quotation', ...merged }) }
+    }
+
     const { data } = await supabase
       .from('document_templates')
       .select('*')
@@ -223,8 +361,8 @@ export async function getDocumentTemplateByType(type: string) {
 
     // Fallback: Return safe system default template without crashing
     return { success: true, template: cleanTemplateRecord({ id: 'default', ...defaultTemplate }) }
-  } catch (err: any) {
-    return { success: false, error: err.message }
+  } catch (err: unknown) {
+    return { success: false, error: err instanceof Error ? err.message : 'Failed to load template.' }
   }
 }
 
@@ -256,9 +394,112 @@ export async function updateDocumentTemplate(type: string, values: Partial<Templ
       }
     }
 
-    const defaultTitle = DEFAULT_TEMPLATE_MAP[normalizedType]?.title
+    if (normalizedType === 'hiring_quotation') {
+      const quotationPrefix = values.quotation_prefix?.trim() || 'W/D'
+      const defaultPaymentTerms = values.default_payment_terms?.trim() || 'ON DELIVERY'
+      const hiringWhatsapp =
+        values.hiring_whatsapp_number?.trim() || DEFAULT_HIRING_BANK_DETAILS.whatsappNumber
+      const specialNotes = normalizeNewlines(values.special_notes)
+      const hiringSnapshot = {
+        display_name: values.display_name?.trim() || DEFAULT_HIRING_QUOTATION_TEMPLATE.display_name,
+        quotation_prefix: quotationPrefix,
+        default_payment_terms: defaultPaymentTerms,
+        hiring_whatsapp_number: hiringWhatsapp,
+        special_notes: specialNotes,
+        important_message: normalizeNewlines(values.important_message),
+        bank_account_name: values.bank_account_name?.trim() || DEFAULT_HIRING_BANK_DETAILS.accountName,
+        bank_name: values.bank_name?.trim() || DEFAULT_HIRING_BANK_DETAILS.bankName,
+        bank_branch: values.bank_branch?.trim() || DEFAULT_HIRING_BANK_DETAILS.branch,
+        bank_account_number: values.bank_account_number?.trim() || DEFAULT_HIRING_BANK_DETAILS.accountNumber,
+        bank_swift_code: values.bank_swift_code?.trim() || DEFAULT_HIRING_BANK_DETAILS.swiftCode,
+        payment_instructions: normalizeNewlines(values.payment_instructions),
+        prepared_by_designation: values.prepared_by_designation?.trim() || 'Admin & Marketing Assistant',
+        company_name: values.company_name?.trim() || 'Thennakoon Tours (Pvt) Ltd',
+        default_terms_and_conditions:
+          normalizeNewlines(values.default_terms_and_conditions) || specialNotes,
+        updated_at: new Date().toISOString(),
+      }
 
-    const payload: any = {
+      const [{ data: csRow }, { data: qtRow }] = await Promise.all([
+        supabase.from('company_settings').select('id').limit(1).maybeSingle(),
+        supabase.from('document_templates').select('id, metadata').eq('document_type', 'quotation').maybeSingle(),
+      ])
+
+      if (csRow?.id) {
+        const { error: csErr } = await supabase
+          .from('company_settings')
+          .update({
+            hiring_quotation_prefix: hiringSnapshot.quotation_prefix,
+            hiring_default_quotation_terms: hiringSnapshot.special_notes,
+            hiring_bank_account_name: hiringSnapshot.bank_account_name,
+            hiring_bank_name: hiringSnapshot.bank_name,
+            hiring_bank_branch: hiringSnapshot.bank_branch,
+            hiring_bank_account_number: hiringSnapshot.bank_account_number,
+            hiring_bank_swift_code: hiringSnapshot.bank_swift_code,
+            hiring_whatsapp_number: hiringSnapshot.hiring_whatsapp_number,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', csRow.id)
+        if (csErr) return { success: false, error: csErr.message }
+      }
+
+      const prevMeta =
+        qtRow?.metadata && typeof qtRow.metadata === 'object' && !Array.isArray(qtRow.metadata)
+          ? (qtRow.metadata as Record<string, unknown>)
+          : {}
+      const mergedMeta = { ...prevMeta, hiring_quotation: hiringSnapshot }
+
+      if (qtRow?.id) {
+        const { error: dtErr } = await supabase
+          .from('document_templates')
+          .update({
+            metadata: mergedMeta,
+            updated_by: user.id,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', qtRow.id)
+        if (dtErr) return { success: false, error: dtErr.message }
+      } else {
+        const { error: upErr } = await supabase
+          .from('document_templates')
+          .upsert(
+            {
+              ...DEFAULT_QUOTATION_TEMPLATE,
+              metadata: mergedMeta,
+              updated_by: user.id,
+              updated_at: new Date().toISOString(),
+            },
+            { onConflict: 'document_type' }
+          )
+        if (upErr) return { success: false, error: upErr.message }
+      }
+
+      try {
+        await supabase.rpc('log_audit_action_internal', {
+          p_action: 'UPDATE_DOCUMENT_TEMPLATE',
+          p_entity_type: 'document_template',
+          p_entity_id: null,
+          p_description: 'Updated document template for hiring_quotation',
+        })
+      } catch {
+        // Non-fatal audit logging failure
+      }
+
+      revalidatePath('/dashboard/document-templates')
+      revalidatePath('/dashboard/quotations/new')
+      revalidatePath('/dashboard/settings')
+      return {
+        success: true,
+        template: cleanTemplateRecord({ id: 'hiring_quotation', document_type: 'hiring_quotation', ...hiringSnapshot }),
+      }
+    }
+
+    const defaultTitle =
+      typeof DEFAULT_TEMPLATE_MAP[normalizedType]?.title === 'string'
+        ? DEFAULT_TEMPLATE_MAP[normalizedType].title
+        : undefined
+
+    const payload: Record<string, unknown> = {
       document_type: normalizedType,
       template_type: normalizedType,
       display_name: values.display_name?.trim() || `${normalizedType.toUpperCase()} Template`,
@@ -309,9 +550,9 @@ export async function updateDocumentTemplate(type: string, values: Partial<Templ
     }
 
     revalidatePath('/dashboard/document-templates')
-    return { success: true, template: cleanTemplateRecord(savedRow || payload) }
-  } catch (err: any) {
-    return { success: false, error: err.message || 'Failed to update template.' }
+    return { success: true, template: cleanTemplateRecord((savedRow as TemplateRecordMap | null) || payload) }
+  } catch (err: unknown) {
+    return { success: false, error: err instanceof Error ? err.message : 'Failed to update template.' }
   }
 }
 
@@ -330,7 +571,12 @@ export async function resetDocumentTemplateToDefault(type: string) {
       }
     }
 
-    const defaultObj: any = DEFAULT_TEMPLATE_MAP[normalizedType] || DEFAULT_QUOTATION_TEMPLATE
+    if (normalizedType === 'hiring_quotation') {
+      const resetRes = await updateDocumentTemplate('hiring_quotation', DEFAULT_HIRING_QUOTATION_TEMPLATE)
+      return resetRes
+    }
+
+    const defaultObj: TemplateRecordMap = DEFAULT_TEMPLATE_MAP[normalizedType] || DEFAULT_QUOTATION_TEMPLATE
 
     const { error } = await supabase
       .from('document_templates')
@@ -340,7 +586,7 @@ export async function resetDocumentTemplateToDefault(type: string) {
 
     revalidatePath('/dashboard/document-templates')
     return { success: true, template: cleanTemplateRecord(defaultObj) }
-  } catch (err: any) {
-    return { success: false, error: err.message || 'Failed to reset template.' }
+  } catch (err: unknown) {
+    return { success: false, error: err instanceof Error ? err.message : 'Failed to reset template.' }
   }
 }

@@ -169,6 +169,7 @@ export async function generateHiringQuotationPDF(
     styles: {
       font: PDF_FONT_FAMILY,
       fontSize: 8.5,
+      fillColor: false as const,
       textColor: [15, 23, 42],
       lineColor: [15, 23, 42],
       lineWidth: 0.35,
@@ -177,7 +178,7 @@ export async function generateHiringQuotationPDF(
       valign: 'middle',
     },
     headStyles: {
-      fillColor: [241, 245, 249],
+      fillColor: false as const,
       textColor: [15, 23, 42],
       fontStyle: 'bold',
       fontSize: 7.5,
@@ -261,11 +262,11 @@ export async function generateHiringQuotationPDF(
     {
       content: 'GRAND TOTAL',
       colSpan: 2,
-      styles: { halign: 'right', fontStyle: 'bold', fillColor: [248, 250, 252], fontSize: 9.5 },
+      styles: { halign: 'right', fontStyle: 'bold', fillColor: false, fontSize: 9.5 },
     },
     {
       content: formatMoney(grandTotal, currency),
-      styles: { halign: 'right', fontStyle: 'bold', fillColor: [248, 250, 252], fontSize: 9.5 },
+      styles: { halign: 'right', fontStyle: 'bold', fillColor: false, fontSize: 9.5 },
     },
   ])
 
@@ -276,6 +277,7 @@ export async function generateHiringQuotationPDF(
     styles: {
       font: PDF_FONT_FAMILY,
       fontSize: 8.5,
+      fillColor: false as const,
       textColor: [15, 23, 42],
       lineColor: [15, 23, 42],
       lineWidth: 0.35,
@@ -283,7 +285,7 @@ export async function generateHiringQuotationPDF(
       valign: 'middle',
     },
     headStyles: {
-      fillColor: [241, 245, 249],
+      fillColor: false as const,
       textColor: [15, 23, 42],
       fontStyle: 'bold',
       fontSize: 8,
@@ -364,9 +366,8 @@ export async function generateHiringQuotationPDF(
   doc.setDrawColor(15, 23, 42)
   doc.setLineWidth(0.35)
 
-  // Special Note Header Row
-  doc.setFillColor(248, 250, 252)
-  doc.rect(left, currentY, width, 6.2, 'FD')
+  // Special Note Header Row (clean transparent bordered box)
+  doc.rect(left, currentY, width, 6.2, 'S')
   doc.setFont(PDF_FONT_FAMILY, 'bold')
   doc.setFontSize(8.5)
   doc.setTextColor(15, 23, 42)
@@ -394,11 +395,6 @@ export async function generateHiringQuotationPDF(
     doc.setFontSize(7.8)
     const wrapped = doc.splitTextToSize(clause, width - 6) as string[]
     const blockH = wrapped.length * 3.7
-
-    if (isHighlight) {
-      doc.setFillColor(254, 240, 138) // Soft warm yellow highlight matching WD8119.pdf
-      doc.rect(left + 2.2, cursorY - 2.9, Math.min(width - 4.4, doc.getTextWidth(wrapped[0]) + 3), blockH + 0.6, 'F')
-    }
 
     doc.setTextColor(15, 23, 42)
     doc.text(wrapped, left + 3, cursorY)
@@ -444,9 +440,8 @@ export async function generateHiringQuotationPDF(
 
   doc.setDrawColor(15, 23, 42)
   doc.setLineWidth(0.35)
-  doc.setFillColor(248, 250, 252)
-  doc.rect(left, currentY, bankBoxW, bankHeaderH, 'FD')
-  doc.rect(left, currentY + bankHeaderH, bankBoxW, bankBodyH)
+  doc.rect(left, currentY, bankBoxW, bankHeaderH, 'S')
+  doc.rect(left, currentY + bankHeaderH, bankBoxW, bankBodyH, 'S')
 
   doc.setFont(PDF_FONT_FAMILY, 'bold')
   doc.setFontSize(8.5)
